@@ -43,6 +43,8 @@ export interface Graph {
   edges: RawEdge[];
   /** par nœud : les départs permis, codés 2·e (a → b) ou 2·e + 1 (b → a) */
   out: Int32Array[];
+  /** caps précalculés : [2·code] au départ, [2·code + 1] à l'arrivée de l'arête orientée `code` */
+  headings: Float64Array;
 }
 
 export type TurnKind = "straight" | "left" | "right" | "uturn";
@@ -76,7 +78,15 @@ export function decodeGraph(json: RawRues): Graph {
     if (e.oneway !== -1) lists[e.a].push(i * 2);
     if (e.oneway !== 1) lists[e.b].push(i * 2 + 1);
   });
-  return { nodes: json.nodes, edges: json.edges, out: lists.map((l) => Int32Array.from(l)) };
+  const headings = new Float64Array(json.edges.length * 4);
+  json.edges.forEach((e, i) => {
+    for (const dir of [1, -1] as const) {
+      const c = i * 2 + (dir === 1 ? 0 : 1);
+      headings[2 * c] = computeHeading(e.geom, dir, false);
+      headings[2 * c + 1] = computeHeading(e.geom, dir, true);
+    }
+  });
+  return { nodes: json.nodes, edges: json.edges, out: lists.map((l) => Int32Array.from(l)), headings };
 }
 
 /** Tas binaire minimal de paires (coût, code). */
@@ -184,13 +194,9 @@ function bearing(p: [number, number], q: [number, number]): number {
 /** Distance du regard pour le cap : on ignore les petits crochets de la géométrie à l'intersection. */
 const LOOK_M = 15;
 
-/**
- * Cap d'une arête orientée, au départ (atEnd = false) ou à l'arrivée (atEnd = true), mesuré sur les
- * 15 premiers ou derniers mètres.
- */
-export function heading(g: Graph, de: DirEdge, atEnd: boolean): number {
-  const geom = g.edges[de.e].geom;
-  const pts = de.dir === 1 ? geom : [...geom].reverse();
+/** Cap au départ ou à l'arrivée d'une géométrie parcourue dans le sens `dir`, sur 15 m. */
+function computeHeading(geom: [number, number][], dir: 1 | -1, atEnd: boolean): number {
+  const pts = dir === 1 ? geom : [...geom].reverse();
   // départ : du premier point vers l'avant ; arrivée : d'un point en amont vers le dernier
   const seq = atEnd ? [...pts].reverse() : pts;
   const o = seq[0];
@@ -202,6 +208,14 @@ export function heading(g: Graph, de: DirEdge, atEnd: boolean): number {
     if (Math.hypot(dx, dy) >= LOOK_M) break;
   }
   return atEnd ? bearing(q, o) : bearing(o, q);
+}
+
+/**
+ * Cap d'une arête orientée, au départ (atEnd = false) ou à l'arrivée (atEnd = true), mesuré sur les
+ * 15 premiers ou derniers mètres (précalculé par `decodeGraph`).
+ */
+export function heading(g: Graph, de: DirEdge, atEnd: boolean): number {
+  return g.headings[2 * codeOf(de) + (atEnd ? 1 : 0)];
 }
 
 /**
