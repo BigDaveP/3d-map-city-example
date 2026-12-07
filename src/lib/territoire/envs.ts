@@ -19,7 +19,7 @@ export const isEnvId = (s: string | null | undefined): s is EnvId => typeof s ==
 export interface FocusKinds {
   aqueduc: "segment" | "sensor" | "sector" | "incident";
   deneigement: "zone" | "resource";
-  /** camion (id de sa tournée), tournée, signalement d'un bac oublié (« tournée:arête:côté ») */
+  /** camion (id de sa tournée), tournée, signalements de bacs oubliés (« bacs » : la liste du jour ; ou « tournée:arête:côté ») */
   collecte: "truck" | "tour" | "report";
 }
 /** Élément mis en avant dans un environnement : alerte de la cloche, résultat de recherche. */

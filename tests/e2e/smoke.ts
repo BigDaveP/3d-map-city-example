@@ -1666,10 +1666,13 @@ async function collecte(b: Browser) {
   check("accueil à 10:00 : alerte « Neige de la nuit : collecte ralentie », carte « N camions en tournée · … (simulé) »", snow && /^\d+ camions en tournée · (\d+ en retard|aucun en retard) \(simulé\)$/.test(status), status);
   const late = await p.locator(".tr-alert", { hasText: /Tournée [a-z]+-[a-z-]+\d+ en retard de \d+ min/ }).count();
   check("accueil à 10:00 : au moins une tournée en retard (C6, journée de référence)", late >= 1, `${late}`);
-  // C7 : une alerte de bacs oubliés par tournée au plus, « N bacs oubliés signalés · Équipe N (simulé) »
-  const binTitles = await p.locator(".tr-alert", { hasText: /oubliés? signalés? · Équipe/ }).evaluateAll((els) => els.map((e) => e.querySelector(".tr-alert-t")?.textContent ?? ""));
-  const okTitles = binTitles.every((t) => /\d+ (bac oublié signalé|bacs oubliés signalés) · Équipe \d+ \(simulé\)/.test(t));
-  check("accueil à 10:00 : bacs oubliés groupés par tournée (au plus 15 alertes), titre « N bacs oubliés signalés · Équipe N (simulé) »", binTitles.length >= 1 && binTitles.length <= 15 && okTitles, `${binTitles.length} : ${binTitles.slice(0, 2).join(" | ")}`);
+  // C8 : une seule alerte de bacs oubliés pour la journée, « N bacs oubliés signalés dans N tournées (simulé) »
+  const binTitles = await p.locator(".tr-alert", { hasText: /oubliés? signalés? dans/ }).evaluateAll((els) => els.map((e) => e.querySelector(".tr-alert-t")?.textContent ?? ""));
+  check(
+    "accueil à 10:00 : une seule alerte de bacs oubliés pour la journée, « N bacs oubliés signalés dans N tournées (simulé) »",
+    binTitles.length === 1 && /\d+ (bac oublié signalé|bacs oubliés signalés) dans \d+ tournées? \(simulé\)$/.test(binTitles[0]),
+    binTitles.join(" | "),
+  );
 
   await p.goto(`${BASE}/carte/deneigement?mode=classic`);
   await p.locator(".tr-envpanel h2", { hasText: "Déneigement" }).waitFor({ timeout: 45_000 }).catch(() => {});

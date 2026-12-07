@@ -13,9 +13,10 @@
  *   plan nominal avec la même neige (`nominalFor`). L'alerte est datée du moment où la tournée devient
  *   en retard (C7) : le départ, ou la décision du retour qui fait passer le seuil ; elle dure jusqu'à la
  *   fin projetée.
- * - Bacs oubliés (décision C7) : une alerte par tournée, « 2 bacs oubliés signalés · Équipe 3 (simulé) »,
- *   du premier passage du camion sur un bac oublié jusqu'à minuit ; elle compte les bacs passés sans
- *   retour planifié et disparaît à 0.
+ * - Bacs oubliés (décision C8) : une seule alerte pour la journée, « 18 bacs oubliés signalés dans 11
+ *   tournées (simulé) », du premier passage du camion sur un bac oublié jusqu'à minuit ; elle compte les
+ *   bacs passés sans retour planifié et leurs tournées, et disparaît à 0. Focus : la liste des bacs
+ *   oubliés de la Collecte (`report`, id « bacs »).
  * - Camion plein : pendant un vidage en cours de tournée (le dernier vidage, celui de fin de tournée,
  *   n'en est pas un).
  * - Neige de la nuit : de 7 h à 11 h, quand une tournée du jour roule dans une zone ralentie.
@@ -169,22 +170,28 @@ export function collecteAlerts(t: number, actions: readonly EnvAction[], resume:
         focus: { env: "collecte", kind: "truck", id: x.id },
       });
     });
-    // bacs oubliés : une alerte par tournée (décision C7), du premier passage signalé à minuit ; le
-    // compte baisse avec les retours planifiés, l'alerte disparaît à 0 et revient si l'horloge recule
-    const reported = x.bins.filter((bin) => t >= bin.pass);
-    const open = reported.filter((bin) => bin.returnAt === null);
-    if (open.length > 0) {
-      const n = open.length;
-      out.push({
-        id: `collecte-bacs-${x.id}`,
-        env: "collecte",
-        severity: "attention",
-        title: `${n} ${n > 1 ? "bacs oubliés signalés" : "bac oublié signalé"} · ${x.crew} (simulé)`,
-        detail: `Tournée ${x.id} (${x.stream}) : ${open.map((bin) => bin.street).join(", ")} ; signalements citoyens, retour à planifier (Simulation).`,
-        at: Math.min(...reported.map((bin) => bin.pass)),
-        focus: { env: "collecte", kind: "tour", id: x.id },
-      });
-    }
+  }
+
+  // bacs oubliés (décision C8) : une seule alerte pour la journée, du premier passage signalé à minuit ;
+  // les deux comptes baissent avec les retours planifiés, l'alerte disparaît à 0 et revient si
+  // l'horloge recule avant eux
+  const reported = tours.flatMap((x) => x.bins.filter((bin) => t >= bin.pass).map((bin) => ({ tour: x, bin })));
+  const open = reported.filter(({ bin }) => bin.returnAt === null);
+  if (open.length > 0) {
+    const byTour = new Map<string, number>();
+    for (const { tour } of open) byTour.set(tour.id, (byTour.get(tour.id) ?? 0) + 1);
+    const n = open.length;
+    const k = byTour.size;
+    const list = [...byTour].slice(0, 3).map(([id, c]) => `${id} (${c})`).join(", ") + (k > 3 ? "…" : "");
+    out.push({
+      id: "collecte-bacs",
+      env: "collecte",
+      severity: "attention",
+      title: `${n} ${n > 1 ? "bacs oubliés signalés" : "bac oublié signalé"} dans ${k} ${k > 1 ? "tournées" : "tournée"} (simulé)`,
+      detail: `${k > 1 ? "Tournées" : "Tournée"} ${list} ; signalements citoyens, retour à planifier depuis la Collecte (Simulation).`,
+      at: Math.min(...reported.map(({ bin }) => bin.pass)),
+      focus: { env: "collecte", kind: "report", id: "bacs" },
+    });
   }
   return out;
 }
