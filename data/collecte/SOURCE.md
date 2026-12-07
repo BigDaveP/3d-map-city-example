@@ -11,7 +11,7 @@
 - **Classes** : Locale et accès aux ressources → `local` ; Collectrice municipale, Collectrice, Collectrice de transit → `collectrice` ; Artère, Régionale, Nationale → `artere`. Autoroutes, rues piétonnes, segments sans classe, bretelles, voies de desserte, routes fermées, projetées, privées et autres aménagements spéciaux sont écartés.
 - **Sens uniques** : AQréseau ne porte pas le sens de circulation. Toutes les rues sont donc à double sens, sauf les carrefours giratoires, parcourus dans le sens antihoraire (déduit de leur géométrie).
 - **Périmètre** : segments qui portent des adresses de Trois-Rivières (code municipal 37067), segments à moins de 400 m d'une de ces adresses qui les relient, sans les culs-de-sac sans adresse, puis la plus grande composante fortement connexe.
-- **Résultat** : 6729 arêtes (5017 locales, 786 collectrices, 926 artères ; 32 dans des giratoires), 4709 nœuds, 1013 km.
+- **Résultat** : 6716 arêtes (5005 locales, 785 collectrices, 926 artères ; 32 dans des giratoires), 4696 nœuds, 1014.9 km.
 
 ## Adresses (réelles) et bacs par côté de rue (estimation, simulation)
 
@@ -19,7 +19,7 @@
 - **Page** : https://www.donneesquebec.ca/recherche/dataset/referentiel-quebecois-des-adresses
 - **Fichier téléchargé** : https://diffusion.mern.gouv.qc.ca/diffusion/RGQ/Vectoriel/Theme/Local/RQA/GPKG/RQA_GPKG.zip (table `RQA`, diffusion du 2026-12-01)
 - **Licence** : CC-BY 4.0 (attribution : « Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0 »)
-- **Champs lus** : `code_municipalite` (37067), `etat` (« Certifiée »), `date_fin` (vide), `seqodo` (rue), `numero_municipal` et `numero_municipal_suffixe` (numéro civique), `longitude` et `latitude`. Aucun champ n'est conservé dans les données servies, seulement des comptes par côté de rue.
-- **Rattachement** : chaque adresse va au segment AQréseau le plus proche à moins de 40 m, du côté (gauche ou droite, dans le sens de numérisation du segment) où elle se trouve. 9198 adresses sur 93577 sont à plus de 40 m et sont écartées. Le rattachement concorde avec le segment et le côté que le RQA donne lui-même (`identifiant_reseau_routier`, `cote_route`) dans 76634 cas sur 84379 (90,8 %).
+- **Champs lus** : `code_municipalite` (37067), `etat` (« Certifiée »), `date_fin` (vide), `seqodo` (rue), `numero_municipal` et `numero_municipal_suffixe` (numéro civique), `identifiant_reseau_routier` et `cote_route` (segment et côté), `longitude` et `latitude`. Aucun champ n'est conservé dans les données servies, seulement des comptes par côté de rue.
+- **Rattachement** : chaque adresse va d'abord au segment et au côté que le RQA lui donne (`identifiant_reseau_routier`, `cote_route` : G gauche, D droite, dans le sens de numérisation du segment) : 93547 adresses sur 93577. Quand ce lien manque ou vise un segment hors du réseau retenu, l'adresse va au segment retenu le plus proche à moins de 40 m, du côté où elle se trouve : 0 adresses. Les 30 autres sont écartées. Contrôle : sur 93577 liens lus, le côté du RQA est aussi le côté géométrique de l'adresse dans 93572 cas ; 10157 de ces adresses sont à plus de 40 m de leur segment (retrait, grand terrain) et comptent quand même.
 - **Bacs (simulation)** : les bacs par côté sont une **estimation** tirée des points d'adresse du RQA, et non des tranches d'adresses d'AQréseau (qui n'en porte pas). Nombre de numéros civiques distincts du côté (rue, numéro, suffixe ; les logements d'un même numéro comptent pour un), divisé par 1,6 pour les immeubles à plusieurs logements qui partagent des bacs, puis arrondi. Une artère n'a de bacs que du côté où elle porte des adresses.
-- **Résultat** : 58934 numéros civiques rattachés, dont 20 hors du réseau retenu ; 37738 bacs estimés.
+- **Résultat** : 62602 numéros civiques distincts rattachés au réseau retenu ; 40012 bacs estimés.

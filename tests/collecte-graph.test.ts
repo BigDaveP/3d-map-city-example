@@ -112,6 +112,13 @@ test("rues.json : Σ bacs entre 25 000 et 80 000, et chaque côté suit la règl
   assert.ok(total >= 25_000 && total <= 80_000, `${total} bacs`);
 });
 
+test("rues.json : le lien du RQA ne fait pas baisser les bacs par rapport au seul rattachement à 40 m", () => {
+  // 37 738 bacs avec le rattachement au segment le plus proche seulement (décision C1) ; le lien du
+  // RQA (décision C2) garde aussi les adresses en retrait de la rue
+  const total = raw.edges.reduce((v, e) => v + e.bins[0] + e.bins[1], 0);
+  assert.ok(total >= 37_738, `${total} bacs`);
+});
+
 test("rues.json : aucune artère n'a de bacs sans adresses", () => {
   const arteres = raw.edges.filter((e) => e.cls === "artere");
   assert.ok(arteres.length > 0);

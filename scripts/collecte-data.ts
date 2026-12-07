@@ -92,6 +92,13 @@ interface Seg {
   civ: [Set<string>, Set<string>];
 }
 
+/** Rattachement d'une adresse : segment, côté (0 gauche, 1 droite, sens a → b) et méthode. */
+interface Attache {
+  seg: number;
+  cote: 0 | 1;
+  via: "lien" | "rayon";
+}
+
 /** Distance (m) de p au segment [a, b] et côté : >0 à gauche du sens a → b. */
 function projete(p: [number, number], a: [number, number], b: [number, number]): [number, number] {
   const dx = b[0] - a[0];
@@ -164,9 +171,10 @@ async function rues() {
     segs.push({ id: r.id, name: r.nom ?? "", cls, rond: r.caract === "Carrefour giratoire", pts: gpkgLine(r.geom), civ: [new Set(), new Set()] });
   }
 
-  // 3. Chaque adresse va au segment le plus proche à moins de SNAP_M, du côté où elle se trouve
-  // cases de 2·SNAP_M, pièces échantillonnées tous les SNAP_M / 2 : une adresse à moins de SNAP_M d'une
-  // pièce est à moins de 1,25·SNAP_M d'un échantillon, donc dans une case voisine
+  // 3. Rattachement : le lien du RQA (segment et côté) d'abord ; sinon le segment le plus proche à
+  // moins de SNAP_M, du côté où se trouve l'adresse. Cases de 2·SNAP_M, pièces échantillonnées tous les
+  // SNAP_M / 2 : une adresse à moins de SNAP_M d'une pièce est à moins de 1,25·SNAP_M d'un échantillon,
+  // donc dans une case voisine.
   const pieces = new Grille<[number, number]>(2 * SNAP_M);
   segs.forEach((s, i) => {
     for (let k = 1; k < s.pts.length; k++) {
@@ -181,29 +189,46 @@ async function rues() {
       }
     }
   });
-  let loin = 0;
-  let accord = 0;
-  let avecLien = 0;
-  const parAdresse = new Grille<[number, number]>(LOIN_M);
-  for (const ad of adresses) {
-    parAdresse.add(ad.p[0], ad.p[1], ad.p);
+  /** Segment permis le plus proche à moins de SNAP_M et côté (0 gauche, 1 droite), ou null. */
+  const accroche = (p: [number, number], permis: (i: number) => boolean): Attache | null => {
     let best: [number, number, number] = [Infinity, -1, 0];
-    for (const [i, k] of pieces.near(ad.p[0], ad.p[1])) {
-      const [d, cross] = projete(ad.p, segs[i].pts[k - 1], segs[i].pts[k]);
+    for (const [i, k] of pieces.near(p[0], p[1])) {
+      if (!permis(i)) continue;
+      const [d, cross] = projete(p, segs[i].pts[k - 1], segs[i].pts[k]);
       if (d < best[0]) best = [d, i, cross];
     }
-    if (best[0] > SNAP_M) {
-      loin++;
-      continue;
+    return best[0] <= SNAP_M ? { seg: best[1], cote: best[2] > 0 ? 0 : 1, via: "rayon" } : null;
+  };
+  /** Distance (m) de p au segment i et côté géométrique. */
+  const mesure = (p: [number, number], i: number): [number, 0 | 1] => {
+    let best: [number, number] = [Infinity, 0];
+    for (let k = 1; k < segs[i].pts.length; k++) {
+      const [d, cross] = projete(p, segs[i].pts[k - 1], segs[i].pts[k]);
+      if (d < best[0]) best = [d, cross];
     }
-    const s = segs[best[1]];
-    const cote = best[2] > 0 ? 0 : 1;
-    s.civ[cote].add(`${ad.seqodo}|${ad.num}|${ad.suf}`);
-    if (ad.idrte && ad.cote) {
-      avecLien++;
-      if (ad.idrte === s.id && (ad.cote === "G") === (cote === 0)) accord++;
+    return [best[0], best[1] > 0 ? 0 : 1];
+  };
+  const parId = new Map(segs.map((s, i) => [s.id, i]));
+  const stats = { liens: 0, lien: 0, lienLoin: 0, lienCoteGeo: 0, rayon: 0, ecartees: 0 };
+  const parAdresse = new Grille<[number, number]>(LOIN_M);
+  const attaches: (Attache | null)[] = adresses.map((ad) => {
+    parAdresse.add(ad.p[0], ad.p[1], ad.p);
+    const i = ad.idrte ? parId.get(ad.idrte) : undefined;
+    if (i !== undefined && (ad.cote === "G" || ad.cote === "D")) {
+      const cote = ad.cote === "G" ? 0 : 1;
+      stats.liens++;
+      const [d, geo] = mesure(ad.p, i);
+      if (d > SNAP_M) stats.lienLoin++;
+      if (geo === cote) stats.lienCoteGeo++;
+      return { seg: i, cote, via: "lien" };
     }
-  }
+    return accroche(ad.p, () => true);
+  });
+  const remplir = () => {
+    for (const s of segs) s.civ[0].clear(), s.civ[1].clear();
+    attaches.forEach((t, k) => t && segs[t.seg].civ[t.cote].add(`${adresses[k].seqodo}|${adresses[k].num}|${adresses[k].suf}`));
+  };
+  remplir();
 
   // 4. Nœuds : extrémités communes (au décimètre près)
   const cleNoeud = new Map<string, number>();
@@ -257,6 +282,19 @@ async function rues() {
   segs.forEach((s, i) => garde[i] && comp[ends[i][0]] === comp[ends[i][1]] && poids.set(comp[ends[i][0]], (poids.get(comp[ends[i][0]]) ?? 0) + s.civ[0].size + s.civ[1].size));
   const meilleure = [...poids].sort((a, b) => b[1] - a[1])[0][0];
   const finaux = segs.map((_, i) => i).filter((i) => garde[i] && comp[ends[i][0]] === meilleure && comp[ends[i][1]] === meilleure);
+  // une adresse rattachée hors du réseau retenu va au segment retenu le plus proche à moins de SNAP_M
+  const retenus = new Set(finaux);
+  for (let k = 0; k < attaches.length; k++) {
+    const t = attaches[k];
+    if (t && !retenus.has(t.seg)) attaches[k] = accroche(adresses[k].p, (i) => retenus.has(i));
+  }
+  remplir();
+  for (const t of attaches) {
+    if (!t) stats.ecartees++;
+    else if (!retenus.has(t.seg)) throw new Error("Adresse rattachée hors du réseau retenu");
+    else if (t.via === "lien") stats.lien++;
+    else stats.rayon++;
+  }
 
   // 7. Sortie compacte
   const index = new Map<number, number>();
@@ -303,17 +341,18 @@ async function rues() {
   mkdirSync("data/collecte", { recursive: true });
   writeFileSync("data/collecte/rues.json", JSON.stringify(out));
 
-  const retenus = new Set(finaux);
-  const civGardes = finaux.reduce((v, i) => v + segs[i].civ[0].size + segs[i].civ[1].size, 0);
-  const civTous = segs.reduce((v, s) => v + s.civ[0].size + s.civ[1].size, 0);
+  const civ = edges.reduce((v, e) => v + e.civ[0] + e.civ[1], 0);
   const bins = edges.reduce((v, e) => v + e.bins[0] + e.bins[1], 0);
   const parCls = (c: StreetClass) => edges.filter((e) => e.cls === c).length;
   const bilan = {
     adresses: adresses.length,
-    horsRayon: loin,
-    accordRqa: `${accord} cas sur ${avecLien} (${((100 * accord) / avecLien).toFixed(1).replace(".", ",")} %)`,
-    civiquesDistincts: civTous,
-    civiquesHorsComposante: civTous - civGardes,
+    parLien: stats.lien,
+    liensLus: stats.liens,
+    lienAPlusDe40m: stats.lienLoin,
+    lienCoteGeometriqueConcorde: stats.lienCoteGeo,
+    parRayon: stats.rayon,
+    ecartees: stats.ecartees,
+    civiquesDistincts: civ,
     segmentsCandidats: segs.length,
     segmentsEcartes: segs.length - retenus.size,
     aretes: edges.length,
@@ -351,10 +390,10 @@ async function rues() {
 - **Page** : ${RQA_PAGE}
 - **Fichier téléchargé** : ${RQA_URL} (table \`RQA\`, diffusion du ${rqaVersion})
 - **Licence** : CC-BY 4.0 (attribution : « Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0 »)
-- **Champs lus** : \`code_municipalite\` (${CODE_MUN}), \`etat\` (« Certifiée »), \`date_fin\` (vide), \`seqodo\` (rue), \`numero_municipal\` et \`numero_municipal_suffixe\` (numéro civique), \`longitude\` et \`latitude\`. Aucun champ n'est conservé dans les données servies, seulement des comptes par côté de rue.
-- **Rattachement** : chaque adresse va au segment AQréseau le plus proche à moins de ${SNAP_M} m, du côté (gauche ou droite, dans le sens de numérisation du segment) où elle se trouve. ${bilan.horsRayon} adresses sur ${bilan.adresses} sont à plus de ${SNAP_M} m et sont écartées. Le rattachement concorde avec le segment et le côté que le RQA donne lui-même (\`identifiant_reseau_routier\`, \`cote_route\`) dans ${bilan.accordRqa}.
+- **Champs lus** : \`code_municipalite\` (${CODE_MUN}), \`etat\` (« Certifiée »), \`date_fin\` (vide), \`seqodo\` (rue), \`numero_municipal\` et \`numero_municipal_suffixe\` (numéro civique), \`identifiant_reseau_routier\` et \`cote_route\` (segment et côté), \`longitude\` et \`latitude\`. Aucun champ n'est conservé dans les données servies, seulement des comptes par côté de rue.
+- **Rattachement** : chaque adresse va d'abord au segment et au côté que le RQA lui donne (\`identifiant_reseau_routier\`, \`cote_route\` : G gauche, D droite, dans le sens de numérisation du segment) : ${bilan.parLien} adresses sur ${bilan.adresses}. Quand ce lien manque ou vise un segment hors du réseau retenu, l'adresse va au segment retenu le plus proche à moins de ${SNAP_M} m, du côté où elle se trouve : ${bilan.parRayon} adresses. Les ${bilan.ecartees} autres sont écartées. Contrôle : sur ${bilan.liensLus} liens lus, le côté du RQA est aussi le côté géométrique de l'adresse dans ${bilan.lienCoteGeometriqueConcorde} cas ; ${bilan.lienAPlusDe40m} de ces adresses sont à plus de ${SNAP_M} m de leur segment (retrait, grand terrain) et comptent quand même.
 - **Bacs (simulation)** : les bacs par côté sont une **estimation** tirée des points d'adresse du RQA, et non des tranches d'adresses d'AQréseau (qui n'en porte pas). Nombre de numéros civiques distincts du côté (rue, numéro, suffixe ; les logements d'un même numéro comptent pour un), divisé par ${String(CIVIQUES_PAR_BAC).replace(".", ",")} pour les immeubles à plusieurs logements qui partagent des bacs, puis arrondi. Une artère n'a de bacs que du côté où elle porte des adresses.
-- **Résultat** : ${bilan.civiquesDistincts} numéros civiques rattachés, dont ${bilan.civiquesHorsComposante} hors du réseau retenu ; ${bilan.bacs} bacs estimés.
+- **Résultat** : ${bilan.civiquesDistincts} numéros civiques distincts rattachés au réseau retenu ; ${bilan.bacs} bacs estimés.
 `,
   );
 }
