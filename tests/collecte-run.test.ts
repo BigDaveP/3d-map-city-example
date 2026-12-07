@@ -8,6 +8,7 @@ import { cityRoute, requiredArcs } from "../src/lib/collecte/optimize";
 import {
   daySetOf,
   isoWeek,
+  nominalFor,
   packSteps,
   passLeg,
   pastWeeks,
@@ -414,7 +415,7 @@ const resumeSlots = tournees.daySets.flatMap((set, k) =>
     const route: TourRoute = { tourId: tour.id, stream: set.stream, steps: unpackSteps(tour.route.steps), dumpAt: tour.route.dumpAt };
     const rt = resumeData.daySets[k].tours[i];
     const start = startOf(set.day);
-    return rt.slots.flatMap((entry, slot) => (entry ? [{ set, tour, rt, entry, slot, route, start, run: (cond: { slowZones: ZoneId[] | null } = none) => simulateRun(g, route, start, slotSeed(tour.id, slot), { returns: [], ...cond }) }] : []));
+    return rt.slots.flatMap((entry, slot) => (entry ? [{ set, tour, rt, entry, slot, route, start, run: (cond: { slowZones: ZoneId[] | null; hazards?: boolean } = none) => simulateRun(g, route, start, slotSeed(tour.id, slot), { returns: [], ...cond }) }] : []));
   }),
 );
 
@@ -463,4 +464,39 @@ test("tournees.json : chaque retour de l'historique est décidé après le passa
     }
   }
   assert.ok(n > 300);
+});
+
+test("simulateRun sans aléa : le parcours nominal, de la durée de Route.seconds", () => {
+  for (const id of ["lun-ord-1", "lun-rec-p-1"]) {
+    const set = tournees.daySets.find((s) => s.tours.some((t) => t.id === id))!;
+    const r = cityRoute(g, requiredArcs(g, set.tours.find((t) => t.id === id)!.edges, set.truck), { truck: set.truck, avoidLeft: false, capacity: COSTS.capacity[set.stream], depot: tournees.sites.depot.node, dump: tournees.sites.dump.node });
+    const route: TourRoute = { tourId: id, stream: set.stream, steps: r.steps, dumpAt: r.dumpAt };
+    for (const seed of [1, 2, 3]) {
+      const run = simulateRun(g, route, seven, seed, { slowZones: null, returns: [], hazards: false });
+      assert.deepEqual([run.forgotten, run.blocked, run.closure], [[], [], null]);
+      assert.ok(!run.legs.some((l) => l.halt === "pause"));
+      // au millième de seconde près : les instants sont des millisecondes flottantes, additionnées
+      assert.ok(Math.abs(run.totals.seconds - r.seconds) < 1e-3, `${id} : ${run.totals.seconds} ≠ ${r.seconds}`);
+      assert.deepEqual(run.legs.filter((l) => !l.halt).map((l) => l.de), r.steps.map((s) => s.de), "les mêmes pas que le parcours");
+    }
+  }
+});
+
+test("nominalFor : concorde avec le parcours nominal rejoué, sans neige et avec", () => {
+  for (const c of resumeSlots.filter((_, i) => i % 23 === 0)) {
+    assert.ok(Math.abs(nominalFor(c.entry, c.rt.snowZones, null) - minutes(c.start, c.run({ slowZones: null, hazards: false }).end)) <= 0.06, c.tour.id);
+    assert.ok(Math.abs(c.entry.nominalEndMin - (420 + c.tour.route.seconds / 60)) <= 0.06, c.tour.id);
+    for (const zones of [["A"], ["B"], ["C"], ["A", "C"], ["A", "B", "C"]] as ZoneId[][]) {
+      const nominal = c.run({ slowZones: zones, hazards: false });
+      assert.ok(Math.abs(nominalFor(c.entry, c.rt.snowZones, zones) - minutes(c.start, nominal.end)) <= 0.06, `${c.tour.id} ${zones.join("")}`);
+    }
+  }
+});
+
+test("retards (C6) : sans action du visiteur, de 10 à 40 % des cases dépassent le plan nominal de plus de 20 min", () => {
+  for (const zones of [null, ["A"], ["A", "B"], ["A", "B", "C"]] as (ZoneId[] | null)[]) {
+    const late = resumeSlots.filter((c) => plannedFor(c.entry, c.rt.snowZones, zones).endMin - nominalFor(c.entry, c.rt.snowZones, zones) > COSTS.lateAlertMinutes).length;
+    const share = late / resumeSlots.length;
+    assert.ok(share >= 0.1 && share <= 0.4, `neige ${zones?.join("") ?? "aucune"} : ${(share * 100).toFixed(1)} % en retard`);
+  }
 });

@@ -29,8 +29,11 @@ const HAZARDS = {
   closureStartWithinH: 5,
   /** bacs oubliés : de 0 à 3 */
   maxForgotten: 3,
-  /** ralentissements : de 5 à 15 % des rues, chacune ralentie de 5 à 15 % (le même facteur à chaque passage) */
-  slowShare: [0.05, 0.15] as const,
+  /**
+   * ralentissements : une part des rues de 5 à 25 % selon la semaine, le plus souvent près de 5 % (tirage
+   * au cube : quelques semaines chargées), chacune ralentie de 5 à 15 % (le même facteur à chaque passage)
+   */
+  slowShare: [0.05, 0.25] as const,
   slowFactor: [0.05, 0.15] as const,
   /** pause de 15 min, après 2 h 45 à 3 h 15 de tournée */
   pauseSeconds: 15 * 60,
@@ -51,6 +54,11 @@ export interface RunConditions {
   slowZones: ZoneId[] | null;
   /** retours sur des bacs oubliés : identifiant « tournée:arête:côté », instant de la décision */
   returns: { bin: string; at: number }[];
+  /**
+   * false : sans aucun aléa (ni ralentissement, ni fermeture, ni bac oublié, ni pause), le parcours
+   * nominal que planifie un répartiteur (décision C6). Par défaut, les aléas de la graine.
+   */
+  hazards?: boolean;
 }
 
 /**
@@ -234,8 +242,11 @@ const sideBins = (g: Graph, e: number, side: Side) => (side === "L" ? g.edges[e]
  * - de 0 à 2 rues fermées pendant une même fenêtre de 2 h, parmi les rues roulées à vide que la
  *   tournée ne sert pas : chaque passage pendant la fermeture prend le plus court contournement ;
  * - de 0 à 3 bacs oubliés, parmi les côtés servis : un bac de moins ramassé ;
- * - de 5 à 15 % des rues ralenties de 5 à 15 % (le même facteur à chaque passage) ;
+ * - de 5 à 25 % des rues (le plus souvent près de 5 %) ralenties de 5 à 15 % (le même facteur à
+ *   chaque passage) ;
  * - une pause de 15 min, au premier pas après 2 h 45 à 3 h 15 de tournée.
+ * Avec `hazards: false`, aucun de ces aléas : le parcours nominal (C6), dont la durée sans neige est
+ * celle de `Route.seconds`.
  * Temps d'un passage : roulage par classe de rue (à vide) ou à 15 km/h et arrêts par bac (en
  * collecte), virage à gauche ou demi-tour (sauf au départ d'un vidage, comme `Route.seconds`), le tout
  * multiplié par le ralentissement de la rue. Neige : dans `slowZones`, avant 11 h, roulage ÷ 0,8 et
@@ -250,11 +261,13 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
   const truck = COSTS.truck[route.stream];
   const capacity = COSTS.capacity[route.stream];
   const rand = rng(seed);
-  const share = HAZARDS.slowShare[0] + (HAZARDS.slowShare[1] - HAZARDS.slowShare[0]) * rand();
-  const pauseAfter = (HAZARDS.pauseAfterH[0] + (HAZARDS.pauseAfterH[1] - HAZARDS.pauseAfterH[0]) * rand()) * HOUR;
-  const nBlocked = Math.floor(rand() * (HAZARDS.maxBlocked + 1));
+  // sans aléa (C6) : les tirages ont lieu, mais aucun ne compte
+  const on = cond.hazards !== false;
+  const share = on ? HAZARDS.slowShare[0] + (HAZARDS.slowShare[1] - HAZARDS.slowShare[0]) * rand() ** 3 : 0;
+  const pauseAfter = on ? (HAZARDS.pauseAfterH[0] + (HAZARDS.pauseAfterH[1] - HAZARDS.pauseAfterH[0]) * rand()) * HOUR : Infinity;
+  const nBlocked = on ? Math.floor(rand() * (HAZARDS.maxBlocked + 1)) : 0;
   const closeFrom = start + rand() * HAZARDS.closureStartWithinH * HOUR;
-  const nForgotten = Math.floor(rand() * (HAZARDS.maxForgotten + 1));
+  const nForgotten = on ? Math.floor(rand() * (HAZARDS.maxForgotten + 1)) : 0;
   const slowOf = (e: number) => (hash01(seed, e) < share ? 1 + HAZARDS.slowFactor[0] + (HAZARDS.slowFactor[1] - HAZARDS.slowFactor[0]) * hash01(seed ^ 0x5bd1e995, e) : 1);
 
   const turnPenalty = (p: DirEdge, n: DirEdge) => {
@@ -585,6 +598,10 @@ export interface ResumeSlot {
    * changent quelque chose à cette tournée (`snowZones`) ; une zone absente n'y change rien.
    */
   snow: Record<string, ResumeTimes>;
+  /** fin du parcours nominal, sans aucun aléa ni neige (décision C6) */
+  nominalEndMin: number;
+  /** fin du parcours nominal avec la neige, par clé de zones (voir `nominalFor`) */
+  nominalSnow: Record<string, number>;
 }
 
 /** data/collecte/resume.json : un jeu par jeu de tournees.json, dans le même ordre. */
@@ -610,10 +627,21 @@ export function snowKey(slowZones: readonly ZoneId[] | null, snowZones: readonly
 }
 
 /**
- * Plan du jour d'une tournée (décision C5) : fin prévue, vidages et passages sur les bacs oubliés, avec
- * la neige de la nuit connue à 7 h (`snowSlowZones`). « En retard » se mesure contre cette fin.
+ * Exécution prévue d'une tournée (décision C5) : fin, vidages et passages sur les bacs oubliés, aléas
+ * de la case compris, avec la neige de la nuit connue à 7 h (`snowSlowZones`). C'est la projection de
+ * l'exécution en direct sans retour ; « en retard » se mesure contre `nominalFor` (C6).
  */
 export function plannedFor(slot: ResumeSlot, snowZones: readonly ZoneId[], slowZones: readonly ZoneId[] | null): ResumeTimes {
   const key = snowKey(slowZones, snowZones);
   return key ? slot.snow[key] : { endMin: slot.plannedEndMin, dumps: slot.dumps, passMin: slot.hazards.bins.map((b) => b.passMin) };
+}
+
+/**
+ * Plan du répartiteur (décision C6) : fin du parcours nominal, sans aléa, avec la neige de la nuit
+ * connue à 7 h. Une tournée est en retard quand la fin projetée de son exécution (aléas et retours du
+ * visiteur) dépasse cette fin de plus de 20 min (`COSTS.lateAlertMinutes`).
+ */
+export function nominalFor(slot: ResumeSlot, snowZones: readonly ZoneId[], slowZones: readonly ZoneId[] | null): number {
+  const key = snowKey(slowZones, snowZones);
+  return key ? slot.nominalSnow[key] : slot.nominalEndMin;
 }

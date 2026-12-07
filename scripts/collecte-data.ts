@@ -646,8 +646,12 @@ async function tournees() {
       const route: TourRoute = { tourId: tour.id, stream: set.stream, steps: r.steps, dumpAt: r.dumpAt };
       tour.route = { steps: packSteps(r.steps), dumpAt: r.dumpAt, km: +r.km.toFixed(2), deadKm: +r.deadKm.toFixed(2), seconds: Math.round(r.seconds), dumps: r.dumps, leftTurns: r.leftTurns, uTurns: r.uTurns };
       const runs = new Map(cases.map((k) => [k, simulateRun(g, route, start, slotSeed(tour.id, k), none)]));
-      // zones dont la neige change quelque chose à la tournée (sur une case au moins)
-      const snowZones = ZONES.filter((z) => cases.some((k) => simulateRun(g, route, start, slotSeed(tour.id, k), { slowZones: [z], returns: [] }).end !== runs.get(k)!.end));
+      // parcours nominal, sans aléa (C6) : la graine n'y change rien
+      const nominal = (slowZones: ZoneId[] | null) => simulateRun(g, route, start, 0, { slowZones, returns: [], hazards: false });
+      const nominalEnd = nominal(null).end;
+      // zones dont la neige change quelque chose à la tournée (sur une case au moins, ou au parcours nominal)
+      const snowZones = ZONES.filter((z) => nominal([z]).end !== nominalEnd || cases.some((k) => simulateRun(g, route, start, slotSeed(tour.id, k), { slowZones: [z], returns: [] }).end !== runs.get(k)!.end));
+      const nominalSnow = Object.fromEntries(parties(snowZones).map((zs) => [zs.join(""), min(nominal(zs).end)]));
 
       tour.slots = Array.from({ length: ROTATION }, (_, k): TourSlot | null => {
         const sans = runs.get(k);
@@ -684,6 +688,8 @@ async function tournees() {
             },
             dumps: base.dumps,
             snow: Object.fromEntries(parties(snowZones).map((zs) => [zs.join(""), times(simulateRun(g, route, start, seed, { slowZones: zs, returns: [] }))])),
+            nominalEndMin: min(nominalEnd),
+            nominalSnow,
           };
         }),
       });
@@ -705,7 +711,9 @@ async function tournees() {
     return `| ${s.label} | ${s.stream} | ${semaine} | ${plage(slots.map((v) => v.x.totals.seconds / 3600))} h | ${plage(slots.map((v) => (v.x.totals.seconds - v.planned) / 60), 0)} min | ${plage(neige, 0)} min | ${plage(slots.map((v) => v.x.totals.co2), 0)} kg |`;
   });
   console.log(lignes.join("\n"));
-  const stats = { ecartMedianMin: +mediane(ecarts).toFixed(1), ecartMaxMin: +Math.max(...ecarts).toFixed(1), ecartMinMin: +Math.min(...ecarts).toFixed(1), dureeMaxH: +Math.max(...durees).toFixed(2), executions: ecarts.length };
+  const nominaux = resume.daySets.flatMap((d) => d.tours.flatMap((t) => t.slots.filter((x): x is ResumeSlot => x !== null)));
+  const retards = (100 * nominaux.filter((x) => x.plannedEndMin - x.nominalEndMin > COSTS.lateAlertMinutes).length) / nominaux.length;
+  const stats = { retardsPct: +retards.toFixed(1), ecartMedianMin: +mediane(ecarts).toFixed(1), ecartMaxMin: +Math.max(...ecarts).toFixed(1), ecartMinMin: +Math.min(...ecarts).toFixed(1), dureeMaxH: +Math.max(...durees).toFixed(2), executions: ecarts.length };
   const taille = (f: string) => statSync(`data/collecte/${f}`).size;
   console.log({ ...stats, tourneesOctets: taille("tournees.json"), resumeOctets: taille("resume.json") });
   const source = readFileSync("data/collecte/SOURCE.md", "utf8");
@@ -719,10 +727,10 @@ ${TITRE_TOURNEES}
 - **Fichiers** : \`tournees.json\` (parcours et historique, ajoutés à chaque tournée) et \`resume.json\`, produits par \`npm run collecte:data -- tournees\` ; la zone de chaque arête vient de l'étape \`zones\`.
 - **Zones de nuit** : chaque arête de \`rues.json\` porte la zone de stationnement de nuit (A, B, C, ou aucune) qui contient son milieu (\`data/territoire/stationnement-nuit.json\`, Ville de Trois-Rivières). Elle sert au ralentissement de la collecte après une nuit d'interdiction : vitesses × ${fr(COSTS.snow.speedFactor)} et temps d'arrêt × ${fr(COSTS.snow.stopFactor, 2)} dans les zones touchées, jusqu'à ${COSTS.snow.untilHour} h.
 - **Parcours planifié (simulation)** : celui de la Ville, de proche en proche (\`cityRoute\`), en étapes compactes : (2 × arête + sens) × 4 + côté servi (0 aucun, 1 gauche, 2 droite, 3 les deux).
-- **Exécution (simulation)** : le parcours roulé à partir de 7 h, avec des aléas tirés d'une graine par tournée et par case de rotation : 0 à 2 rues fermées pendant une même fenêtre de 2 h et contournées, 0 à 3 bacs oubliés, 5 à 15 % des rues ralenties de 5 à 15 %, une pause de 15 min vers 3 h. Vidage : 12 min sur place.
+- **Exécution (simulation)** : le parcours roulé à partir de 7 h, avec des aléas tirés d'une graine par tournée et par case de rotation : 0 à 2 rues fermées pendant une même fenêtre de 2 h et contournées, 0 à 3 bacs oubliés, 5 à 25 % des rues (le plus souvent près de 5 %, quelques semaines chargées) ralenties de 5 à 15 %, une pause de 15 min vers 3 h. Vidage : 12 min sur place.
 - **Rotation des semaines** : la graine d'une semaine est celle de sa semaine ISO modulo ${ROTATION} ; les fichiers portent les ${ROTATION} cases (recyclage : les 4 de sa parité ISO). La semaine en cours prend la case de la date réelle, et l'historique les semaines précédentes, avec des libellés relatifs (« cette semaine », « semaine dernière », « il y a 3 semaines »).
 - **Historique** : chaque case, telle qu'elle s'est passée, sans neige : totaux (km, km à vide, durée, vidages, bacs, carburant et CO₂ estimés) et retours, chaque bac oublié ayant eu son retour en chemin, décidé ${RETOUR_APRES_MIN} min après le passage (au plus tard au départ du dernier vidage) et fait au point du parcours restant le plus proche du bac. Le client rejoue une semaine depuis le parcours, la graine et les retours.
-- **Résumé** (\`resume.json\`) : pour chaque case, sans retour : départ et fin prévue (minutes depuis minuit), bacs oubliés (rue, passage, minutes qu'ajoute un retour), première rue fermée et sa fenêtre, fenêtres de vidage ; et les mêmes moments avec la neige de chaque combinaison des zones qui ralentissent la tournée. Le plan du jour tient compte de la neige connue à 7 h. Les alertes et l'accueil le lisent sans charger \`rues.json\`.
+- **Résumé** (\`resume.json\`) : pour chaque case, sans retour : départ et fin prévue (minutes depuis minuit), bacs oubliés (rue, passage, minutes qu'ajoute un retour), première rue fermée et sa fenêtre, fenêtres de vidage ; et les mêmes moments avec la neige de chaque combinaison des zones qui ralentissent la tournée. Plus la fin du parcours nominal, sans aucun aléa (ni ralentissement, ni fermeture, ni bac oublié, ni pause), sans neige et avec chaque combinaison : c'est le plan du répartiteur, qui tient compte de la neige connue à 7 h ; une tournée est en retard quand la fin projetée de son exécution le dépasse de plus de ${COSTS.lateAlertMinutes} min (${fr(retards)} % des cases sans neige ni retour). Les alertes et l'accueil le lisent sans charger \`rues.json\`.
 - **Carburant et CO₂ (estimation)** : ${fr(COSTS.fuel.litresPerKm, 2)} L par km roulé, plus ${fr(COSTS.fuel.litresPerHour)} L par heure de collecte, de vidage ou de pause ; ${fr(COSTS.co2KgPerLitre, 2)} kg de CO₂ par litre.
 - **Écart de l'exécution au planifié** (${stats.executions} exécutions de l'historique) : médiane ${fr(stats.ecartMedianMin)} min, de ${fr(stats.ecartMinMin)} à ${fr(stats.ecartMaxMin)} min ; exécution la plus longue ${fr(stats.dureeMaxH, 2)} h.
 
