@@ -130,6 +130,20 @@ async function ssrWithoutJs(b: Browser) {
       (await p.locator('nav a[href="/carte/collecte"]').count()) === 1,
     `${cl?.status()} ${clRows} tournées`,
   );
+  // bacs oubliés du résumé : les comptes de l'alerte du jour de l'accueil (rendus par le serveur à la
+  // même heure ; un second essai si une minute a basculé entre les deux pages)
+  const forgottenSame = async () => {
+    const row = ((await p.locator("[data-testid=cl-forgotten]").innerText().catch(() => "")) || "").trim();
+    const home = await (await fetch(`${BASE}/`)).text();
+    const title = /\d+ (?:bac oublié signalé|bacs oubliés signalés) dans \d+ tournées? \(simulé\)/.exec(home)?.[0] ?? "Aucun";
+    return { row, title, ok: row === title };
+  };
+  let fg = await forgottenSame();
+  if (!fg.ok) {
+    await p.reload();
+    fg = await forgottenSame();
+  }
+  check("/carte/collecte sans JavaScript : bacs oubliés signalés = comptes de l'alerte du jour de l'accueil (bacs et tournées, pas le nombre d'alertes)", fg.ok, `résumé « ${fg.row} », accueil « ${fg.title} »`);
   await ctx.close();
 }
 

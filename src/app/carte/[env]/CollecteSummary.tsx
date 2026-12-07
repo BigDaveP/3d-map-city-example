@@ -1,4 +1,4 @@
-import { collecteAlerts, toursOn } from "@/lib/collecte/alerts";
+import { forgottenLabel, forgottenOpen, toursOn } from "@/lib/collecte/alerts";
 import { snowSlowZones } from "@/lib/collecte/resume";
 import { ADDRESSES_ATTRIBUTION, COLLECTE_SIM_CREDIT, ROADS_ATTRIBUTION } from "@/lib/territoire/about";
 import { collecteStatus, hourLabel, overviewStamp } from "@/lib/territoire/home";
@@ -6,7 +6,7 @@ import { getCollecteData } from "@/server/collecte";
 
 /**
  * Résumé de la collecte rendu par le serveur, lisible sans JavaScript : tournées du jour à l'heure
- * actuelle (sans décision de visiteur), avec leur fin prévue, leur écart au plan et les alertes, lues
+ * actuelle (sans décision de visiteur), avec leur fin prévue, leur écart au plan et les bacs oubliés, lus
  * dans le résumé statique (data/collecte/resume.json). La scène 3D le recouvre une fois montée.
  */
 export function CollecteSummary() {
@@ -14,9 +14,9 @@ export function CollecteSummary() {
   const t = Date.now();
   const slow = snowSlowZones(t, []);
   const tours = toursOn(t, [], resume, slow);
-  const alerts = collecteAlerts(t, [], resume, slow);
   const status = collecteStatus(t, [], resume);
-  const reports = alerts.filter((a) => a.focus?.kind === "report").length;
+  // mêmes comptes que l'alerte du jour de la cloche et de l'accueil (bacs passés sans retour, tournées)
+  const open = forgottenOpen(t, tours);
   const count = (s: string) => tours.filter((x) => x.stream === s).length;
   const gap = (min: number) => (Math.abs(min) < 0.5 ? "à l'heure" : `${min > 0 ? "+" : "−"}${Math.round(Math.abs(min))} min`);
 
@@ -42,7 +42,9 @@ export function CollecteSummary() {
           </div>
           <div>
             <dt>Bacs oubliés signalés</dt>
-            <dd className={reports ? "aq-warn" : undefined}>{reports ? `${reports} (simulé)` : "Aucun"}</dd>
+            <dd className={open.bins ? "aq-warn" : undefined} data-testid="cl-forgotten">
+              {open.bins ? `${forgottenLabel(open.bins, open.tours.length)} (simulé)` : "Aucun"}
+            </dd>
           </div>
           <div>
             <dt>Neige de la nuit</dt>

@@ -114,6 +114,24 @@ export function toursOn(t: number, actions: readonly EnvAction[], resume: Resume
   return out;
 }
 
+/**
+ * Bacs oubliés signalés à l'heure t (décision C8) : passés par le camion, sans retour planifié, et
+ * leurs tournées ; `first` : le premier passage signalé de la journée (null : aucun). Une seule source
+ * pour l'alerte du jour et le résumé rendu par le serveur.
+ */
+export function forgottenOpen(t: number, tours: readonly TourToday[]): { bins: number; tours: { id: string; bins: number }[]; first: number | null } {
+  const reported = tours.flatMap((x) => x.bins.filter((bin) => t >= bin.pass).map((bin) => ({ tour: x.id, bin })));
+  const byTour = new Map<string, number>();
+  for (const { tour, bin } of reported) if (bin.returnAt === null) byTour.set(tour, (byTour.get(tour) ?? 0) + 1);
+  const list = [...byTour].map(([id, bins]) => ({ id, bins }));
+  return { bins: list.reduce((n, x) => n + x.bins, 0), tours: list, first: reported.length ? Math.min(...reported.map(({ bin }) => bin.pass)) : null };
+}
+
+/** « 1 bac oublié signalé dans 1 tournée », « 18 bacs oubliés signalés dans 11 tournées » (sans « (simulé) »). */
+export function forgottenLabel(bins: number, tours: number): string {
+  return `${bins} ${bins > 1 ? "bacs oubliés signalés" : "bac oublié signalé"} dans ${tours} ${tours > 1 ? "tournées" : "tournée"}`;
+}
+
 /** « 14 h 05 » d'un instant de la journée de `day` (heure locale, sans Intl : serveur et navigateur pareils). */
 function clock(day: number, ms: number): string {
   // minutes depuis 7 h, ajoutées à 7 h : exact même un jour de changement d'heure (à 2 h)
@@ -175,21 +193,17 @@ export function collecteAlerts(t: number, actions: readonly EnvAction[], resume:
   // bacs oubliés (décision C8) : une seule alerte pour la journée, du premier passage signalé à minuit ;
   // les deux comptes baissent avec les retours planifiés, l'alerte disparaît à 0 et revient si
   // l'horloge recule avant eux
-  const reported = tours.flatMap((x) => x.bins.filter((bin) => t >= bin.pass).map((bin) => ({ tour: x, bin })));
-  const open = reported.filter(({ bin }) => bin.returnAt === null);
-  if (open.length > 0) {
-    const byTour = new Map<string, number>();
-    for (const { tour } of open) byTour.set(tour.id, (byTour.get(tour.id) ?? 0) + 1);
-    const n = open.length;
-    const k = byTour.size;
-    const list = [...byTour].slice(0, 3).map(([id, c]) => `${id} (${c})`).join(", ") + (k > 3 ? "…" : "");
+  const open = forgottenOpen(t, tours);
+  if (open.bins > 0) {
+    const k = open.tours.length;
+    const list = open.tours.slice(0, 3).map((x) => `${x.id} (${x.bins})`).join(", ") + (k > 3 ? "…" : "");
     out.push({
       id: "collecte-bacs",
       env: "collecte",
       severity: "attention",
-      title: `${n} ${n > 1 ? "bacs oubliés signalés" : "bac oublié signalé"} dans ${k} ${k > 1 ? "tournées" : "tournée"} (simulé)`,
+      title: `${forgottenLabel(open.bins, k)} (simulé)`,
       detail: `${k > 1 ? "Tournées" : "Tournée"} ${list} ; signalements citoyens, retour à planifier depuis la Collecte (Simulation).`,
-      at: Math.min(...reported.map(({ bin }) => bin.pass)),
+      at: open.first!,
       focus: { env: "collecte", kind: "report", id: "bacs" },
     });
   }

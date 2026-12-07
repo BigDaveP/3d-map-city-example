@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
-import { collecteAlerts, crewOf, toursOn } from "../src/lib/collecte/alerts";
+import { collecteAlerts, crewOf, forgottenLabel, forgottenOpen, toursOn } from "../src/lib/collecte/alerts";
 import { COSTS } from "../src/lib/collecte/costs";
-import { daySetOf, weekSlot, type ResumeData } from "../src/lib/collecte/run";
+import { daySetOf, snowSlowZones, weekSlot, type ResumeData } from "../src/lib/collecte/resume";
 import { allAlerts } from "../src/lib/territoire/alerts";
 import { atHour, dayEvents, isLot1Event, type EnvAction } from "../src/lib/territoire/day";
 import { ENVS, LOT1_ENVS } from "../src/lib/territoire/envs";
@@ -120,6 +120,34 @@ test("bacs oubliés (C8) : une alerte pour la journée, du premier passage à mi
   assert.equal(bins(at("09:15"), [], ["B"])[0]?.at, at("09:12"));
   // un retour d'hier ne compte pas aujourd'hui
   assert.equal(bins(at("09:30"), [{ ...acts[0], at: acts[0].at - 24 * 3_600_000 }])[0]?.title, "1 bac oublié signalé dans 1 tournée (simulé)");
+});
+
+test("bacs oubliés : forgottenOpen (résumé sans JavaScript) donne les comptes de l'alerte du jour, fixture et données réelles", () => {
+  const real = JSON.parse(readFileSync(new URL("../data/collecte/resume.json", import.meta.url), "utf8")) as ResumeData;
+  const acts = [retour("10:35", BIN3), retour("10:42", BIN4)];
+  const cases: [ResumeData, number, EnvAction[]][] = [
+    [resume, at("08:59"), []],
+    [resume, at("10:41"), []],
+    [resume, at("10:43"), acts],
+    [resume, at("23:59"), acts],
+    ...["09:00", "10:00", "12:00", "15:00", "20:00"].flatMap((h) => [0, 1, 3].map((d): [ResumeData, number, EnvAction[]] => [real, atHour(SCENARIO_DAY + d * 24 * 3_600_000 + 3_600_000, h), []])),
+  ];
+  for (const [r, t, a] of cases) {
+    const slow = snowSlowZones(t, a);
+    const open = forgottenOpen(t, toursOn(t, a, r, slow));
+    const alert = collecteAlerts(t, a, r, slow).find((x) => x.id === "collecte-bacs");
+    if (open.bins === 0) assert.equal(alert, undefined);
+    else {
+      assert.equal(alert?.title, `${forgottenLabel(open.bins, open.tours.length)} (simulé)`);
+      assert.equal(alert?.at, open.first);
+    }
+  }
+  // fixture à 10:41 : 3 bacs dans 2 tournées ; un compte de bacs, pas d'alertes
+  assert.deepEqual(forgottenOpen(at("10:41"), toursOn(at("10:41"), [], resume, null)), { bins: 3, tours: [{ id: "mar-ord-3", bins: 2 }, { id: "mar-ord-4", bins: 1 }], first: at("09:00") });
+  assert.equal(forgottenLabel(1, 1), "1 bac oublié signalé dans 1 tournée");
+  // données réelles, jour de référence à 15:00 : bien plus d'un bac (le résumé en affichait « 1 »)
+  const t15 = atHour(SCENARIO_DAY, "15:00");
+  assert.ok(forgottenOpen(t15, toursOn(t15, [], real, snowSlowZones(t15, []))).bins > 1);
 });
 
 test("tournée en retard (C7) : alerte datée du moment où elle devient en retard", () => {
