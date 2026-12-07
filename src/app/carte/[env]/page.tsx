@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { ENVS, isEnvId, LOT1_ENVS, type EnvId } from "@/lib/territoire/envs";
 import { BrandMark } from "@/client/territoire/shell/EnvIcon";
 import { AqueducSummary } from "./AqueducSummary";
+import { CollecteSummary } from "./CollecteSummary";
 
 /** Les environnements du lot 1 sont générés à la construction ; les autres répondent à la demande. */
 export function generateStaticParams() {
@@ -74,7 +75,7 @@ export default async function EnvPage({ params }: { params: Params }) {
   return (
     <>
       <SsrBar env={env} />
-      {env === "aqueduc" ? <AqueducSummary /> : <EnvSummary env={env} />}
+      {env === "aqueduc" ? <AqueducSummary /> : env === "collecte" ? <CollecteSummary /> : <EnvSummary env={env} />}
     </>
   );
 }

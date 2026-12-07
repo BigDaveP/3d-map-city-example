@@ -1,11 +1,12 @@
 /**
  * État commun à toute la ville, propre à chaque visiteur (Zustand, sans React : le hook est dans
  * `useTerritoire.ts`) : une seule horloge simulée, le mode de rendu, l'état de l'API HTML-in-Canvas,
- * les décisions du visiteur (actions datées) et la prévision météo. Chaque environnement dérive son
+ * les décisions du visiteur (actions datées), la prévision météo et le résumé de la collecte. Chaque environnement dérive son
  * état de l'heure simulée et des actions déjà posées à cette heure (`actionsUpTo`) : reculer
  * l'horloge défait donc les décisions prises plus tard, sans les oublier.
  */
 import { createStore } from "zustand/vanilla";
+import type { ResumeData } from "@/lib/collecte/run";
 import { actionsUpTo, type EnvAction } from "@/lib/territoire/day";
 import type { EnvFocus, EnvId } from "@/lib/territoire/envs";
 import type { Forecast } from "@/lib/territoire/meteo";
@@ -35,6 +36,11 @@ export interface TerritoireState {
   forecast: Forecast | null | "chargement";
   /** instant (horloge réelle) où `forecast` a été obtenue ; 0 tant qu'elle se charge */
   forecastAt: number;
+  /**
+   * Résumé de la collecte (/api/collecte/resume, statique), lu par les alertes et l'accueil : demandé
+   * une fois par page, puis gardé ; null si la requête a échoué (nouvel essai plus tard)
+   */
+  resume: ResumeData | null | "chargement";
   focus: Focus;
 }
 
@@ -50,6 +56,7 @@ const initial = (): TerritoireState => {
     env: null,
     forecast: "chargement",
     forecastAt: 0,
+    resume: "chargement",
     focus: null,
   };
 };
@@ -172,4 +179,34 @@ export function loadForecast({ force = false, now = Date.now() }: { force?: bool
       forecastLoad = null;
     });
   return forecastLoad;
+}
+
+/** Résumé de la collecte connu, ou null (pas encore chargé, ou indisponible). */
+export const resumeOf = (s: Pick<TerritoireState, "resume">): ResumeData | null => (s.resume === "chargement" ? null : s.resume);
+
+let resumeLoad: Promise<void> | null = null;
+let resumeTriedAt = -Infinity;
+
+/**
+ * Résumé de la collecte (`/api/collecte/resume`, données statiques), demandé une seule fois : gardé
+ * dans le store dès qu'il est obtenu. Un échec laisse null (la collecte n'ajoute alors aucune alerte)
+ * et un nouvel essai n'a lieu qu'après `FORECAST_RETRY_MS`. Une seule requête à la fois.
+ */
+export function loadResume(now = Date.now()): Promise<void> {
+  const cur = territoireStore.getState().resume;
+  if (cur !== "chargement" && cur !== null) return Promise.resolve();
+  if (resumeLoad) return resumeLoad;
+  if (now - resumeTriedAt < FORECAST_RETRY_MS) return Promise.resolve();
+  resumeTriedAt = now;
+  resumeLoad = fetch("/api/collecte/resume")
+    .then((r) => (r.ok ? (r.json() as Promise<ResumeData>) : null))
+    .then(
+      (resume) => (resume && Array.isArray(resume.daySets) ? resume : null),
+      () => null,
+    )
+    .then((resume) => territoireStore.setState({ resume }))
+    .finally(() => {
+      resumeLoad = null;
+    });
+  return resumeLoad;
 }

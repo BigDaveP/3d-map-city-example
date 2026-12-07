@@ -1,0 +1,13 @@
+/* Collecte (version minimale) : état des tournées du jour, note, mention de simulation et attributions. */
+.cl-status { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: var(--tr-text-sm); font-weight: 500; line-height: 1.4; }
+.cl-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--state-ok); transform: translateY(-1px); }
+.cl-status[data-tone="critique"] { color: var(--sev-critique-text); }
+.cl-status[data-tone="critique"] .cl-dot { background: var(--sev-critique); }
+.cl-status[data-tone="attention"] { color: var(--sev-attention-text); }
+.cl-status[data-tone="attention"] .cl-dot { background: var(--sev-attention); }
+.cl-status[data-tone="info"] .cl-dot { background: var(--sev-info); }
+.cl-status[data-tone="off"] .cl-dot { background: var(--state-off); }
+.cl-note { margin: 0; padding: 12px 16px; font-size: var(--tr-text-xs); line-height: 1.45; color: var(--tr-ink-2); }
+.cl-legend { padding: 8px 16px 12px; }
+.cl-sim-note { margin: 0; font-size: var(--tr-text-xs); font-weight: 500; color: var(--state-simulated); }
+.cl-credit { margin: 4px 0 0; font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink-3); }

@@ -19,7 +19,7 @@ const DAY = 24 * HOUR;
 export const ROTATION = 8;
 
 /** Aléas d'une exécution (Simulation) : bornes et durées (décision C5). */
-const HAZARDS = {
+export const HAZARDS = {
   /** rues fermées (travaux) : de 0 à 2, contournées par le plus court chemin pendant la fermeture */
   maxBlocked: 2,
   /** un contournement plus long que cela (m) fait choisir une autre rue */

@@ -1,7 +1,7 @@
 /**
  * Modules d'environnement, chargés à la demande (import dynamique : le code et les données d'un
- * environnement ne sont téléchargés qu'à son ouverture). Les environnements du lot 2 n'en ont pas
- * encore (« À venir »).
+ * environnement ne sont téléchargés qu'à son ouverture). Les environnements « À venir » (Zonage,
+ * Évaluation) n'en ont pas encore.
  */
 import type { EnvId } from "@/lib/territoire/envs";
 import type { EnvModule } from "./types";
@@ -9,6 +9,7 @@ import type { EnvModule } from "./types";
 export const MODULES: Partial<Record<EnvId, () => Promise<EnvModule>>> = {
   aqueduc: () => import("./aqueduc").then((m) => m.loadAqueduc()),
   deneigement: () => import("./deneigement").then((m) => m.loadDeneigement()),
+  collecte: () => import("./collecte").then((m) => m.collecte),
 };
 
 const loading = new Map<EnvId, Promise<EnvModule>>();

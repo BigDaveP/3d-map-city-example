@@ -1,0 +1,377 @@
+{
+ "version": 2,
+ "daySets": [
+  {
+   "day": 0,
+   "stream": "ordures",
+   "parity": null,
+   "tours": [
+    {
+     "id": "lun-ord-1",
+     "snowZones": [],
+     "slots": [
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 900,
+       "hazards": {
+        "forgotten": [],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": []
+       },
+       "dumps": [
+        [
+         880,
+         895
+        ]
+       ],
+       "snow": {},
+       "nominalEndMin": 820,
+       "nominalSnow": {}
+      },
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 900,
+       "hazards": {
+        "forgotten": [],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": []
+       },
+       "dumps": [
+        [
+         880,
+         895
+        ]
+       ],
+       "snow": {},
+       "nominalEndMin": 820,
+       "nominalSnow": {}
+      },
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 900,
+       "hazards": {
+        "forgotten": [],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": []
+       },
+       "dumps": [
+        [
+         880,
+         895
+        ]
+       ],
+       "snow": {},
+       "nominalEndMin": 820,
+       "nominalSnow": {}
+      },
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 900,
+       "hazards": {
+        "forgotten": [],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": []
+       },
+       "dumps": [
+        [
+         880,
+         895
+        ]
+       ],
+       "snow": {},
+       "nominalEndMin": 820,
+       "nominalSnow": {}
+      },
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 900,
+       "hazards": {
+        "forgotten": [],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": []
+       },
+       "dumps": [
+        [
+         880,
+         895
+        ]
+       ],
+       "snow": {},
+       "nominalEndMin": 820,
+       "nominalSnow": {}
+      },
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 900,
+       "hazards": {
+        "forgotten": [],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": []
+       },
+       "dumps": [
+        [
+         880,
+         895
+        ]
+       ],
+       "snow": {},
+       "nominalEndMin": 820,
+       "nominalSnow": {}
+      },
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 900,
+       "hazards": {
+        "forgotten": [],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": []
+       },
+       "dumps": [
+        [
+         880,
+         895
+        ]
+       ],
+       "snow": {},
+       "nominalEndMin": 820,
+       "nominalSnow": {}
+      },
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 900,
+       "hazards": {
+        "forgotten": [],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": []
+       },
+       "dumps": [
+        [
+         880,
+         895
+        ]
+       ],
+       "snow": {},
+       "nominalEndMin": 820,
+       "nominalSnow": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "day": 1,
+   "stream": "ordures",
+   "parity": null,
+   "tours": [
+    {
+     "id": "mar-ord-3",
+     "snowZones": [
+      "B"
+     ],
+     "slots": [
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 860,
+       "hazards": {
+        "forgotten": [
+         "mar-ord-3:1200:L"
+        ],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": [
+         {
+          "id": "mar-ord-3:1200:L",
+          "street": "Rue des Forges",
+          "passMin": 540,
+          "returnMin": 3
+         }
+        ]
+       },
+       "dumps": [
+        [
+         690,
+         726
+        ],
+        [
+         825,
+         856
+        ]
+       ],
+       "snow": {
+        "B": {
+         "endMin": 884,
+         "dumps": [
+          [
+           702,
+           738
+          ],
+          [
+           848,
+           880
+          ]
+         ],
+         "passMin": [
+          552
+         ]
+        }
+       },
+       "nominalEndMin": 836,
+       "nominalSnow": {
+        "B": 860
+       }
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    {
+     "id": "mar-ord-4",
+     "snowZones": [],
+     "slots": [
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 830,
+       "hazards": {
+        "forgotten": [
+         "mar-ord-4:2200:R"
+        ],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": [
+         {
+          "id": "mar-ord-4:2200:R",
+          "street": "Rue Bonaventure",
+          "passMin": 640,
+          "returnMin": 4
+         }
+        ]
+       },
+       "dumps": [
+        [
+         800,
+         826
+        ]
+       ],
+       "snow": {},
+       "nominalEndMin": 812,
+       "nominalSnow": {}
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "day": 1,
+   "stream": "recyclage",
+   "parity": 0,
+   "tours": [
+    {
+     "id": "mar-rec-p-1",
+     "snowZones": [
+      "A"
+     ],
+     "slots": [
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 800,
+       "hazards": {
+        "forgotten": [],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": []
+       },
+       "dumps": [
+        [
+         770,
+         795
+        ]
+       ],
+       "snow": {
+        "A": {
+         "endMin": 815,
+         "dumps": [
+          [
+           785,
+           810
+          ]
+         ],
+         "passMin": []
+        }
+       },
+       "nominalEndMin": 795,
+       "nominalSnow": {
+        "A": 810
+       }
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "day": 1,
+   "stream": "recyclage",
+   "parity": 1,
+   "tours": [
+    {
+     "id": "mar-rec-i-1",
+     "snowZones": [],
+     "slots": [
+      null,
+      {
+       "plannedStartMin": 420,
+       "plannedEndMin": 900,
+       "hazards": {
+        "forgotten": [],
+        "blockedEdge": null,
+        "closure": null,
+        "bins": []
+       },
+       "dumps": [
+        [
+         880,
+         895
+        ]
+       ],
+       "snow": {},
+       "nominalEndMin": 820,
+       "nominalSnow": {}
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   ]
+  }
+ ]
+}

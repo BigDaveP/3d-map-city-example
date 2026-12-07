@@ -1,0 +1,183 @@
+/**
+ * Alertes de la Collecte (Simulation, spec 5.5) et tournées du jour, lues dans le résumé statique
+ * (data/collecte/resume.json), sans les rues ni le parcours : le moteur d'alertes, l'accueil et la
+ * cloche s'en servent sans charger l'environnement. Module pur.
+ *
+ * Tournées du jour de t : le jeu d'ordures du jour (`daySetOf`) et le jeu de recyclage de la parité de
+ * la semaine ISO, à la case de la rotation de la semaine (`weekSlot`). Chaque tournée part à 7 h.
+ * - Fin projetée : la fin de l'exécution aléas compris, avec la neige de la nuit connue à 7 h
+ *   (`plannedFor`), plus `returnMin` pour chaque bac oublié dont le visiteur a planifié le retour
+ *   (action « retour » déjà posée à t, `actionsUpTo`). Les vidages et passages qui suivent la décision
+ *   d'un retour sont décalés d'autant.
+ * - En retard (décision C6) : fin projetée plus de 20 min (`COSTS.lateAlertMinutes`) après la fin du
+ *   plan nominal avec la même neige (`nominalFor`). L'alerte dure du départ (ou de la décision qui fait
+ *   passer le retard au-delà de 20 min) à la fin projetée.
+ * - Bac oublié : signalé au passage prévu du camion, jusqu'à la fin de la journée, sauf retour planifié.
+ * - Camion plein : pendant un vidage en cours de tournée (le dernier vidage, celui de fin de tournée,
+ *   n'en est pas un).
+ * - Neige de la nuit : de 7 h à 11 h, quand une tournée du jour roule dans une zone ralentie.
+ */
+import type { Alert } from "../territoire/alerts";
+import { actionsUpTo, atHour, dayStartOf, DAY_TIMES, type EnvAction, type ZoneId } from "../territoire/day";
+import { COSTS, type Stream } from "./costs";
+import { daySetOf, nominalFor, plannedFor, weekSlot, type ResumeData } from "./run";
+
+const MIN = 60_000;
+
+/** Équipe d'une tournée : « Équipe 3 » pour lun-ord-3 ou lun-rec-p-3 (numérotée dans sa matière). */
+export function crewOf(tourId: string): string {
+  return `Équipe ${tourId.slice(tourId.lastIndexOf("-") + 1)}`;
+}
+
+/** Tournée du jour, projetée à l'heure t avec les retours du visiteur (instants en ms). */
+export interface TourToday {
+  id: string;
+  stream: Stream;
+  /** « Équipe 3 » */
+  crew: string;
+  start: number;
+  /** fin projetée : aléas, neige de la nuit et retours planifiés compris */
+  end: number;
+  /** fin du plan nominal avec la neige de la nuit (C6) */
+  planEnd: number;
+  /** écart de la fin projetée au plan (min) */
+  lateMin: number;
+  /** instant où l'écart a dépassé 20 min (départ, ou décision d'un retour) ; null : à l'heure */
+  lateSince: number | null;
+  /** la neige de la nuit retarde son plan (min, 0 sans neige utile) */
+  snowMin: number;
+  /** vidages [début, fin] ; le dernier est celui de fin de tournée */
+  dumps: [number, number][];
+  /** bacs oubliés : passage du camion, et instant du retour planifié (null : aucun) */
+  bins: { id: string; street: string; pass: number; returnAt: number | null }[];
+}
+
+/**
+ * Tournées du jour de t (ordures, puis recyclage), dans l'ordre du résumé. `slow` : zones ralenties
+ * par la neige de la nuit (`snowSlowZones`). Vide sans résumé.
+ */
+export function toursOn(t: number, actions: readonly EnvAction[], resume: ResumeData | null, slow: readonly ZoneId[] | null): TourToday[] {
+  if (!resume) return [];
+  const day = dayStartOf(t);
+  const seven = atHour(day, DAY_TIMES.collecteStart);
+  const { day: set, parity } = daySetOf(t);
+  const slot = weekSlot(t);
+  const returns = actionsUpTo(actions, t).filter((a): a is Extract<EnvAction, { kind: "retour" }> => a.kind === "retour");
+  const out: TourToday[] = [];
+  for (const ds of resume.daySets) {
+    if (ds.day !== set || (ds.parity !== null && ds.parity !== parity)) continue;
+    for (const tour of ds.tours) {
+      const s = tour.slots[slot];
+      if (!s) continue;
+      // minutes du résumé : 7 h + temps écoulé depuis le départ (sans saut au changement d'heure)
+      const at = (m: number) => seven + (m - s.plannedStartMin) * MIN;
+      const plan = plannedFor(s, tour.snowZones, slow);
+      const nominal = nominalFor(s, tour.snowZones, slow);
+      // retours décidés sur les bacs oubliés de cette tournée (le premier par bac), dans l'ordre
+      const decided = s.hazards.bins
+        .map((b) => ({ bin: b, at: returns.find((r) => r.bin === b.id)?.at ?? null }))
+        .filter((x): x is { bin: (typeof s.hazards.bins)[number]; at: number } => x.at !== null)
+        .sort((a, b) => a.at - b.at);
+      /** minutes ajoutées par les retours décidés avant l'instant `ms` */
+      const added = (ms: number) => decided.filter((d) => d.at <= ms).reduce((v, d) => v + d.bin.returnMin, 0);
+      const shift = (m: number) => at(m) + added(at(m)) * MIN;
+      const extra = decided.reduce((v, d) => v + d.bin.returnMin, 0);
+      const lateMin = plan.endMin + extra - nominal;
+      // en retard dès le départ (aléas de la semaine), ou à la décision du retour qui fait passer le seuil
+      let lateSince: number | null = null;
+      let gap = plan.endMin - nominal;
+      if (gap > COSTS.lateAlertMinutes) lateSince = at(s.plannedStartMin);
+      for (const d of decided) {
+        if (lateSince !== null) break;
+        gap += d.bin.returnMin;
+        if (gap > COSTS.lateAlertMinutes) lateSince = d.at;
+      }
+      out.push({
+        id: tour.id,
+        stream: ds.stream,
+        crew: crewOf(tour.id),
+        start: at(s.plannedStartMin),
+        end: at(plan.endMin) + extra * MIN,
+        planEnd: at(nominal),
+        lateMin,
+        lateSince,
+        snowMin: nominal - s.nominalEndMin,
+        dumps: plan.dumps.map(([a, b]): [number, number] => [shift(a), shift(b)]),
+        bins: s.hazards.bins.map((b, i) => ({ id: b.id, street: b.street, pass: shift(plan.passMin[i]), returnAt: decided.find((d) => d.bin.id === b.id)?.at ?? null })),
+      });
+    }
+  }
+  return out;
+}
+
+/** « 14 h 05 » d'un instant de la journée de `day` (heure locale, sans Intl : serveur et navigateur pareils). */
+function clock(day: number, ms: number): string {
+  // minutes depuis 7 h, ajoutées à 7 h : exact même un jour de changement d'heure (à 2 h)
+  const m = Math.round((ms - atHour(day, DAY_TIMES.collecteStart)) / MIN) + 7 * 60;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+}
+
+/** Alertes de la Collecte à l'heure t (voir l'en-tête) ; aucune avant 7 h ni sans résumé. */
+export function collecteAlerts(t: number, actions: readonly EnvAction[], resume: ResumeData | null, slow: readonly ZoneId[] | null): Alert[] {
+  const day = dayStartOf(t);
+  const seven = atHour(day, DAY_TIMES.collecteStart);
+  if (!resume || t < seven) return [];
+  const tours = toursOn(t, actions, resume, slow);
+  const out: Alert[] = [];
+
+  if (slow?.length && t < atHour(day, `${COSTS.snow.untilHour}:00`)) {
+    // la tournée la plus ralentie par la neige est mise en avant
+    const slowed = tours.filter((x) => x.snowMin > 0).sort((a, b) => b.snowMin - a.snowMin);
+    if (slowed.length) {
+      const zones = slow.length > 1 ? `les zones ${slow.join(", ")}` : `la zone ${slow[0]}`;
+      out.push({
+        id: "collecte-neige",
+        env: "collecte",
+        severity: "info",
+        title: `Neige de la nuit : collecte ralentie dans ${zones}`,
+        detail: `Vitesses × 0,8 et arrêts × 1,15 jusqu'à 11 h ; ${slowed.length} ${slowed.length > 1 ? "tournées ralenties" : "tournée ralentie"}, plans ajustés (Simulation).`,
+        at: seven,
+        focus: { env: "collecte", kind: "tour", id: slowed[0].id },
+      });
+    }
+  }
+
+  for (const x of tours) {
+    if (x.lateSince !== null && t >= x.lateSince && t < x.end) {
+      out.push({
+        id: `collecte-retard-${x.id}`,
+        env: "collecte",
+        severity: "attention",
+        title: `Tournée ${x.id} en retard de ${Math.round(x.lateMin)} min`,
+        detail: `${x.crew} · ${x.stream} : fin prévue vers ${clock(day, x.end)}, plan ${clock(day, x.planEnd)} (Simulation).`,
+        at: x.lateSince,
+        focus: { env: "collecte", kind: "tour", id: x.id },
+      });
+    }
+    x.dumps.slice(0, -1).forEach(([a, b], i) => {
+      if (t < a || t >= b) return;
+      out.push({
+        id: `collecte-plein-${x.id}-${i + 1}`,
+        env: "collecte",
+        severity: "info",
+        title: `Camion plein : ${x.crew} en route vers le site de dépôt`,
+        detail: `Tournée ${x.id} (${x.stream}) : vidage jusque vers ${clock(day, b)}, puis reprise de la tournée (Simulation).`,
+        at: a,
+        focus: { env: "collecte", kind: "truck", id: x.id },
+      });
+    });
+    for (const bin of x.bins) {
+      if (t < bin.pass || bin.returnAt !== null) continue;
+      out.push({
+        id: `collecte-bac-${bin.id}`,
+        env: "collecte",
+        severity: "attention",
+        title: `Bac oublié signalé · ${bin.street}`,
+        detail: `${x.crew} · tournée ${x.id}, passage à ${clock(day, bin.pass)} ; signalement citoyen, à planifier en retour (Simulation).`,
+        at: bin.pass,
+        focus: { env: "collecte", kind: "report", id: bin.id },
+      });
+    }
+  }
+  return out;
+}

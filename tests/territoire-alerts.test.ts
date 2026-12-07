@@ -88,9 +88,9 @@ test("aqueduc : l'isolation du visiteur fait passer à « réparation en cours �
 });
 
 test("allAlerts : ne garde que les alertes actives", () => {
-  assert.deepEqual(allAlerts(at("14:05"), [], sim).map((x) => x.id), ["aqueduc-bris"]);
-  assert.deepEqual(allAlerts(at("08:00"), [], sim).map((x) => x.id), ["neige-decision"]);
-  assert.deepEqual(allAlerts(at("23:30"), [], sim).map((x) => x.id), ["neige-vigueur"]);
+  assert.deepEqual(allAlerts(at("14:05"), [], sim, null).map((x) => x.id), ["aqueduc-bris"]);
+  assert.deepEqual(allAlerts(at("08:00"), [], sim, null).map((x) => x.id), ["neige-decision"]);
+  assert.deepEqual(allAlerts(at("23:30"), [], sim, null).map((x) => x.id), ["neige-vigueur"]);
 });
 
 test("sortAlerts : critique, attention, info, puis le plus récent", () => {

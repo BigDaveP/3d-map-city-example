@@ -116,19 +116,42 @@ async function ssrWithoutJs(b: Browser) {
   const dn = await p.goto(`${BASE}/carte/deneigement`);
   const dnText = await p.locator("body").innerText();
   check("/carte/deneigement sans JavaScript : 200, titre et résumé", dn?.status() === 200 && (await p.locator("h1").innerText()).includes("Déneigement") && /Zones de stationnement de nuit/.test(dnText), String(dn?.status()));
+  const cl = await p.goto(`${BASE}/carte/collecte`);
+  const clText = await p.locator("body").innerText();
+  const clRows = await p.locator(".aq-table tbody tr").count();
+  check(
+    "/carte/collecte sans JavaScript : 200, titre, 15 tournées du jour, « Simulation », attributions AQréseau et RQA",
+    cl?.status() === 200 &&
+      (await p.locator("h1").innerText()).includes("Collecte") &&
+      clRows === 15 &&
+      clText.includes("Simulation") &&
+      clText.includes("Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0") &&
+      clText.includes("Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0") &&
+      (await p.locator('nav a[href="/carte/collecte"]').count()) === 1,
+    `${cl?.status()} ${clRows} tournées`,
+  );
   await ctx.close();
 }
 
-/** Routes : `/` est l'accueil (?mode transmis aux liens des vues 3D), un environnement inconnu répond 404, un environnement du lot 2 renvoie à `/`. */
+/** Routes : `/` est l'accueil (?mode transmis aux liens des vues 3D), un environnement inconnu répond 404, un environnement « À venir » renvoie à `/`. */
 async function routes() {
   console.log("\n== routes");
   const root = await fetch(`${BASE}/?mode=hic`, { redirect: "manual" });
   const html = await root.text();
-  check("/ → 200 (accueil), ?mode=hic transmis aux liens des vues 3D", root.status === 200 && html.includes('href="/carte/aqueduc?mode=hic"') && html.includes('href="/carte/deneigement?mode=hic"'), String(root.status));
+  check(
+    "/ → 200 (accueil), ?mode=hic transmis aux liens des vues 3D (Aqueduc, Déneigement, Collecte)",
+    root.status === 200 && html.includes('href="/carte/aqueduc?mode=hic"') && html.includes('href="/carte/deneigement?mode=hic"') && html.includes('href="/carte/collecte?mode=hic"'),
+    String(root.status),
+  );
   const unknown = await fetch(`${BASE}/carte/inconnu`, { redirect: "manual" });
   check("/carte/inconnu → 404", unknown.status === 404, String(unknown.status));
-  const soon = await fetch(`${BASE}/carte/collecte`, { redirect: "manual" });
-  check("/carte/collecte (lot 2, « À venir ») → redirection vers /", soon.status === 307 && soon.headers.get("location") === "/", `${soon.status} ${soon.headers.get("location")}`);
+  const collecte = await fetch(`${BASE}/carte/collecte`, { redirect: "manual" });
+  check("/carte/collecte (environnement actif) → 200", collecte.status === 200, String(collecte.status));
+  const soon = await fetch(`${BASE}/carte/zonage`, { redirect: "manual" });
+  check("/carte/zonage (« À venir ») → redirection vers /", soon.status === 307 && soon.headers.get("location") === "/", `${soon.status} ${soon.headers.get("location")}`);
+  const resume = await fetch(`${BASE}/api/collecte/resume`);
+  const body = (await resume.json().catch(() => null)) as { daySets?: unknown[] } | null;
+  check("/api/collecte/resume → 200, résumé des 15 jeux de secteurs", resume.status === 200 && body?.daySets?.length === 15, `${resume.status} ${body?.daySets?.length}`);
 }
 
 async function narrow(b: Browser, js: boolean) {
@@ -268,15 +291,15 @@ async function envSwitch(b: Browser) {
   const before = await sceneState(p);
   check("aqueduc monté : couches aq-pipes et surfaces dans le canvas", before.pipes && before.hicLayer && before.surfaces > 0 && before.aqueducApi, `${before.aqLayers.length} couches, ${before.surfaces} surfaces`);
 
-  // sélecteur : fenêtre des 5 environnements, lot 2 « À venir » et inactif ; clavier
+  // sélecteur : fenêtre des 5 environnements, Zonage et Évaluation « À venir » et inactifs ; clavier
   const opener = p.locator(".tr-switcher-btn");
   await opener.click();
   const dlg = p.getByRole("dialog", { name: "Changer d'environnement" });
   await dlg.waitFor({ timeout: 5_000 }).catch(() => {});
   const items = await dlg.locator(".tr-env").evaluateAll((els) => els.map((e) => ({ t: e.querySelector("b")?.textContent ?? "", off: e.getAttribute("aria-disabled") === "true", soon: e.textContent?.includes("À venir") ?? false, cur: e.getAttribute("aria-current") })));
   check(
-    "sélecteur : 5 environnements, Aqueduc courant, Collecte, Zonage et Évaluation « À venir » et inactifs",
-    items.length === 5 && items[0].cur === "page" && items.filter((i) => i.off && i.soon).length === 3 && !items[1].off,
+    "sélecteur : 5 environnements, Aqueduc courant, Collecte active, Zonage et Évaluation « À venir » et inactifs",
+    items.length === 5 && items[0].cur === "page" && items.filter((i) => i.off && i.soon).map((i) => i.t).join(" ") === "Zonage Évaluation foncière" && !items[1].off && !items[2].off && !items[2].soon,
     JSON.stringify(items),
   );
   if (process.env.SHOT_SWITCHER) {
@@ -291,8 +314,8 @@ async function envSwitch(b: Browser) {
   check("Échap : fenêtre refermée, focus rendu au bouton", (await dlg.count()) === 0 && (await p.evaluate(() => !!document.activeElement?.classList.contains("tr-switcher-btn"))));
   // un environnement « À venir » ne mène nulle part
   await opener.click();
-  await dlg.getByRole("button", { name: /Collecte/ }).click({ force: true });
-  check("clic sur « Collecte » (À venir) : l'URL ne change pas", new URL(p.url()).pathname === AQ, p.url());
+  await dlg.getByRole("button", { name: /Zonage/ }).click({ force: true });
+  check("clic sur « Zonage » (À venir) : l'URL ne change pas", new URL(p.url()).pathname === AQ, p.url());
 
   // vers le déneigement, au clic
   if ((await dlg.count()) === 0) await opener.click();
@@ -1043,11 +1066,11 @@ async function homeWithoutJs(b: Browser) {
   check("au moins une alerte, ou « Aucune alerte »", alerts > 0 || text.includes("Aucune alerte"), `${alerts} alerte(s)`);
   const cards = await p.locator(".tr-envcard").evaluateAll((els) => els.map((e) => ({ env: e.getAttribute("data-env"), href: e.querySelector("a")?.getAttribute("href") ?? null })));
   check(
-    "5 environnements dans l'ordre ; seuls Aqueduc et Déneigement mènent à leur vue",
+    "5 environnements dans l'ordre ; Aqueduc, Déneigement et Collecte mènent à leur vue",
     JSON.stringify(cards) === JSON.stringify([
       { env: "aqueduc", href: "/carte/aqueduc" },
       { env: "deneigement", href: "/carte/deneigement" },
-      { env: "collecte", href: null },
+      { env: "collecte", href: "/carte/collecte" },
       { env: "zonage", href: null },
       { env: "evaluation", href: null },
     ]),
@@ -1061,6 +1084,8 @@ async function homeWithoutJs(b: Browser) {
     credit.includes("Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap") && credit.includes("Conduites et zones : Ville de Trois-Rivières, Données Québec, CC-BY 4.0") && !!creditBox && creditBox.height > 0 && !!lastCard && creditBox.y >= lastCard.y + lastCard.height,
     credit,
   );
+  const clStatus = await p.locator('.tr-envcard[data-env="collecte"] .tr-status').innerText().catch(() => "");
+  check("carte de la Collecte : état du jour rendu par le serveur, « (simulé) »", /(tournées? prévues?|camions? en tournée|Tournées (du jour )?terminées|Aucune tournée)/.test(clStatus) && clStatus.includes("(simulé)"), clStatus);
   check("« À venir » : 3 prochains événements", (await p.locator(".tr-next-list li").count()) === 3);
   check("météo (ou « Météo indisponible ») avec son attribution", /Météo : Environnement et Changement climatique Canada/.test(text) && (/°C/.test(text) || text.includes("Météo indisponible")));
   check("pied : « Démo non officielle · données ouvertes CC-BY 4.0 · À propos »", (await p.locator(".tr-home-foot").innerText()).includes("Démo non officielle · données ouvertes CC-BY 4.0 · À propos") && (await p.locator('.tr-home-foot a[href="/a-propos"]').count()) === 1);
@@ -1218,8 +1243,18 @@ async function aboutPage(b: Browser) {
     "Météo : Environnement et Changement climatique Canada (Licence du gouvernement ouvert – Canada)",
     "Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap",
   ];
-  check("les quatre lignes de licence", lines.every((l) => text.includes(l)), lines.filter((l) => !text.includes(l)).join(" | "));
-  check("tableau des sources : 4 jeux, éditeur, licence et lien", (await p.locator(".tr-table").first().locator("tbody tr").count()) === 4 && (await p.locator('a[href^="https://www.donneesquebec.ca/"]').count()) === 2);
+  lines.push(
+    "Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
+    "Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
+  );
+  check("les six lignes de licence (dont AQréseau et RQA de la Collecte)", lines.every((l) => text.includes(l)), lines.filter((l) => !text.includes(l)).join(" | "));
+  check("tableau des sources : 6 jeux, éditeur, licence et lien", (await p.locator(".tr-table").first().locator("tbody tr").count()) === 6 && (await p.locator('a[href^="https://www.donneesquebec.ca/"]').count()) === 4);
+  const consts = await p.locator("[data-testid=collecte-constants] tbody tr").count();
+  check(
+    "collecte : simulations (« la collecte a lieu chaque jour dans la démo », 8 semaines) et constantes (+20 min, 15 km/h, 12 min)",
+    text.includes("Simulation : la collecte a lieu chaque jour dans la démo") && /8 semaines/.test(text) && consts >= 10 && text.includes("+20 min") && text.includes("15 km/h") && text.includes("12 min sur place"),
+    `${consts} constantes`,
+  );
   check("réel et simulé pour les 5 environnements ; constantes 10 h 00 et 15 h 00", (await p.locator("tr[data-env]").count()) === 5 && text.includes("10 h 00") && text.includes("15 h 00"));
   check("lien vers le banc (/bench) et retour à l'accueil", (await p.locator('main a[href="/bench"]').count()) === 1 && (await p.locator('a[href="/"]').count()) >= 1);
   if (process.env.SHOT_ABOUT) {
@@ -1332,8 +1367,8 @@ async function deneigement(b: Browser, mode: "hic" | "classic") {
   check("légende : « Simulation : feux inspirés du système de la Ville de Québec » et attribution des zones", panel.includes("Simulation : feux inspirés du système de la Ville de Québec") && panel.includes("Zones de stationnement de nuit : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"));
   const ticks = await p.locator(".tr-tl-ticks li").evaluateAll((els) => els.map((e) => ({ env: e.getAttribute("data-env"), label: e.querySelector("button")?.getAttribute("aria-label") ?? "", tip: e.querySelector(".tr-tip b")?.textContent ?? "" })));
   check(
-    "frise : 7 repères du lot 1 (pas de collecte), heures au format « 15 h 00 » dans les bulles et les noms accessibles",
-    ticks.length === 7 && ticks.every((x) => x.env !== "collecte" && /^\d{1,2} h \d{2}$/.test(x.tip) && /aller à \d{1,2} h \d{2}$/.test(x.label)) && ticks.some((x) => x.tip === "15 h 00"),
+    "frise : 8 repères des environnements actifs (dont le début de la collecte à 7 h 00), heures au format « 15 h 00 » dans les bulles et les noms accessibles",
+    ticks.length === 8 && ticks.every((x) => /^\d{1,2} h \d{2}$/.test(x.tip) && /aller à \d{1,2} h \d{2}$/.test(x.label)) && ticks.some((x) => x.tip === "15 h 00") && ticks.some((x) => x.env === "collecte" && x.tip === "7 h 00"),
     JSON.stringify(ticks.slice(0, 3)),
   );
   const leg1030 = await legendVisible(p);
@@ -1613,6 +1648,72 @@ async function snowDay(b: Browser) {
   await ctx.close();
 }
 
+/**
+ * Collecte (environnement actif, version minimale) : l'accueil à 10:00 montre l'état des tournées et
+ * les alertes de la collecte, lues dans le résumé chargé par le navigateur ; depuis le déneigement, la
+ * cloche liste une tournée en retard, y mène sans rechargement (même carte), le focus est consommé,
+ * le panneau et les attributions de la collecte s'affichent ; le retour au déneigement la démonte.
+ */
+async function collecte(b: Browser) {
+  console.log("\n== Collecte : accueil à 10:00, cloche → /carte/collecte, panneau, attributions, retour");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}/?mode=classic`);
+  await setClock(p, atHour(SCENARIO_DAY, "10:00"));
+  const snow = await p.locator(".tr-alert", { hasText: "Neige de la nuit : collecte ralentie" }).waitFor({ timeout: 10_000 }).then(() => true).catch(() => false);
+  const status = await p.locator('.tr-envcard[data-env="collecte"] .tr-status').innerText().catch(() => "");
+  check("accueil à 10:00 : alerte « Neige de la nuit : collecte ralentie », carte « N camions en tournée · … (simulé) »", snow && /^\d+ camions en tournée · (\d+ en retard|aucun en retard) \(simulé\)$/.test(status), status);
+  const late = await p.locator(".tr-alert", { hasText: /Tournée [a-z]+-[a-z-]+\d+ en retard de \d+ min/ }).count();
+  check("accueil à 10:00 : au moins une tournée en retard (C6, journée de référence)", late >= 1, `${late}`);
+
+  await p.goto(`${BASE}/carte/deneigement?mode=classic`);
+  await p.locator(".tr-envpanel h2", { hasText: "Déneigement" }).waitFor({ timeout: 45_000 }).catch(() => {});
+  await setClock(p, atHour(SCENARIO_DAY, "10:00"));
+  await p.evaluate(() => {
+    const w = window as any;
+    w.__mapRef = w.__territoire.map;
+    w.__noReload = true;
+  });
+  await p.waitForFunction(() => typeof (window as any).__territoire.store.getState().resume === "object", null, { timeout: 10_000 }).catch(() => {});
+  await p.locator(".tr-bell-btn").click();
+  const item = p.locator(".tr-bell-item", { hasText: /Tournée .+ en retard de \d+ min/ }).first();
+  const listed = await item.waitFor({ timeout: 5_000 }).then(() => true).catch(() => false);
+  check("cloche du déneigement à 10:00 : une tournée de la collecte en retard", listed);
+  await item.click();
+  const moved = await p.waitForURL("**/carte/collecte?mode=classic", { timeout: 10_000 }).then(() => true).catch(() => false);
+  const panel = p.locator(".tr-envpanel h2", { hasText: "Collecte" });
+  await panel.waitFor({ timeout: 10_000 }).catch(() => {});
+  await p.waitForTimeout(500);
+  const st = await p.evaluate(() => {
+    const w = window as any;
+    return { env: w.__territoire.env, focus: w.__territoire.store.getState().focus, same: w.__territoire.map === w.__mapRef, noReload: w.__noReload === true, dn: w.__territoire.map.getStyle().layers.filter((l: { id: string }) => l.id.startsWith("dn-")).length };
+  });
+  check("→ /carte/collecte sans rechargement, même carte, focus consommé, déneigement démonté", moved && st.env === "collecte" && st.same && st.noReload && st.focus === null && st.dn === 0, JSON.stringify(st));
+  const text = await p.locator(".cl-panel").innerText().catch(() => "");
+  check(
+    "panneau « Collecte » : état des tournées (simulé), mention de simulation, attributions AQréseau et RQA",
+    /camions? en tournée/.test(text) && text.includes("(simulé)") && text.includes("Simulation : camions, tournées") && text.includes("Réseau routier : AQréseau") && text.includes("Adresses : Référentiel québécois des adresses"),
+    text.slice(0, 160).replace(/\n/g, " | "),
+  );
+  const attrib = (await p.locator(".maplibregl-ctrl-attrib").textContent().catch(() => "")) ?? "";
+  check("attribution de la carte : AQréseau et RQA (MRNF, CC-BY 4.0) et fond de carte", /AQréseau/.test(attrib) && /RQA/.test(attrib) && /ministère des Ressources naturelles et des Forêts, CC-BY 4\.0/.test(attrib) && /OpenFreeMap/.test(attrib), attrib.slice(0, 160));
+  await attributionClear(p, "collecte");
+  const ticks = await p.locator('.tr-tl-ticks li[data-env="collecte"]').count();
+  check("frise : repère « Début de la collecte » à 7 h", ticks === 1, String(ticks));
+
+  // retour au déneigement par le sélecteur : la collecte ne laisse rien
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Déneigement/ }).click();
+  await p.waitForURL("**/carte/deneigement**", { timeout: 10_000 }).catch(() => {});
+  await p.locator(".tr-envpanel h2", { hasText: "Déneigement" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  await p.waitForTimeout(300);
+  const back = await p.evaluate(() => ({ cl: document.querySelectorAll(".cl-panel").length, attrib: document.querySelector(".maplibregl-ctrl-attrib")?.textContent ?? "", same: (window as any).__territoire.map === (window as any).__mapRef }));
+  check("retour au déneigement : panneau et attributions de la collecte retirés, même carte", back.cl === 0 && !/AQréseau/.test(back.attrib) && back.same, JSON.stringify({ cl: back.cl, same: back.same }));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
 const b = await chromium.launch();
 try {
   await homeWithoutJs(b);
@@ -1621,6 +1722,7 @@ try {
   await ssrWithoutJs(b);
   await routes();
   await bellInScene(b);
+  await collecte(b);
   await deneigement(b, "hic");
   await deneigement(b, "classic");
   await meteoDown(b);

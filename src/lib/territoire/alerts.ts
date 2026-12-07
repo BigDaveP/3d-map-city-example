@@ -1,5 +1,10 @@
-/** Alertes de la ville (Simulation) : déneigement et aqueduc, déduites de l'heure et des actions. Module pur. */
+/**
+ * Alertes de la ville (Simulation) : déneigement, aqueduc et collecte, déduites de l'heure, des actions
+ * et, pour la collecte, de son résumé statique (resume.json). Module pur.
+ */
 import { scenarioSteps } from "../aqueduc/scenario";
+import { collecteAlerts } from "../collecte/alerts";
+import { snowSlowZones, type ResumeData } from "../collecte/run";
 import { actionsUpTo, atHour, dayStartOf, DAY_TIMES, type EnvAction } from "./day";
 import type { EnvFocus, EnvId } from "./envs";
 import { banDecision, snowPlan, type SnowSource } from "./neige";
@@ -102,8 +107,13 @@ export function sortAlerts(a: readonly Alert[]): Alert[] {
   return [...a].sort((x, y) => RANK[x.severity] - RANK[y.severity] || y.at - x.at);
 }
 
-export function allAlerts(t: number, actions: readonly EnvAction[], source: SnowSource): Alert[] {
-  return sortAlerts([...deneigementAlerts(t, actions, source), ...aqueducAlerts(t, actions)]);
+/**
+ * Toutes les alertes à l'heure t, triées. `resume` : résumé de la collecte (data/collecte/resume.json) ;
+ * null tant qu'il n'est pas chargé (navigateur) : la collecte n'ajoute alors aucune alerte.
+ */
+export function allAlerts(t: number, actions: readonly EnvAction[], source: SnowSource, resume: ResumeData | null): Alert[] {
+  const collecte = resume ? collecteAlerts(t, actions, resume, snowSlowZones(t, actions)) : [];
+  return sortAlerts([...deneigementAlerts(t, actions, source), ...aqueducAlerts(t, actions), ...collecte]);
 }
 
 export function summarize(a: readonly Alert[]): Record<Severity, number> {

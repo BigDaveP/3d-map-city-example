@@ -5,7 +5,7 @@ export type EnvId = "aqueduc" | "deneigement" | "collecte" | "zonage" | "evaluat
 export const ENVS: Record<EnvId, { title: string; icon: string; lot: 1 | 2; blurb: string }> = {
   aqueduc: { title: "Aqueduc", icon: "eau", lot: 1, blurb: "Conduites, capteurs et bris de conduite simulés sur le réseau d'eau potable" },
   deneigement: { title: "Déneigement", icon: "neige", lot: 1, blurb: "Interdiction de stationner la nuit, zones, ressources et prévision de neige" },
-  collecte: { title: "Collecte", icon: "bac", lot: 2, blurb: "Secteurs de collecte des matières résiduelles et avancement des camions" },
+  collecte: { title: "Collecte", icon: "bac", lot: 1, blurb: "Tournées de collecte des ordures et du recyclage, camions et bacs oubliés" },
   zonage: { title: "Zonage", icon: "zone", lot: 2, blurb: "Zones et usages permis du territoire, en consultation" },
   evaluation: { title: "Évaluation foncière", icon: "lot", lot: 2, blurb: "Lots, valeurs et rôle d'évaluation, en consultation" },
 };
@@ -19,6 +19,8 @@ export const isEnvId = (s: string | null | undefined): s is EnvId => typeof s ==
 export interface FocusKinds {
   aqueduc: "segment" | "sensor" | "sector" | "incident";
   deneigement: "zone" | "resource";
+  /** camion (id de sa tournée), tournée, signalement d'un bac oublié (« tournée:arête:côté ») */
+  collecte: "truck" | "tour" | "report";
 }
 /** Élément mis en avant dans un environnement : alerte de la cloche, résultat de recherche. */
 export type EnvFocus = { [E in keyof FocusKinds]: { env: E; kind: FocusKinds[E]; id: string } }[keyof FocusKinds];

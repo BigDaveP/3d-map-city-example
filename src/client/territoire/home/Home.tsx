@@ -5,7 +5,9 @@
  *
  * Îlot client : le serveur l'a rendu à son « maintenant », sans action de visiteur (`snapshot`),
  * lisible sans JavaScript. Une fois hydraté, il recalcule le même instantané avec l'horloge commune
- * et les décisions du visiteur (`territoireStore`), chaque seconde. Pendant l'hydratation, il rend
+ * et les décisions du visiteur (`territoireStore`), chaque seconde, dès que le résumé de la collecte
+ * est dans le store (avant, l'instantané du serveur reste affiché : la collecte ne disparaît pas le
+ * temps d'une requête ; si elle échoue, l'îlot continue sans alertes de la collecte). Pendant l'hydratation, il rend
  * exactement l'instantané du serveur (`useHydrated`) : aucun écart, aucun `suppressHydrationWarning`.
  * La météo (`weather`) est rendue par le serveur et passée telle quelle ; une fois hydraté, si le store
  * a une prévision plus récente que celle du serveur, l'îlot rend la carte avec celle-ci.
@@ -19,7 +21,7 @@ import type { Forecast } from "@/lib/territoire/meteo";
 import { AlertBell } from "../shell/AlertBell";
 import { BrandMark, UiIcon } from "../shell/EnvIcon";
 import { offerForecast, territoireStore } from "../store";
-import { useForecastRefresh, useHydrated, useSimNow, useTerritoire } from "../useTerritoire";
+import { useForecastRefresh, useHydrated, useResumeLoad, useSimNow, useTerritoire } from "../useTerritoire";
 import { AlertsPanel } from "./AlertsPanel";
 import { EnvCard } from "./EnvCard";
 import { WeatherSummary } from "./Weather";
@@ -59,12 +61,14 @@ export function Home({ snapshot, forecast, mode, weather }: { snapshot: HomeSnap
   const actions = useTerritoire((s) => s.actions);
   const stored = useTerritoire((s) => s.forecast);
   const speed = useTerritoire((s) => s.clock.speed);
+  const resume = useTerritoire((s) => s.resume);
 
   // la prévision lue par le serveur sert aussi aux vues 3D (pas de second appel) ; plus récente que
   // celle du store (visite précédente), elle la remplace. Déclaré avant le rafraîchissement : il voit
   // donc la prévision du serveur et ne redemande rien avant 10 minutes.
   useEffect(() => offerForecast(forecast), [forecast]);
   useForecastRefresh();
+  useResumeLoad();
 
   // pilotage des vérifications : l'horloge commune est réglable dès l'accueil (pas de carte ici)
   useEffect(() => {
@@ -84,7 +88,7 @@ export function Home({ snapshot, forecast, mode, weather }: { snapshot: HomeSnap
 
   // avant l'effet ci-dessus (premier rendu après une navigation), le store peut encore se charger
   const live = stored === "chargement" ? forecast : stored;
-  const snap = hydrated ? homeSnapshot(t, actions, live, mode) : snapshot;
+  const snap = hydrated && resume !== "chargement" ? homeSnapshot(t, actions, live, resume, mode) : snapshot;
   // la météo suit la même prévision que les alertes : celle du serveur (rendue par lui, lisible sans
   // JavaScript) tant que le store n'en a pas de plus récente, par exemple après un « Réessayer » réussi
   const card = hydrated && !sameForecast(live, forecast) ? <WeatherSummary forecast={live} /> : weather;
@@ -130,7 +134,7 @@ export function Home({ snapshot, forecast, mode, weather }: { snapshot: HomeSnap
           <h2 id="tr-envs-h">Environnements</h2>
           <ul className="tr-envcards">
             {snap.envs.map((e, i) => (
-              <EnvCard key={e.id} env={e} eager={i < 2} />
+              <EnvCard key={e.id} env={e} eager={i < 3} />
             ))}
           </ul>
           {/* les vignettes sont de vraies captures : leurs sources sont créditées ici, sans JavaScript */}

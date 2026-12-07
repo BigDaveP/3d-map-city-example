@@ -9,8 +9,11 @@
  *   référence (secteurs et étiquettes de capteurs dessinés dans la scène).
  * - Déneigement : 23:30, décision par défaut (les trois zones en vigueur), feux allumés, capturés dans
  *   la phase haute du clignotement.
- * - Collecte, Zonage, Évaluation (lot 2) : le fond de carte de leur secteur, sans couche ni marquage,
+ * - Zonage, Évaluation (« À venir ») : le fond de carte de leur secteur, sans couche ni marquage,
  *   désaturé. La mention « À venir » est dans la carte de l'accueil, pas dans l'image.
+ * - Collecte : active, mais sa version minimale n'a pas encore de camions ; elle garde le fond de carte
+ *   de ses quartiers, désaturé, comme vignette provisoire. La vraie capture (10:00, camions sur les rues)
+ *   viendra avec les camions en direct.
  *
  * L'horloge est épinglée par `window.__territoire.store` ; la barre, le panneau, le sélecteur, la frise
  * et les commandes de la carte sont masqués pendant la capture. Fenêtre de 1440 × 600, réduite à
@@ -37,7 +40,7 @@ const HIDE_SHELL = `
 
 type Camera = { center: [number, number]; zoom: number; pitch: number; bearing: number };
 
-/** Secteurs du lot 2 : une partie de la ville chacun (fond de carte seul). */
+/** Secteurs « À venir », et vignette provisoire de la Collecte : une partie de la ville chacun (fond de carte seul). */
 const BASE_CAMERAS: Record<"collecte" | "zonage" | "evaluation", Camera> = {
   // quartiers résidentiels de Trois-Rivières-Ouest
   collecte: { center: [-72.596, 46.336], zoom: 14.6, pitch: 50, bearing: -20 },
