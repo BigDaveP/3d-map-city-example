@@ -10,9 +10,12 @@
  *   (action « retour » déjà posée à t, `actionsUpTo`). Les vidages et passages qui suivent la décision
  *   d'un retour sont décalés d'autant.
  * - En retard (décision C6) : fin projetée plus de 20 min (`COSTS.lateAlertMinutes`) après la fin du
- *   plan nominal avec la même neige (`nominalFor`). L'alerte dure du départ (ou de la décision qui fait
- *   passer le retard au-delà de 20 min) à la fin projetée.
- * - Bac oublié : signalé au passage prévu du camion, jusqu'à la fin de la journée, sauf retour planifié.
+ *   plan nominal avec la même neige (`nominalFor`). L'alerte est datée du moment où la tournée devient
+ *   en retard (C7) : le départ, ou la décision du retour qui fait passer le seuil ; elle dure jusqu'à la
+ *   fin projetée.
+ * - Bacs oubliés (décision C7) : une alerte par tournée, « 2 bacs oubliés signalés · Équipe 3 (simulé) »,
+ *   du premier passage du camion sur un bac oublié jusqu'à minuit ; elle compte les bacs passés sans
+ *   retour planifié et disparaît à 0.
  * - Camion plein : pendant un vidage en cours de tournée (le dernier vidage, celui de fin de tournée,
  *   n'en est pas un).
  * - Neige de la nuit : de 7 h à 11 h, quand une tournée du jour roule dans une zone ralentie.
@@ -20,7 +23,7 @@
 import type { Alert } from "../territoire/alerts";
 import { actionsUpTo, atHour, dayStartOf, DAY_TIMES, type EnvAction, type ZoneId } from "../territoire/day";
 import { COSTS, type Stream } from "./costs";
-import { daySetOf, nominalFor, plannedFor, weekSlot, type ResumeData } from "./run";
+import { daySetOf, nominalFor, plannedFor, weekSlot, type ResumeData } from "./resume";
 
 const MIN = 60_000;
 
@@ -166,16 +169,20 @@ export function collecteAlerts(t: number, actions: readonly EnvAction[], resume:
         focus: { env: "collecte", kind: "truck", id: x.id },
       });
     });
-    for (const bin of x.bins) {
-      if (t < bin.pass || bin.returnAt !== null) continue;
+    // bacs oubliés : une alerte par tournée (décision C7), du premier passage signalé à minuit ; le
+    // compte baisse avec les retours planifiés, l'alerte disparaît à 0 et revient si l'horloge recule
+    const reported = x.bins.filter((bin) => t >= bin.pass);
+    const open = reported.filter((bin) => bin.returnAt === null);
+    if (open.length > 0) {
+      const n = open.length;
       out.push({
-        id: `collecte-bac-${bin.id}`,
+        id: `collecte-bacs-${x.id}`,
         env: "collecte",
         severity: "attention",
-        title: `Bac oublié signalé · ${bin.street}`,
-        detail: `${x.crew} · tournée ${x.id}, passage à ${clock(day, bin.pass)} ; signalement citoyen, à planifier en retour (Simulation).`,
-        at: bin.pass,
-        focus: { env: "collecte", kind: "report", id: bin.id },
+        title: `${n} ${n > 1 ? "bacs oubliés signalés" : "bac oublié signalé"} · ${x.crew} (simulé)`,
+        detail: `Tournée ${x.id} (${x.stream}) : ${open.map((bin) => bin.street).join(", ")} ; signalements citoyens, retour à planifier (Simulation).`,
+        at: Math.min(...reported.map((bin) => bin.pass)),
+        focus: { env: "collecte", kind: "tour", id: x.id },
       });
     }
   }

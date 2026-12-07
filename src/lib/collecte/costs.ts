@@ -74,3 +74,25 @@ export function fuelLitres(km: number, hours: number): number {
 export function co2Kg(litres: number): number {
   return litres * COSTS.co2KgPerLitre;
 }
+
+/** Aléas d'une exécution (Simulation) : bornes et durées (décision C5). */
+export const HAZARDS = {
+  /** rues fermées (travaux) : de 0 à 2, contournées par le plus court chemin pendant la fermeture */
+  maxBlocked: 2,
+  /** un contournement plus long que cela (m) fait choisir une autre rue */
+  maxDetourM: 2000,
+  /** fermeture : une seule fenêtre de 2 h par exécution, qui commence dans les 5 premières heures */
+  closureSeconds: 2 * 3600,
+  closureStartWithinH: 5,
+  /** bacs oubliés : de 0 à 3 */
+  maxForgotten: 3,
+  /**
+   * ralentissements : une part des rues de 5 à 25 % selon la semaine, le plus souvent près de 5 % (tirage
+   * au cube : quelques semaines chargées), chacune ralentie de 5 à 15 % (le même facteur à chaque passage)
+   */
+  slowShare: [0.05, 0.25] as const,
+  slowFactor: [0.05, 0.15] as const,
+  /** pause de 15 min, après 2 h 45 à 3 h 15 de tournée */
+  pauseSeconds: 15 * 60,
+  pauseAfterH: [2.75, 3.25] as const,
+};

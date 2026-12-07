@@ -15,7 +15,8 @@ import type { SnowSource } from "../src/lib/territoire/neige";
  * Résumé de démonstration (tests/fixtures/collecte-resume.json), pour le mardi de référence (jeu 1,
  * semaine ISO 48 : case 0, parité paire) :
  * - mar-ord-3 : fin aléas compris 14 h 20, plan nominal 13 h 56 (24 min de retard ; neige B : 14 h 44
- *   contre 14 h 20) ; un bac oublié rue des Forges, passage à 9 h 00 (neige B : 9 h 12), retour 3 min ;
+ *   contre 14 h 20) ; deux bacs oubliés, rue des Forges à 9 h 00 (neige B : 9 h 12, retour 3 min) et rue
+ *   Hart à 10 h 00 (neige B : 10 h 15, retour 2 min) ;
  *   vidages de 11 h 30 à 12 h 06 (camion plein) et de 13 h 45 à 14 h 16 (fin de tournée) ;
  * - mar-ord-4 : 18 min de retard ; un bac oublié rue Bonaventure, passage 10 h 40, retour 4 min ;
  * - mar-rec-p-1 : recyclage de la semaine paire, à l'heure ;
@@ -88,29 +89,51 @@ test("retour du visiteur : il allonge la fin projetée ; une tournée à 18 min 
   assert.equal(tour.end, at("14:23"));
 });
 
-test("bac oublié : après le passage du camion, une alerte attention ; un retour la retire ; reculer avant le retour la rend", () => {
-  const bins = (t: number, acts: EnvAction[] = [], slow: ("A" | "B" | "C")[] | null = null) => collecteAlerts(t, acts, resume, slow).filter((a) => a.id.startsWith("collecte-bac"));
+test("bacs oubliés (C7) : une alerte par tournée, du premier passage à minuit ; le compte baisse avec les retours, revient si l'horloge recule", () => {
+  const bins = (t: number, acts: EnvAction[] = [], slow: ("A" | "B" | "C")[] | null = null) => collecteAlerts(t, acts, resume, slow).filter((a) => a.id.startsWith("collecte-bacs"));
   assert.deepEqual(bins(at("08:59")), []);
+  // 09:00 : premier bac oublié de mar-ord-3 (rue des Forges)
   const [a] = bins(at("09:30"));
-  assert.equal(a.title, "Bac oublié signalé · Rue des Forges");
+  assert.equal(a.title, "1 bac oublié signalé · Équipe 3 (simulé)");
   assert.equal(a.severity, "attention");
-  assert.equal(a.id, `collecte-bac-${BIN3}`);
-  assert.deepEqual(a.focus, { env: "collecte", kind: "report", id: BIN3 });
+  assert.equal(a.id, "collecte-bacs-mar-ord-3");
+  assert.deepEqual(a.focus, { env: "collecte", kind: "tour", id: "mar-ord-3" });
   assert.equal(a.at, at("09:00"));
-  assert.match(a.detail, /Équipe 3/);
+  assert.match(a.detail, /mar-ord-3/);
+  assert.match(a.detail, /Rue des Forges/);
   assert.match(a.detail, /Simulation/);
+  // 10:00 : le second (rue Hart) s'ajoute à la même alerte, même id, même heure ; mar-ord-4 n'a pas encore le sien
+  const two = bins(at("10:30"));
+  assert.deepEqual(two.map((x) => [x.id, x.title, x.at]), [["collecte-bacs-mar-ord-3", "2 bacs oubliés signalés · Équipe 3 (simulé)", at("09:00")]]);
+  assert.match(two[0].detail, /Rue des Forges, Rue Hart/);
+  // 10:40 : mar-ord-4 a sa propre alerte
+  assert.deepEqual(bins(at("10:41")).map((x) => x.title), ["2 bacs oubliés signalés · Équipe 3 (simulé)", "1 bac oublié signalé · Équipe 4 (simulé)"]);
+  // retours planifiés : le compte baisse, puis l'alerte disparaît à 0
+  const acts = [retour("10:35", BIN3), retour("10:45", "mar-ord-3:1300:R")];
+  const one = bins(at("10:40"), acts).find((x) => x.id === "collecte-bacs-mar-ord-3");
+  assert.equal(one?.title, "1 bac oublié signalé · Équipe 3 (simulé)");
+  assert.doesNotMatch(one!.detail, /Forges/);
+  assert.match(one!.detail, /Rue Hart/);
+  assert.ok(!bins(at("10:50"), acts).some((x) => x.id === "collecte-bacs-mar-ord-3"));
+  // horloge reculée avant les retours : le compte revient
+  assert.equal(bins(at("10:32"), acts).find((x) => x.id === "collecte-bacs-mar-ord-3")?.title, "2 bacs oubliés signalés · Équipe 3 (simulé)");
+  // sans retour, l'alerte reste jusqu'à minuit
+  assert.equal(bins(at("23:59")).length, 2);
   // neige de la nuit dans la zone B : le camion passe plus tard (9 h 12)
   assert.deepEqual(bins(at("09:05"), [], ["B"]), []);
-  assert.equal(bins(at("09:15"), [], ["B"]).length, 1);
-  // retour planifié à 09:40
-  const acts = [retour("09:40", BIN3)];
-  assert.deepEqual(bins(at("10:00"), acts), []);
-  // horloge reculée à 09:35, avant la décision : l'alerte revient
-  assert.equal(bins(at("09:35"), acts).length, 1);
-  // le second bac (10 h 40) est signalé à son tour, sans retour
-  assert.deepEqual(bins(at("11:00"), acts).map((x) => x.title), ["Bac oublié signalé · Rue Bonaventure"]);
+  assert.equal(bins(at("09:15"), [], ["B"])[0]?.at, at("09:12"));
   // un retour d'hier ne compte pas aujourd'hui
-  assert.equal(bins(at("10:00"), [{ ...acts[0], at: acts[0].at - 24 * 3_600_000 }]).length, 1);
+  assert.equal(bins(at("09:30"), [{ ...acts[0], at: acts[0].at - 24 * 3_600_000 }])[0]?.title, "1 bac oublié signalé · Équipe 3 (simulé)");
+});
+
+test("tournée en retard (C7) : alerte datée du moment où elle devient en retard", () => {
+  // en retard dès le départ : 7 h ; passée en retard par un retour : l'heure de la décision
+  assert.equal(collecteAlerts(at("10:00"), [], resume, null).find((a) => a.id === "collecte-retard-mar-ord-3")?.at, at("07:00"));
+  const late4 = collecteAlerts(at("11:30"), [retour("11:10", BIN4)], resume, null).find((a) => a.id === "collecte-retard-mar-ord-4");
+  assert.equal(late4?.at, at("11:10"));
+  // trié par gravité puis le plus récent : le retard tout juste survenu passe devant le signalement de 10 h 40
+  const sorted = allAlerts(at("11:30"), [retour("11:10", BIN4)], sim, resume).filter((a) => a.env === "collecte" && a.severity === "attention");
+  assert.equal(sorted[0].id, "collecte-retard-mar-ord-4");
 });
 
 test("neige de la nuit : alerte info de 7 h à 11 h, zones nommées", () => {
@@ -167,8 +190,9 @@ test("état de la collecte : camions en tournée et en retard (simulé)", () => 
   // 14:30 (neige de la nuit A, B, C) : mar-ord-3 roule encore (fin 14 h 44), en retard
   assert.deepEqual(collecteStatus(at("14:30"), [], resume), { tone: "attention", text: "1 camion en tournée · 1 en retard (simulé)" });
   // le soir : terminées, avec les bacs oubliés sans retour
-  assert.deepEqual(collecteStatus(at("20:00"), [], resume), { tone: "attention", text: "Tournées terminées · 2 bacs oubliés sans retour (simulé)" });
-  assert.deepEqual(collecteStatus(at("20:00"), [retour("11:00", BIN3), retour("11:05", BIN4)], resume), { tone: "ok", text: "Tournées du jour terminées (simulé)" });
+  assert.deepEqual(collecteStatus(at("20:00"), [], resume), { tone: "attention", text: "Tournées terminées · 3 bacs oubliés sans retour (simulé)" });
+  assert.deepEqual(collecteStatus(at("20:00"), [retour("11:00", BIN3), retour("11:05", BIN4)], resume), { tone: "attention", text: "Tournées terminées · 1 bac oublié sans retour (simulé)" });
+  assert.deepEqual(collecteStatus(at("20:00"), [retour("11:00", BIN3), retour("11:05", BIN4), retour("11:10", "mar-ord-3:1300:R")], resume), { tone: "ok", text: "Tournées du jour terminées (simulé)" });
   assert.equal(collecteStatus(at("10:00"), [], null).tone, "off");
 });
 

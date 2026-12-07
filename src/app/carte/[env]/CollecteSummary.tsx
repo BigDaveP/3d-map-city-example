@@ -1,5 +1,5 @@
 import { collecteAlerts, toursOn } from "@/lib/collecte/alerts";
-import { snowSlowZones } from "@/lib/collecte/run";
+import { snowSlowZones } from "@/lib/collecte/resume";
 import { ADDRESSES_ATTRIBUTION, COLLECTE_SIM_CREDIT, ROADS_ATTRIBUTION } from "@/lib/territoire/about";
 import { collecteStatus, hourLabel, overviewStamp } from "@/lib/territoire/home";
 import { getCollecteData } from "@/server/collecte";

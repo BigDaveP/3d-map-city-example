@@ -4,7 +4,7 @@
  */
 import { scenarioSteps } from "../aqueduc/scenario";
 import { collecteAlerts } from "../collecte/alerts";
-import { snowSlowZones, type ResumeData } from "../collecte/run";
+import { snowSlowZones, type ResumeData } from "../collecte/resume";
 import { actionsUpTo, atHour, dayStartOf, DAY_TIMES, type EnvAction } from "./day";
 import type { EnvFocus, EnvId } from "./envs";
 import { banDecision, snowPlan, type SnowSource } from "./neige";

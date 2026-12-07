@@ -6,7 +6,7 @@
  * l'horloge défait donc les décisions prises plus tard, sans les oublier.
  */
 import { createStore } from "zustand/vanilla";
-import type { ResumeData } from "@/lib/collecte/run";
+import type { ResumeData } from "@/lib/collecte/resume";
 import { actionsUpTo, type EnvAction } from "@/lib/territoire/day";
 import type { EnvFocus, EnvId } from "@/lib/territoire/envs";
 import type { Forecast } from "@/lib/territoire/meteo";

@@ -2,43 +2,25 @@
  * Exécution d'une tournée (Simulation) : le parcours planifié, roulé à partir d'une heure de départ, avec
  * des aléas déterministes tirés d'une graine (rue fermée pour deux heures, bacs oubliés, ralentissements,
  * pause), la neige de la nuit précédente et les retours planifiés par le visiteur. Les graines tournent
- * sur 8 semaines (semaine ISO mod 8, décision C5). Position du camion à un instant, semaines (lundi
- * local, semaine ISO, jeux de la fin de semaine, libellés relatifs) et formes des fichiers
- * tournees.json et resume.json. Module pur, utilisable dans un Web Worker.
+ * sur 8 semaines (semaine ISO mod 8, décision C5). Position du camion à un instant et forme du fichier
+ * tournees.json. Le calendrier (semaines, jeux, libellés) et le résumé (resume.json, `plannedFor`,
+ * `nominalFor`) sont dans resume.ts, réexportés ici. Module pur, utilisable dans un Web Worker.
  */
-import { co2Kg, collectDriveSeconds, COSTS, driveSeconds, fuelLitres, serviceSeconds, type Stream } from "./costs";
+import { co2Kg, collectDriveSeconds, COSTS, driveSeconds, fuelLitres, HAZARDS, serviceSeconds, type Stream } from "./costs";
 import { headOf, heading, shortestPath, tailOf, turnKind, type DirEdge, type Graph, type NodeRef } from "./graph";
 import type { RouteStep, Side } from "./optimize";
-import { atHour, dayStartOf, DAY_TIMES, type EnvAction, type ZoneId } from "../territoire/day";
-import { snowPlan, snowSource } from "../territoire/neige";
+import { atHour, dayStartOf, DAY_TIMES, type ZoneId } from "../territoire/day";
+import { weekSlot } from "./resume";
+
+// calendrier et résumé : déplacés dans resume.ts (léger, sans graphe), réexportés pour les appelants
+export { daySetOf, isoWeek, nominalFor, pastWeeks, plannedFor, ROTATION, snowKey, snowSlowZones, weekLabel, weekSlot, weekStartOf } from "./resume";
+export type { ResumeData, ResumeSlot, ResumeTimes } from "./resume";
+/** Aléas d'une exécution : constantes dans costs.ts, réexportées */
+export { HAZARDS } from "./costs";
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 
-/** Semaines de la rotation des aléas : la graine d'une semaine est celle de sa semaine ISO mod 8. */
-export const ROTATION = 8;
 
-/** Aléas d'une exécution (Simulation) : bornes et durées (décision C5). */
-export const HAZARDS = {
-  /** rues fermées (travaux) : de 0 à 2, contournées par le plus court chemin pendant la fermeture */
-  maxBlocked: 2,
-  /** un contournement plus long que cela (m) fait choisir une autre rue */
-  maxDetourM: 2000,
-  /** fermeture : une seule fenêtre de 2 h par exécution, qui commence dans les 5 premières heures */
-  closureSeconds: 2 * 3600,
-  closureStartWithinH: 5,
-  /** bacs oubliés : de 0 à 3 */
-  maxForgotten: 3,
-  /**
-   * ralentissements : une part des rues de 5 à 25 % selon la semaine, le plus souvent près de 5 % (tirage
-   * au cube : quelques semaines chargées), chacune ralentie de 5 à 15 % (le même facteur à chaque passage)
-   */
-  slowShare: [0.05, 0.25] as const,
-  slowFactor: [0.05, 0.15] as const,
-  /** pause de 15 min, après 2 h 45 à 3 h 15 de tournée */
-  pauseSeconds: 15 * 60,
-  pauseAfterH: [2.75, 3.25] as const,
-};
 
 /** Parcours d'une tournée à exécuter : celui de la Ville (`cityRoute`) ou celui de l'optimiseur. */
 export interface TourRoute {
@@ -145,79 +127,11 @@ export function slotSeed(tourId: string, slot: number): number {
   return h >>> 0;
 }
 
-/** Jour de la semaine local (0 dimanche … 6 samedi) de l'instant t. */
-const localWeekday = (t: number) => new Date(dayStartOf(t) + 12 * HOUR).getUTCDay();
-
-/** Minuit local du lundi de la semaine de t (America/Toronto). */
-export function weekStartOf(t: number): number {
-  const back = (localWeekday(t) + 6) % 7;
-  return dayStartOf(dayStartOf(t) + 12 * HOUR - back * DAY);
-}
-
-/** Numéro de semaine ISO 8601 de la date locale de t. */
-export function isoWeek(t: number): number {
-  const noon = new Date(dayStartOf(t) + 12 * HOUR);
-  const date = Date.UTC(noon.getUTCFullYear(), noon.getUTCMonth(), noon.getUTCDate());
-  const thursday = date + (3 - ((new Date(date).getUTCDay() + 6) % 7)) * DAY;
-  const yearStart = Date.UTC(new Date(thursday).getUTCFullYear(), 0, 1);
-  return 1 + Math.floor((thursday - yearStart) / (7 * DAY));
-}
-
-/** Case de la rotation de la semaine de t : semaine ISO mod 8. */
-export const weekSlot = (t: number) => isoWeek(t) % ROTATION;
-
 /** Graine d'une tournée pour la semaine de `weekStart` : celle de sa case de la rotation. */
 export function weekSeed(tourId: string, weekStart: number): number {
   return slotSeed(tourId, weekSlot(weekStart));
 }
 
-/**
- * Jeu de secteurs du jour de t (spec 5.8) : lundi à vendredi, 0 à 4 ; samedi reprend lundi et dimanche
- * mardi. Recyclage : parité de la semaine ISO réelle (0 paire, 1 impaire).
- */
-export function daySetOf(t: number): { day: 0 | 1 | 2 | 3 | 4; parity: 0 | 1 } {
-  const wd = localWeekday(t);
-  const day = wd === 6 ? COSTS.weekendDaySet.samedi : wd === 0 ? COSTS.weekendDaySet.dimanche : wd - 1;
-  return { day: day as 0 | 1 | 2 | 3 | 4, parity: (isoWeek(t) % 2) as 0 | 1 };
-}
-
-/** Libellé relatif d'une semaine : « cette semaine », « semaine dernière », « il y a 3 semaines ». */
-export function weekLabel(weeksAgo: number): string {
-  return weeksAgo === 0 ? "cette semaine" : weeksAgo === 1 ? "semaine dernière" : `il y a ${weeksAgo} semaines`;
-}
-
-/** Lundi local `n` semaines avant le lundi `w` (on vise le mercredi, à l'abri du changement d'heure). */
-const weeksBefore = (w: number, n: number) => weekStartOf(w - n * 7 * DAY + 2 * DAY);
-
-/**
- * Historique relatif à `now` : les 8 semaines précédentes (ordures, `parity` null) ou les 4 passages
- * précédents de la parité ISO réelle `parity` (recyclage), de la plus ancienne à la plus récente, avec
- * leur lundi réel, leur case de la rotation et leur libellé.
- */
-export function pastWeeks(now: number, parity: 0 | 1 | null): { weekStart: number; slot: number; weeksAgo: number; label: string }[] {
-  const current = weekStartOf(now);
-  const out: { weekStart: number; slot: number; weeksAgo: number; label: string }[] = [];
-  for (let n = 1; out.length < (parity === null ? 8 : 4); n++) {
-    const w = weeksBefore(current, n);
-    if (parity === null || isoWeek(w) % 2 === parity) out.push({ weekStart: w, slot: weekSlot(w), weeksAgo: n, label: weekLabel(n) });
-  }
-  return out.reverse();
-}
-
-/**
- * Zones ralenties le matin du jour de t par la neige de la nuit précédente (spec 5.8) : celles dont
- * l'interdiction de stationner était en vigueur cette nuit-là, d'après `snowPlan` lu à 05:59 (la nuit
- * appartient à l'opération de la veille, R10), ou plus tôt si t est encore dans la nuit. null : aucune.
- * Le ralentissement s'arrête à 11 h ; `simulateRun` l'applique.
- */
-export function snowSlowZones(t: number, actions: readonly EnvAction[]): ZoneId[] | null {
-  const day = dayStartOf(t);
-  const night = Math.min(t, atHour(day, DAY_TIMES.banEnd) - 60_000);
-  const zones = snowPlan(night, actions, snowSource(null))
-    .filter((p) => p.ban === "en-vigueur")
-    .map((p) => p.zone);
-  return zones.length ? zones : null;
-}
 
 const SIDES: (Side | null)[] = [null, "L", "R", "LR"];
 
@@ -567,81 +481,3 @@ export interface TourneesData {
   }[];
 }
 
-/** Moments d'une exécution qui bougent avec la neige (minutes depuis minuit local). */
-export interface ResumeTimes {
-  endMin: number;
-  /** vidages : du départ vers le site de dépôt à la fin du vidage ; le dernier est celui de fin de tournée */
-  dumps: [startMin: number, endMin: number][];
-  /** passage du camion sur chaque bac oublié, dans l'ordre de `hazards.bins` */
-  passMin: number[];
-}
-
-/**
- * Résumé d'une case de la rotation pour une tournée (sans retour), lu sans rues.json. Sans neige :
- * `plannedEndMin`, `dumps`, `hazards.bins[].passMin`. Avec la neige de la nuit (décision C5 : le plan
- * du jour en tient compte) : `snow[clé]`, voir `plannedFor`.
- */
-export interface ResumeSlot {
-  plannedStartMin: number;
-  plannedEndMin: number;
-  hazards: {
-    forgotten: string[];
-    blockedEdge: number | null;
-    /** fenêtre de fermeture de la rue bloquée (minutes depuis minuit), ou null */
-    closure: [startMin: number, endMin: number] | null;
-    /** bacs oubliés : rue, passage du camion, et minutes qu'ajoute un retour décidé à ce passage */
-    bins: { id: string; street: string; passMin: number; returnMin: number }[];
-  };
-  dumps: [startMin: number, endMin: number][];
-  /**
-   * Moments avec la neige, par clé de zones (« A », « AB », « ABC »…), seulement pour les zones qui
-   * changent quelque chose à cette tournée (`snowZones`) ; une zone absente n'y change rien.
-   */
-  snow: Record<string, ResumeTimes>;
-  /** fin du parcours nominal, sans aucun aléa ni neige (décision C6) */
-  nominalEndMin: number;
-  /** fin du parcours nominal avec la neige, par clé de zones (voir `nominalFor`) */
-  nominalSnow: Record<string, number>;
-}
-
-/** data/collecte/resume.json : un jeu par jeu de tournees.json, dans le même ordre. */
-export interface ResumeData {
-  version: 2;
-  daySets: {
-    day: 0 | 1 | 2 | 3 | 4;
-    stream: Stream;
-    parity: 0 | 1 | null;
-    tours: {
-      id: string;
-      /** zones dont la neige ralentit cette tournée avant 11 h */
-      snowZones: ZoneId[];
-      /** les 8 cases de la rotation ; recyclage : null pour les cases de l'autre parité */
-      slots: (ResumeSlot | null)[];
-    }[];
-  }[];
-}
-
-/** Clé des zones ralenties qui comptent pour une tournée : « A », « BC »… ; "" sans neige utile. */
-export function snowKey(slowZones: readonly ZoneId[] | null, snowZones: readonly ZoneId[]): string {
-  return snowZones.filter((z) => slowZones?.includes(z)).join("");
-}
-
-/**
- * Exécution prévue d'une tournée (décision C5) : fin, vidages et passages sur les bacs oubliés, aléas
- * de la case compris, avec la neige de la nuit connue à 7 h (`snowSlowZones`). C'est la projection de
- * l'exécution en direct sans retour ; « en retard » se mesure contre `nominalFor` (C6).
- */
-export function plannedFor(slot: ResumeSlot, snowZones: readonly ZoneId[], slowZones: readonly ZoneId[] | null): ResumeTimes {
-  const key = snowKey(slowZones, snowZones);
-  return key ? slot.snow[key] : { endMin: slot.plannedEndMin, dumps: slot.dumps, passMin: slot.hazards.bins.map((b) => b.passMin) };
-}
-
-/**
- * Plan du répartiteur (décision C6) : fin du parcours nominal, sans aléa, avec la neige de la nuit
- * connue à 7 h. Une tournée est en retard quand la fin projetée de son exécution (aléas et retours du
- * visiteur) dépasse cette fin de plus de 20 min (`COSTS.lateAlertMinutes`).
- */
-export function nominalFor(slot: ResumeSlot, snowZones: readonly ZoneId[], slowZones: readonly ZoneId[] | null): number {
-  const key = snowKey(slowZones, snowZones);
-  return key ? slot.nominalSnow[key] : slot.nominalEndMin;
-}

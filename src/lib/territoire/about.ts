@@ -4,8 +4,8 @@
  * Module pur : la page, l'accueil et les tests le lisent.
  */
 import { CITY, SIM_CREDIT } from "../aqueduc/city";
-import { COSTS } from "../collecte/costs";
-import { HAZARDS, ROTATION } from "../collecte/run";
+import { COSTS, HAZARDS } from "../collecte/costs";
+import { ROTATION } from "../collecte/resume";
 import { DAY_TIMES } from "./day";
 import type { EnvId } from "./envs";
 import { METEO_ATTRIBUTION, SNOW_THRESHOLD_CM } from "./meteo";

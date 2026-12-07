@@ -182,7 +182,8 @@
        "plannedEndMin": 860,
        "hazards": {
         "forgotten": [
-         "mar-ord-3:1200:L"
+         "mar-ord-3:1200:L",
+         "mar-ord-3:1300:R"
         ],
         "blockedEdge": null,
         "closure": null,
@@ -192,6 +193,12 @@
           "street": "Rue des Forges",
           "passMin": 540,
           "returnMin": 3
+         },
+         {
+          "id": "mar-ord-3:1300:R",
+          "street": "Rue Hart",
+          "passMin": 600,
+          "returnMin": 2
          }
         ]
        },
@@ -219,7 +226,8 @@
           ]
          ],
          "passMin": [
-          552
+          552,
+          615
          ]
         }
        },

@@ -7,7 +7,7 @@
  */
 import { dayIncident } from "../aqueduc/scenario";
 import { toursOn } from "../collecte/alerts";
-import { snowSlowZones, type ResumeData } from "../collecte/run";
+import { snowSlowZones, type ResumeData } from "../collecte/resume";
 import { allAlerts, deneigementAlerts, summarize, type Alert, type Severity } from "./alerts";
 import { actionsUpTo, atHour, dayEndOf, dayStartOf, DAY_TIMES, isLot1Event, nextEvents, TZ, type DayEvent, type EnvAction } from "./day";
 import { ENVS, type EnvFocus, type EnvId } from "./envs";
