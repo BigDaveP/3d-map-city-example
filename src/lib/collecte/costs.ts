@@ -1,7 +1,7 @@
 /**
- * Constantes de la collecte (spec 5.1, 5.6, 5.8), source unique : vitesses, temps d'arrêt, pénalités
- * de virage, capacité, vidage, flotte, jeux de jours, carburant et CO₂. Ce sont des valeurs de
- * simulation, documentées dans « À propos ». Module pur.
+ * Constantes de la collecte (spec 5.1, 5.6, 5.8, décision C3), source unique : vitesses, temps
+ * d'arrêt, pénalités de virage, capacité, vidage, flotte, jeux de jours, carburant et CO₂. Ce sont des
+ * valeurs de simulation, documentées dans « À propos ». Module pur.
  */
 import type { StreetClass } from "./graph";
 
@@ -11,8 +11,8 @@ export type Stream = "ordures" | "recyclage";
 export const COSTS = {
   /** vitesse de roulage par classe de rue (km/h) */
   driveKmh: { local: 25, collectrice: 35, artere: 45 } satisfies Record<StreetClass, number>,
-  /** vitesse pendant la collecte (km/h) */
-  serviceKmh: 8,
+  /** vitesse en roulant d'un arrêt à l'autre, seulement sur les passages qui servent un côté (km/h) */
+  serviceKmh: 15,
   /** temps d'arrêt par bac (s) : bras automatisé, chargement arrière */
   stopSeconds: { bras: 9, arriere: 14 } satisfies Record<TruckType, number>,
   /** pénalité d'un virage à gauche (s) */
@@ -21,17 +21,20 @@ export const COSTS = {
   uTurnSeconds: 45,
   /** capacité d'un camion (bacs) */
   capacity: { ordures: 750, recyclage: 1100 } satisfies Record<Stream, number>,
-  /** vidage, aller-retour du secteur au site de dépôt compris (s) */
-  unloadSeconds: 25 * 60,
-  /** camions par jour */
-  fleet: { ordures: 8, recyclage: 4 } satisfies Record<Stream, number>,
+  /** temps sur place au site de dépôt (s) ; l'aller et le retour se roulent par le réseau */
+  unloadOnSiteSeconds: 12 * 60,
+  /** camions par jour (recyclage : par jour et par parité de semaine) */
+  fleet: { ordures: 10, recyclage: 5 } satisfies Record<Stream, number>,
   /** type de camion par matière */
   truck: { ordures: "arriere", recyclage: "bras" } satisfies Record<Stream, TruckType>,
   /** jeux de secteurs : lundi à vendredi (0 à 4) ; samedi reprend lundi, dimanche reprend mardi */
   daySets: 5,
   weekendDaySet: { samedi: 0, dimanche: 1 },
-  /** recyclage aux deux semaines, les semaines ISO paires */
-  recyclageIsoWeekParity: 0,
+  /**
+   * recyclage aux deux semaines : chaque jour a deux jeux, semaines ISO paires (0) et impaires (1),
+   * qui couvrent chacun la moitié des rues du jour
+   */
+  recyclageParities: 2,
   /** retard qui déclenche l'alerte (min) */
   lateAlertMinutes: 20,
   /** carburant : par km roulé, et par heure au ralenti ou en collecte (L) */
@@ -52,7 +55,7 @@ export function driveSeconds(cls: StreetClass, meters: number, slow = 1): number
   return (meters / mps(COSTS.driveKmh[cls])) * slow;
 }
 
-/** Temps de roulage (s) sur `meters` pendant la collecte, à la vitesse de service. */
+/** Temps de roulage (s) sur `meters` d'un passage qui sert un côté, à la vitesse de service. */
 export function collectDriveSeconds(meters: number, slow = 1): number {
   return (meters / mps(COSTS.serviceKmh)) * slow;
 }

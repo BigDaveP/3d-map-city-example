@@ -7,10 +7,11 @@
  * - amélioration locale bornée dans le temps sur l'ordre des arcs (2-opt avec inversion des sens
  *   libres, déplacement de chaînes de 1 à 3 arcs), relancée par des perturbations tant qu'il reste du
  *   temps ;
- * - un vidage au site de dépôt quand le camion est plein, et un dernier en fin de tournée : 25 min
- *   chacun, aller-retour compris (constante épinglée), et l'aller-retour compté en km à vide ;
+ * - un vidage au site de dépôt quand le camion est plein, et un dernier en fin de tournée : l'aller et
+ *   le retour se roulent par le réseau (km à vide), plus 12 min sur place (décision C3) ;
  * - un demi-tour n'est permis qu'au bout d'un cul-de-sac, c.-à-d. quand aucune autre sortie n'existe.
- * Temps : roulage par classe de rue, service à 8 km/h plus les arrêts par bac, virages (`costs.ts`).
+ * Temps : roulage à vide par classe de rue, passages qui servent à 15 km/h plus les arrêts par bac,
+ * virages (`costs.ts`).
  * `cityRoute` simule le parcours planifié de la Ville : l'arc le plus proche en distance, sans autre
  * règle de virage que l'interdiction des demi-tours, sans amélioration.
  * Module pur, sans DOM ni API propre à Node, utilisable dans un Web Worker.
@@ -59,6 +60,9 @@ export interface OptimizeOpts {
  * temps réel : un réglage de l'heuristique, pas une constante de coût.
  */
 const AVOID_LEFT_WEIGHT_S = 60;
+// Garantie empirique, pas prouvée : avec avoidLeft, les virages à gauche baissent nettement (−28 % sur
+// 120 grilles au hasard) et ne dépassent jamais ceux de la recherche sans avoidLeft sur les graines
+// fixes des tests ; sur ces 120 grilles, 3 cas en ont fait un de plus (heuristique).
 
 /**
  * Arcs obligatoires de `edges` pour un type de camion.
@@ -321,34 +325,31 @@ interface Ctx {
   opt: Options;
   opts: OptimizeOpts;
   search: Search;
-  /** secondes de service de chaque option (roulage à 8 km/h et arrêts) */
+  /** secondes de service de chaque option (roulage entre les arrêts et arrêts) */
   serve: Float64Array;
   bins: Int32Array;
-  /** mètres du site de dépôt à chaque nœud */
-  dumpM: Float64Array;
+}
+
+/** Secondes de service d'un arc : roulage d'un arrêt à l'autre à la vitesse de service, et arrêts. */
+const arcServeSeconds = (g: Graph, a: Arc, truck: TruckType) => collectDriveSeconds(g.edges[a.e].lenM) + serviceSeconds(arcBins(g, a), truck);
+
+/**
+ * Temps de service estimé (s) d'une arête pour un type de camion : ses arcs obligatoires, roulés à la
+ * vitesse de service, et leurs arrêts. C'est le poids qu'équilibrent les secteurs.
+ */
+export function serviceEstimate(g: Graph, e: number, truck: TruckType): number {
+  return requiredArcs(g, [e], truck).reduce((s, a) => s + arcServeSeconds(g, a, truck), 0);
 }
 
 function context(g: Graph, arcs: Arc[], opts: OptimizeOpts, w: Weights, net = prepare(g)): Ctx {
   const opt = options(g, arcs);
   const serve = new Float64Array(opt.code.length);
   const bins = new Int32Array(opt.code.length);
-  opt.code.forEach((c, o) => {
-    const a = arcs[opt.arc[o]];
-    bins[o] = arcBins(g, a);
-    serve[o] = collectDriveSeconds(g.edges[c >> 1].lenM) + serviceSeconds(bins[o], opts.truck);
+  opt.arc.forEach((i, o) => {
+    bins[o] = arcBins(g, arcs[i]);
+    serve[o] = arcServeSeconds(g, arcs[i], opts.truck);
   });
-  // distance (m) du site de dépôt à chaque nœud, sans règle de virage
-  const meters: Weights = { edge: Float64Array.from(g.edges, (e) => e.lenM), turn: [0, 0, 0, 0] };
-  const toDump = new Float64Array(g.edges.length * 2);
-  new Search(net, meters).toNode(opts.dump, toDump);
-  const dumpM = new Float64Array(g.nodes.length).fill(Infinity);
-  dumpM[opts.dump] = 0;
-  toDump.forEach((d, s) => {
-    const e = g.edges[s >> 1];
-    const tail = s & 1 ? e.b : e.a;
-    dumpM[tail] = Math.min(dumpM[tail], d + e.lenM);
-  });
-  return { net, opt, opts, search: new Search(net, w), serve, bins, dumpM };
+  return { net, opt, opts, search: new Search(net, w), serve, bins };
 }
 
 /** Poids en temps réel (s) : roulage par classe, virage à gauche, demi-tour au bout d'un cul-de-sac. */
@@ -357,101 +358,118 @@ const timeWeights = (g: Graph, extraLeft = 0): Weights => ({
   turn: [0, COSTS.leftTurnSeconds + extraLeft, COSTS.uTurnSeconds, Infinity],
 });
 
-/** Construit le parcours d'un ordre d'options : chemins à vide, service, vidages et retour au dépôt. */
+/**
+ * Construit le parcours d'un ordre d'options : chemins à vide, service, vidages et retour au dépôt.
+ * Plein (l'arc suivant ne tient plus), le camion roule au site de dépôt par le réseau, y vide, puis
+ * repart vers l'arc suivant ; en fin de tournée, il vide encore puis rentre au dépôt.
+ */
 function realize(c: Ctx, order: number[]): Route {
   const { net, opt, opts, search } = c;
   const g = net.g;
   const steps: RouteStep[] = [];
   const dumpAt: number[] = [];
   let load = 0;
-  let deadM = 0;
+  // position : l'état parcouru (from), ou un nœud sans cap (au dépôt, au site de dépôt)
   let from = -1;
+  let node = opts.depot;
   const push = (s: number, serve: Side | null) => steps.push({ de: { e: s >> 1, dir: s & 1 ? -1 : 1 }, serve });
+  const goTo = (target: NodeRef) => {
+    for (const s of pathToNode(c, from, node, target)) push(s, null);
+    from = -1;
+    node = target;
+  };
+  const unload = () => {
+    goTo(opts.dump);
+    dumpAt.push(steps.length);
+    load = 0;
+  };
   const only = new Uint8Array(opt.code.length);
   for (const o of order) {
-    // plein : vidage là où l'on vient de finir de servir, avant de rouler vers l'arc suivant
-    if (load > 0 && load + c.bins[o] > opts.capacity) {
-      dumpAt.push(steps.length);
-      deadM += 2 * c.dumpM[headOf(g, steps[steps.length - 1].de)];
-      load = 0;
-    }
+    if (load > 0 && load + c.bins[o] > opts.capacity) unload();
     only[o] = 1;
-    search.nearest(from, opts.depot, opt, only);
+    search.nearest(from, node, opt, only);
     only[o] = 0;
     for (const s of search.path()) push(s, null);
     push(opt.code[o], opt.arcs[opt.arc[o]].side);
     load += c.bins[o];
     from = opt.code[o];
   }
-  if (load > 0) {
-    dumpAt.push(steps.length);
-    deadM += 2 * c.dumpM[headOf(g, steps[steps.length - 1].de)];
-  }
-  // retour au dépôt
-  if (from >= 0) {
-    const back = returnPath(c, from);
-    for (const s of back) push(s, null);
-  }
-  return measure(c, steps, dumpAt, deadM);
+  if (load > 0) unload();
+  goTo(opts.depot);
+  return measure(c, steps, dumpAt);
 }
 
-/** Chemin (états) de l'état `from` au dépôt, au plus court en temps. */
-function returnPath(c: Ctx, from: number): number[] {
-  const { net, opts } = c;
-  const g = net.g;
-  if (headOf(g, { e: from >> 1, dir: from & 1 ? -1 : 1 }) === opts.depot) return [];
-  // une option fictive : toute arête qui arrive au dépôt
+/** Chemin (états) de la position (`from`, ou le nœud `node` sans cap) au nœud `target`, au plus court. */
+function pathToNode(c: Ctx, from: number, node: NodeRef, target: NodeRef): number[] {
+  const g = c.net.g;
+  if ((from >= 0 ? headOf(g, { e: from >> 1, dir: from & 1 ? -1 : 1 }) : node) === target) return [];
+  // une option fictive : toute arête orientée qui arrive à `target`
   const S = g.edges.length * 2;
   const ofCode = new Int32Array(S).fill(-1);
   const codes: number[] = [];
   for (let s = 0; s < S; s++) {
     const e = g.edges[s >> 1];
-    if ((s & 1 ? e.a : e.b) === opts.depot) (ofCode[s] = codes.length), codes.push(s);
+    if ((s & 1 ? e.a : e.b) === target) (ofCode[s] = codes.length), codes.push(s);
   }
   const fake: Options = { arcs: [], code: Int32Array.from(codes), arc: new Int32Array(codes.length), partner: new Int32Array(codes.length), ofCode };
-  const active = new Uint8Array(codes.length).fill(1);
-  const [o] = c.search.nearest(from, opts.depot, fake, active);
+  const [o] = c.search.nearest(from, node, fake, new Uint8Array(codes.length).fill(1));
   return [...c.search.path(), codes[o]];
 }
 
-/** Mesures d'un parcours en temps réel : km, km à vide, secondes, virages, vidages. */
-function measure(c: Ctx, steps: RouteStep[], dumpAt: number[], dumpDeadM: number): Route {
+/**
+ * Mesures d'un parcours en temps réel : km, km à vide (tout passage qui ne sert pas, trajets au site
+ * de dépôt compris), secondes, virages, vidages. Un vidage compte son temps sur place ; on ne compte
+ * pas de virage au site de dépôt (le camion y manœuvre).
+ */
+function measure(c: Ctx, steps: RouteStep[], dumpAt: number[]): Route {
   const { net, opt } = c;
   const g = net.g;
   let meters = 0;
-  let deadM = dumpDeadM;
-  let seconds = dumpAt.length * COSTS.unloadSeconds;
+  let deadM = 0;
+  let seconds = dumpAt.length * COSTS.unloadOnSiteSeconds;
   let leftTurns = 0;
   let uTurns = 0;
+  const atDump = new Set(dumpAt);
   steps.forEach((s, i) => {
     const e = g.edges[s.de.e];
     meters += e.lenM;
     if (s.serve) seconds += c.serve[opt.ofCode[s.de.e * 2 + (s.de.dir === 1 ? 0 : 1)]];
     else (seconds += driveSeconds(e.cls, e.lenM)), (deadM += e.lenM);
-    if (i > 0) {
+    if (i > 0 && !atDump.has(i)) {
       const k = turnKind(g, steps[i - 1].de, s.de);
       if (k === "left") (leftTurns++, (seconds += COSTS.leftTurnSeconds));
       if (k === "uturn") (uTurns++, (seconds += COSTS.uTurnSeconds));
     }
   });
-  return { steps, dumpAt, km: (meters + dumpDeadM) / 1000, deadKm: deadM / 1000, seconds, dumps: dumpAt.length, leftTurns, uTurns };
+  return { steps, dumpAt, km: meters / 1000, deadKm: deadM / 1000, seconds, dumps: dumpAt.length, leftTurns, uTurns };
 }
 
 /** Score comparé entre solutions : le temps réel, plus le poids des virages à gauche si on les évite. */
 const score = (r: Route, avoidLeft: boolean) => r.seconds + (avoidLeft ? AVOID_LEFT_WEIGHT_S * r.leftTurns : 0);
 
-/** Path-scanning : de proche en proche, l'option active la plus proche selon les poids de la recherche. */
+/**
+ * Path-scanning : de proche en proche, l'option active la plus proche selon les poids de la recherche.
+ * Quand elle ne tient plus dans le camion, il va vider et l'on cherche de nouveau depuis le site de
+ * dépôt.
+ */
 function scan(c: Ctx): number[] {
   const { opt, opts, search } = c;
   const active = new Uint8Array(opt.code.length).fill(1);
   const order: number[] = [];
   let from = -1;
+  let node = opts.depot;
+  let load = 0;
   for (let left = opt.arcs.length; left > 0; left--) {
-    const [o] = search.nearest(from, opts.depot, opt, active);
+    let [o] = search.nearest(from, node, opt, active);
+    if (o >= 0 && load > 0 && load + c.bins[o] > opts.capacity) {
+      [from, node, load] = [-1, opts.dump, 0];
+      [o] = search.nearest(from, node, opt, active);
+    }
     if (o < 0) throw new Error("Arc obligatoire inaccessible");
     order.push(o);
     active[o] = active[opt.partner[o]] = 0;
     from = opt.code[o];
+    load += c.bins[o];
   }
   return order;
 }

@@ -15,6 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 import { COSTS } from "../src/lib/collecte/costs";
 import { decodeGraph, type RawEdge, type RawRues, type StreetClass } from "../src/lib/collecte/graph";
 import { lngLatToMtq, mtqToLngLat } from "../src/lib/collecte/mtq";
+import { cityRoute, requiredArcs, serviceEstimate } from "../src/lib/collecte/optimize";
 import { daySets, nearestNode, SITES } from "../src/lib/collecte/sectors";
 
 const AQRESEAU_URL = "https://diffusion.mern.gouv.qc.ca/Diffusion/RGQ/Vectoriel/Carte_Topo/Local/AQReseau/OGC(GPKG)/AQreseau_GPKG.zip";
@@ -467,27 +468,46 @@ async function secteurs() {
     return new Set(edges.map((e) => racine(g.edges[e].a))).size;
   };
   const sets = daySets(g);
+  const sites = { depot: site(SITES.depot), dump: site(SITES.dump) };
   const out = {
     version: 1,
     rues: { extractedAt: raw.extractedAt, edges: raw.edges.length },
-    sites: { depot: site(SITES.depot), dump: site(SITES.dump) },
-    daySets: sets.map((s) => ({
-      day: s.day,
-      label: JOURS[s.day],
-      stream: s.stream,
-      truck: COSTS.truck[s.stream],
-      tours: s.tours.map((t) => ({ id: t.id, bins: bins(t.edges), km: km(t.edges), edges: t.edges })),
-    })),
+    sites,
+    daySets: sets.map((s) => {
+      const truck = COSTS.truck[s.stream];
+      return {
+        day: s.day,
+        label: JOURS[s.day],
+        stream: s.stream,
+        parity: s.parity,
+        truck,
+        tours: s.tours.map((t) => ({
+          id: t.id,
+          bins: bins(t.edges),
+          km: km(t.edges),
+          serviceMin: Math.round(t.edges.reduce((v, e) => v + serviceEstimate(g, e, truck), 0) / 60),
+          edges: t.edges,
+        })),
+      };
+    }),
   };
   writeFileSync("data/collecte/tournees.json", JSON.stringify(out));
   const pieces = sets.flatMap((s) => s.tours.map((t) => morceaux(t.edges)));
   const entieres = pieces.filter((p) => p === 1).length;
 
+  const fr = (v: number, d = 1) => v.toFixed(d).replace(".", ",");
+  const plage = (l: number[], d = 1) => `${fr(Math.min(...l), d)} à ${fr(Math.max(...l), d)}`;
   const lignes = out.daySets.map((s) => {
-    const b = s.tours.map((t) => t.bins);
-    const moyenne = b.reduce((v, x) => v + x, 0) / b.length;
-    const ecart = Math.max(...b.map((x) => Math.abs(x - moyenne) / moyenne));
-    return `| ${s.label} | ${s.stream} | ${s.tours.length} | ${Math.min(...b)} à ${Math.max(...b)} | ${(ecart * 100).toFixed(1).replace(".", ",")} % | ${Math.min(...s.tours.map((t) => t.km)).toFixed(1).replace(".", ",")} à ${Math.max(...s.tours.map((t) => t.km)).toFixed(1).replace(".", ",")} |`;
+    const t = s.tours.map((x) => x.serviceMin);
+    const moyenne = t.reduce((v, x) => v + x, 0) / t.length;
+    const ecart = Math.max(...t.map((x) => Math.abs(x - moyenne) / moyenne));
+    // durée du parcours planifié simulé (de proche en proche, vidages compris)
+    const heures = s.tours.map((x) => {
+      const r = cityRoute(g, requiredArcs(g, x.edges, s.truck), { truck: s.truck, avoidLeft: false, capacity: COSTS.capacity[s.stream], depot: sites.depot.node, dump: sites.dump.node });
+      return r.seconds / 3600;
+    });
+    const semaine = s.parity === null ? "toutes" : s.parity === 0 ? "paires" : "impaires";
+    return `| ${s.label} | ${s.stream} | ${semaine} | ${s.tours.length} | ${plage(s.tours.map((x) => x.bins), 0)} | ${plage(t.map((x) => x / 60))} h | ${fr(ecart * 100)} % | ${plage(s.tours.map((x) => x.km))} | ${plage(heures)} h |`;
   });
   console.log(lignes.join("\n"));
   console.log({ tournees: pieces.length, dUnSeulTenant: entieres, morceauxMax: Math.max(...pieces), octets: statSync("data/collecte/tournees.json").size });
@@ -500,12 +520,14 @@ async function secteurs() {
 ${TITRE_SECTEURS}
 
 - **Fichier** : \`tournees.json\`, produit par \`npm run collecte:data -- secteurs\` à partir de \`rues.json\` (extraction du ${raw.extractedAt}).
-- **Jeux de jours** : les rues résidentielles (celles qui ont des bacs) sont partagées en ${COSTS.daySets} régions, une par jour de lundi à vendredi, d'ouest en est. Chaque région est partagée en ${COSTS.fleet.ordures} tournées d'ordures (chargement arrière) et, séparément, en ${COSTS.fleet.recyclage} tournées de recyclage (bras automatisé). La fin de semaine reprend lundi et mardi.
-- **Partage** : croissance de régions équilibrée depuis des germes éloignés par le réseau, appliquée récursivement ; chaque tournée a ses bacs à ±15 % de la moyenne de son jeu. ${entieres} tournées sur ${pieces.length} sont d'un seul tenant par leurs rues et les rues sans bacs${entieres === pieces.length ? "" : pieces.length - entieres === 1 ? ` ; l'autre compte ${Math.max(...pieces)} morceaux, reliés par les rues d'une tournée voisine` : ` ; les autres comptent au plus ${Math.max(...pieces)} morceaux, reliés par les rues d'une tournée voisine`}.
+- **Jeux de jours** : les rues résidentielles (celles qui ont des bacs) sont partagées en ${COSTS.daySets} régions, une par jour de lundi à vendredi, d'ouest en est. Chaque région est partagée en ${COSTS.fleet.ordures} tournées d'ordures (chargement arrière, chaque semaine). Pour le recyclage (bras automatisé, aux deux semaines), elle est coupée en deux moitiés, semaines ISO paires et impaires, chacune partagée en ${COSTS.fleet.recyclage} tournées. La fin de semaine reprend lundi et mardi.
+- **Partage** : croissance de régions équilibrée depuis des germes éloignés par le réseau, appliquée récursivement, sur le temps de service estimé (bacs × temps d'arrêt, plus les passages qui servent à ${COSTS.serviceKmh} km/h) ; chaque tournée est à ±15 % de la moyenne de son jeu, et les tournées rurales ont donc moins de bacs. ${entieres} tournées sur ${pieces.length} sont d'un seul tenant par leurs rues et les rues sans bacs${entieres === pieces.length ? "" : pieces.length - entieres === 1 ? ` ; l'autre compte ${Math.max(...pieces)} morceaux, reliés par les rues d'une tournée voisine` : ` ; les autres comptent au plus ${Math.max(...pieces)} morceaux, reliés par les rues d'une tournée voisine`}.
 - **Sites (simulés)** : « ${SITES.depot.name} » et « ${SITES.dump.name} », placés dans des zones industrielles plausibles et rattachés au nœud le plus proche. Ce ne sont pas les emplacements réels.
 
-| Jour | Matière | Tournées | Bacs par tournée | Écart max. à la moyenne | Km de rues |
-|---|---|---|---|---|---|
+Durée planifiée : parcours de proche en proche (simulation du parcours de la Ville), roulage à vide, service, virages, trajets au site de dépôt et ${COSTS.unloadOnSiteSeconds / 60} min sur place compris.
+
+| Jour | Matière | Semaines | Tournées | Bacs par tournée | Service estimé | Écart max. du service à la moyenne | Km de rues | Durée planifiée |
+|---|---|---|---|---|---|---|---|---|
 ${lignes.join("\n")}
 `,
   );

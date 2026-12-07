@@ -27,19 +27,26 @@
 ## Secteurs et tournées (simulation)
 
 - **Fichier** : `tournees.json`, produit par `npm run collecte:data -- secteurs` à partir de `rues.json` (extraction du 2026-12-07).
-- **Jeux de jours** : les rues résidentielles (celles qui ont des bacs) sont partagées en 5 régions, une par jour de lundi à vendredi, d'ouest en est. Chaque région est partagée en 8 tournées d'ordures (chargement arrière) et, séparément, en 4 tournées de recyclage (bras automatisé). La fin de semaine reprend lundi et mardi.
-- **Partage** : croissance de régions équilibrée depuis des germes éloignés par le réseau, appliquée récursivement ; chaque tournée a ses bacs à ±15 % de la moyenne de son jeu. 59 tournées sur 60 sont d'un seul tenant par leurs rues et les rues sans bacs ; l'autre compte 3 morceaux, reliés par les rues d'une tournée voisine.
+- **Jeux de jours** : les rues résidentielles (celles qui ont des bacs) sont partagées en 5 régions, une par jour de lundi à vendredi, d'ouest en est. Chaque région est partagée en 10 tournées d'ordures (chargement arrière, chaque semaine). Pour le recyclage (bras automatisé, aux deux semaines), elle est coupée en deux moitiés, semaines ISO paires et impaires, chacune partagée en 5 tournées. La fin de semaine reprend lundi et mardi.
+- **Partage** : croissance de régions équilibrée depuis des germes éloignés par le réseau, appliquée récursivement, sur le temps de service estimé (bacs × temps d'arrêt, plus les passages qui servent à 15 km/h) ; chaque tournée est à ±15 % de la moyenne de son jeu, et les tournées rurales ont donc moins de bacs. 98 tournées sur 100 sont d'un seul tenant par leurs rues et les rues sans bacs ; les autres comptent au plus 4 morceaux, reliés par les rues d'une tournée voisine.
 - **Sites (simulés)** : « Garage municipal (simulé) » et « Site de dépôt (simulé) », placés dans des zones industrielles plausibles et rattachés au nœud le plus proche. Ce ne sont pas les emplacements réels.
 
-| Jour | Matière | Tournées | Bacs par tournée | Écart max. à la moyenne | Km de rues |
-|---|---|---|---|---|---|
-| lundi | ordures | 8 | 977 à 1017 | 2,2 % | 17,3 à 54,2 |
-| mardi | ordures | 8 | 974 à 1027 | 2,7 % | 13,8 à 48,0 |
-| mercredi | ordures | 8 | 993 à 1015 | 1,4 % | 9,9 à 26,3 |
-| jeudi | ordures | 8 | 981 à 1027 | 2,5 % | 20,5 à 49,9 |
-| vendredi | ordures | 8 | 981 à 1016 | 1,8 % | 10,3 à 32,1 |
-| lundi | recyclage | 4 | 1994 à 2010 | 0,6 % | 38,1 à 81,3 |
-| mardi | recyclage | 4 | 1959 à 2053 | 2,7 % | 34,1 à 71,7 |
-| mercredi | recyclage | 4 | 1997 à 2010 | 0,4 % | 22,9 à 50,6 |
-| jeudi | recyclage | 4 | 1964 à 2042 | 2,0 % | 42,9 à 79,2 |
-| vendredi | recyclage | 4 | 1991 à 2012 | 0,7 % | 20,9 à 59,4 |
+Durée planifiée : parcours de proche en proche (simulation du parcours de la Ville), roulage à vide, service, virages, trajets au site de dépôt et 12 min sur place compris.
+
+| Jour | Matière | Semaines | Tournées | Bacs par tournée | Service estimé | Écart max. du service à la moyenne | Km de rues | Durée planifiée |
+|---|---|---|---|---|---|---|---|---|
+| lundi | ordures | toutes | 10 | 496 à 892 | 4,4 à 4,7 h | 4,3 % | 15,8 à 35,5 | 6,1 à 7,3 h |
+| mardi | ordures | toutes | 10 | 472 à 921 | 4,5 à 4,7 h | 2,3 % | 13,3 à 30,6 | 5,9 à 7,3 h |
+| mercredi | ordures | toutes | 10 | 798 à 967 | 4,5 à 4,6 h | 1,7 % | 10,0 à 20,2 | 6,2 à 6,7 h |
+| jeudi | ordures | toutes | 10 | 519 à 854 | 4,5 à 4,6 h | 1,9 % | 17,5 à 28,9 | 6,7 à 7,8 h |
+| vendredi | ordures | toutes | 10 | 599 à 990 | 4,5 à 4,6 h | 0,9 % | 10,0 à 25,1 | 6,5 à 7,6 h |
+| lundi | recyclage | paires | 5 | 443 à 716 | 4,4 à 4,4 h | 0,8 % | 20,7 à 29,7 | 6,3 à 7,5 h |
+| lundi | recyclage | impaires | 5 | 857 à 963 | 4,4 à 4,5 h | 1,4 % | 17,1 à 18,3 | 5,8 à 6,4 h |
+| mardi | recyclage | paires | 5 | 436 à 949 | 4,1 à 4,2 h | 0,4 % | 14,2 à 29,1 | 5,6 à 6,3 h |
+| mardi | recyclage | impaires | 5 | 763 à 975 | 4,1 à 4,2 h | 2,5 % | 15,0 à 20,8 | 5,7 à 6,1 h |
+| mercredi | recyclage | paires | 5 | 707 à 1048 | 3,9 à 3,9 h | 0,9 % | 11,0 à 18,6 | 5,2 à 5,6 h |
+| mercredi | recyclage | impaires | 5 | 725 à 1014 | 3,9 à 3,9 h | 0,5 % | 12,6 à 21,8 | 5,7 à 5,9 h |
+| jeudi | recyclage | paires | 5 | 420 à 847 | 4,3 à 4,6 h | 4,5 % | 20,3 à 25,7 | 6,5 à 7,6 h |
+| jeudi | recyclage | impaires | 5 | 725 à 889 | 4,3 à 4,7 h | 4,3 % | 18,2 à 22,9 | 6,2 à 7,4 h |
+| vendredi | recyclage | paires | 5 | 717 à 1250 | 3,9 à 4,0 h | 1,8 % | 7,0 à 18,3 | 5,6 à 6,0 h |
+| vendredi | recyclage | impaires | 5 | 499 à 905 | 3,9 à 4,0 h | 2,6 % | 14,8 à 21,8 | 5,7 à 6,3 h |

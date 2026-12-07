@@ -1,10 +1,12 @@
 /**
- * Secteurs de collecte : partition des rues résidentielles en secteurs équilibrés en bacs (croissance
- * de régions équilibrée depuis des germes éloignés), jeux de jours (lundi à vendredi × ordures et
- * recyclage) et sites simulés (garage et site de dépôt). Module pur.
+ * Secteurs de collecte : partition des rues résidentielles en secteurs équilibrés en temps de service
+ * estimé (croissance de régions équilibrée depuis des germes éloignés), jeux de jours (lundi à
+ * vendredi × ordures, et × semaines paires et impaires pour le recyclage) et sites simulés (garage et
+ * site de dépôt). Module pur.
  */
-import { COSTS, type Stream } from "./costs";
+import { COSTS, type Stream, type TruckType } from "./costs";
 import { Heap, type Graph, type NodeRef } from "./graph";
+import { serviceEstimate } from "./optimize";
 
 /** Sites de la démo : emplacements simulés, plausibles (zone industrielle), jamais officiels. */
 export const SITES = {
@@ -13,7 +15,6 @@ export const SITES = {
 } as const;
 
 const DAY_ABBR = ["lun", "mar", "mer", "jeu", "ven"] as const;
-const STREAM_ABBR: Record<Stream, string> = { ordures: "ord", recyclage: "rec" };
 /**
  * Écart à la cible de chaque coupe (part de la cible) : visé, sans quoi d'autres paires de germes sont
  * essayées ; et toléré, au-delà duquel on coupe une impasse en deux pour l'équilibre.
@@ -27,6 +28,8 @@ const UNREACHABLE_M = 1e6;
 export interface DaySet {
   day: 0 | 1 | 2 | 3 | 4;
   stream: Stream;
+  /** recyclage : parité de la semaine ISO (0 paire, 1 impaire) ; ordures : null, chaque semaine */
+  parity: 0 | 1 | null;
   tours: { id: string; edges: number[] }[];
 }
 
@@ -93,20 +96,23 @@ function nodeDistances(g: Graph, incident: number[][], from: number, allowed: Ui
 }
 
 /**
- * Partage `edges` (par défaut, les arêtes résidentielles) en `k` secteurs équilibrés en bacs (±15 %),
- * par croissance de régions équilibrée depuis des germes éloignés, appliquée récursivement :
+ * Partage `edges` (par défaut, les arêtes résidentielles) en `k` secteurs équilibrés en temps de
+ * service estimé pour le camion `truck` (±15 % ; `serviceEstimate` : arrêts par bac et passages qui
+ * servent, à la vitesse de service), par croissance de régions équilibrée depuis des germes éloignés, appliquée récursivement :
  * 1. deux germes éloignés par le réseau (l'arête la plus loin d'une arête tirée au hasard, puis la
  *    plus loin de celle-ci) ;
  * 2. les deux régions croissent ensemble depuis leur germe, par le réseau (les rues hors de l'ensemble
  *    se traversent) ; une arête va à la région qui l'atteint la première, l'une partant avec l'avance
- *    qu'il faut pour que les bacs se partagent dans le rapport ⌊k/2⌋ : ⌈k/2⌉, à une arête près ;
+ *    qu'il faut pour que le temps de service se partage dans le rapport ⌊k/2⌋ : ⌈k/2⌉ ;
  * 3. chaque région est partagée de même, jusqu'à k secteurs.
  * Une région ainsi formée est d'un seul tenant par ses rues et les rues sans bacs, sauf quand
  * l'équilibre oblige à couper une impasse (voir `cutBetween`). `edges` restreint le partage à un
  * sous-ensemble (une région d'un jour). Rend les arêtes de chaque secteur en ordre croissant.
  * Déterministe pour une graine.
  */
-export function partition(g: Graph, k: number, seed: number, edges: number[] = residentialEdges(g)): number[][] {
+export function partition(g: Graph, k: number, seed: number, truck: TruckType = "arriere", edges: number[] = residentialEdges(g)): number[][] {
+  const weight = new Float64Array(g.edges.length);
+  for (const e of edges) weight[e] = serviceEstimate(g, e, truck);
   const incident: number[][] = g.nodes.map(() => []);
   g.edges.forEach((e, i) => {
     incident[e.a].push(i);
@@ -137,13 +143,13 @@ export function partition(g: Graph, k: number, seed: number, edges: number[] = r
     return far;
   };
   /**
-   * Coupe `set` en deux régions qui croissent depuis s1 et s2, la première jusqu'à `target` bacs : on
+   * Coupe `set` en deux régions qui croissent depuis s1 et s2, la première jusqu'à `target` s : on
    * trie par écart d1 − d2 (la région 1 part avec l'avance voulue) et l'on coupe la liste. Tout ce qui
    * est derrière un même nœud (une impasse, un quartier à une seule entrée) a le même écart : on évite
    * de couper entre deux écarts égaux, sinon le bout serait coupé de la région 2. On ne le fait qu'en
    * dernier recours, quand l'équilibre l'exige (à écart égal, le plus proche de s1 va à la région 1).
    * Écart arrondi au centimètre contre les erreurs d'arrondi. Rend [région 1, région 2, écart à la
-   * cible en bacs].
+   * cible en secondes].
    */
   const cutBetween = (set: number[], s1: number, s2: number, target: number, exact: boolean): [number[], number[], number] => {
     const d1 = reach(s1);
@@ -155,7 +161,7 @@ export function partition(g: Graph, k: number, seed: number, edges: number[] = r
     let cut = 1;
     let gap = Infinity;
     for (let i = 1; i < order.length; i++) {
-      acc += binsOf(g, order[i - 1][2]);
+      acc += weight[order[i - 1][2]];
       if ((exact || order[i][0] !== order[i - 1][0]) && Math.abs(acc - target) < gap) (gap = Math.abs(acc - target)), (cut = i);
     }
     return [order.slice(0, cut).map((o) => o[2]), order.slice(cut).map((o) => o[2]), gap];
@@ -164,7 +170,7 @@ export function partition(g: Graph, k: number, seed: number, edges: number[] = r
     if (parts <= 1 || set.length <= 1) return [set, ...Array.from({ length: Math.max(0, parts - 1) }, () => [])];
     open(set);
     const k1 = Math.floor(parts / 2);
-    const target = (set.reduce((s, e) => s + binsOf(g, e), 0) * k1) / parts;
+    const target = (set.reduce((s, e) => s + weight[e], 0) * k1) / parts;
     // germes : la plus loin d'une arête au hasard, puis la plus loin de celle-ci ; si une impasse tombe
     // sur la coupe et déséquilibre trop, d'autres paires (une arête au hasard et la plus loin d'elle)
     const s1 = farthest(set, farthest(set, set[Math.floor(rand() * set.length)]));
@@ -196,19 +202,29 @@ function centerOf(g: Graph, edges: number[]): [number, number] {
 const byWestToEast = (g: Graph) => (p: number[], q: number[]) => centerOf(g, p)[0] - centerOf(g, q)[0];
 
 /**
- * Jeux de jours : la ville est d'abord partagée en 5 régions (lundi à vendredi), d'ouest en est ;
- * chaque région est partagée en 8 tournées d'ordures et, séparément, en 4 tournées de recyclage
- * (`COSTS.fleet`). Identifiants : « lun-ord-3 », « ven-rec-1 ».
+ * Jeux de jours : la ville est d'abord partagée en 5 régions (lundi à vendredi), d'ouest en est,
+ * équilibrées pour les ordures. Chaque région est partagée en 8 tournées d'ordures (chargement
+ * arrière, chaque semaine) ; pour le recyclage (bras, aux deux semaines), elle est coupée en deux
+ * moitiés, semaines ISO paires et impaires, chacune partagée en 4 tournées (`COSTS.fleet`).
+ * Identifiants : « lun-ord-3 », « ven-rec-p-1 » (semaine paire), « ven-rec-i-1 » (impaire).
  */
 export function daySets(g: Graph, seed = 1): DaySet[] {
-  const regions = partition(g, COSTS.daySets, seed).sort(byWestToEast(g));
+  const regions = partition(g, COSTS.daySets, seed, COSTS.truck.ordures).sort(byWestToEast(g));
   const out: DaySet[] = [];
-  for (const stream of ["ordures", "recyclage"] as const)
-    regions.forEach((region, d) => {
-      const tours = partition(g, COSTS.fleet[stream], seed + 1 + d, region)
+  regions.forEach((region, d) => {
+    const tours = partition(g, COSTS.fleet.ordures, seed + 1 + d, COSTS.truck.ordures, region)
+      .sort(byWestToEast(g))
+      .map((edges, i) => ({ id: `${DAY_ABBR[d]}-ord-${i + 1}`, edges }));
+    out.push({ day: d as DaySet["day"], stream: "ordures", parity: null, tours });
+  });
+  regions.forEach((region, d) => {
+    const halves = partition(g, COSTS.recyclageParities, seed + 11 + d, COSTS.truck.recyclage, region).sort(byWestToEast(g));
+    halves.forEach((half, parity) => {
+      const tours = partition(g, COSTS.fleet.recyclage, seed + 21 + 2 * d + parity, COSTS.truck.recyclage, half)
         .sort(byWestToEast(g))
-        .map((edges, i) => ({ id: `${DAY_ABBR[d]}-${STREAM_ABBR[stream]}-${i + 1}`, edges }));
-      out.push({ day: d as DaySet["day"], stream, tours });
+        .map((edges, i) => ({ id: `${DAY_ABBR[d]}-rec-${parity ? "i" : "p"}-${i + 1}`, edges }));
+      out.push({ day: d as DaySet["day"], stream: "recyclage", parity: parity as 0 | 1, tours });
     });
+  });
   return out;
 }

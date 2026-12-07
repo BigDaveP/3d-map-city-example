@@ -98,15 +98,15 @@ test("coûts : vitesses, arrêts, carburant et CO₂ des constantes épinglées"
   near(driveSeconds("collectrice", 35_000), 3600);
   near(driveSeconds("artere", 45_000), 3600);
   near(driveSeconds("local", 25_000, COSTS.snow.driveSlow), 4500, "neige : vitesse × 0,8");
-  near(collectDriveSeconds(8000), 3600);
+  near(collectDriveSeconds(15_000), 3600, "service : 15 km/h");
   near(serviceSeconds(10, "bras"), 90);
   near(serviceSeconds(10, "arriere"), 140);
   near(serviceSeconds(100, "arriere", COSTS.snow.stopFactor), 1610);
   near(fuelLitres(10, 2), 11.5);
   near(co2Kg(10), 26.8);
   assert.deepEqual(COSTS.capacity, { ordures: 750, recyclage: 1100 });
-  assert.deepEqual(COSTS.fleet, { ordures: 8, recyclage: 4 });
-  assert.equal(COSTS.unloadSeconds, 1500);
+  assert.deepEqual(COSTS.fleet, { ordures: 10, recyclage: 5 });
+  assert.equal(COSTS.unloadOnSiteSeconds, 720);
 });
 
 test("arcs obligatoires : rue locale à deux côtés, 2 arcs par tronçon au bras, 1 en chargement arrière", () => {
@@ -153,7 +153,8 @@ test("demi-tours : jamais hors d'un cul-de-sac, et comptés", () => {
       const r = optimize(g, requiredArcs(g, edgeIds, truck), opts(g, truck), BUDGET);
       let n = 0;
       for (let i = 1; i < r.steps.length; i++) {
-        if (turnKind(g, r.steps[i - 1].de, r.steps[i].de) !== "uturn") continue;
+        // au site de dépôt, le camion manœuvre : pas de virage compté
+        if (r.dumpAt.includes(i) || turnKind(g, r.steps[i - 1].de, r.steps[i].de) !== "uturn") continue;
         n++;
         assert.equal(deg[headOf(g, r.steps[i - 1].de)], 1, `${truck}, graine ${seed} : demi-tour hors d'un cul-de-sac`);
       }
@@ -194,8 +195,9 @@ test("optimiseur contre parcours de la Ville : jamais plus long en temps, sur 10
   }
 });
 
-test("capacité : un camion plein va vider ; temps et km du vidage comptés", () => {
+test("capacité : un camion plein va vider au site de dépôt par le réseau ; temps et km comptés", () => {
   const { g, edgeIds } = grille(5, 42);
+  const dump = g.nodes.length - 1;
   const arcs = requiredArcs(g, edgeIds, "arriere");
   const total = arcs.reduce((s, a) => s + g.edges[a.e].bins[0] + g.edges[a.e].bins[1], 0);
   const grand = optimize(g, arcs, opts(g, "arriere", { capacity: total }), BUDGET);
@@ -203,6 +205,11 @@ test("capacité : un camion plein va vider ; temps et km du vidage comptés", ()
   const petit = optimize(g, arcs, opts(g, "arriere", { capacity: Math.ceil(total / 3) }), BUDGET);
   assert.ok(petit.dumps >= 3, `${petit.dumps} vidages`);
   assert.equal(petit.dumpAt.length, petit.dumps);
+  // chaque vidage se fait au site de dépôt : on y arrive, on en repart
+  for (const i of petit.dumpAt) {
+    assert.equal(headOf(g, petit.steps[i - 1].de), dump);
+    if (i < petit.steps.length) assert.equal(tailOf(g, petit.steps[i].de), dump);
+  }
   // la charge entre deux vidages ne dépasse jamais la capacité
   let charge = 0;
   let k = 0;
@@ -211,9 +218,12 @@ test("capacité : un camion plein va vider ; temps et km du vidage comptés", ()
     if (s.serve) charge += g.edges[s.de.e].bins[0] + g.edges[s.de.e].bins[1];
     assert.ok(charge <= Math.ceil(total / 3), `charge ${charge}`);
   });
-  assert.ok(petit.seconds - grand.seconds > (petit.dumps - grand.dumps) * COSTS.unloadSeconds * 0.9);
-  assert.ok(petit.deadKm > grand.deadKm, "les allers-retours au site de dépôt sont des km à vide");
-  assert.ok(petit.km >= petit.deadKm && petit.deadKm > 0);
+  // le temps compte le trajet et 12 min sur place ; les km à vide, le trajet
+  assert.ok(petit.seconds - grand.seconds > (petit.dumps - grand.dumps) * COSTS.unloadOnSiteSeconds);
+  assert.ok(petit.deadKm > grand.deadKm, "les trajets au site de dépôt sont des km à vide");
+  const vide = petit.steps.filter((s) => !s.serve).reduce((v, s) => v + g.edges[s.de.e].lenM, 0) / 1000;
+  assert.ok(Math.abs(petit.deadKm - vide) < 1e-9, "km à vide = passages qui ne servent pas");
+  assert.ok(Math.abs(petit.km - petit.steps.reduce((v, s) => v + g.edges[s.de.e].lenM, 0) / 1000) < 1e-9);
 });
 
 test("résultat partiel : onPartial est appelé avant le résultat final (budget 200 ms)", () => {
@@ -227,13 +237,22 @@ test("résultat partiel : onPartial est appelé avant le résultat final (budget
   assert.ok(dt < 400, `${dt.toFixed(0)} ms`);
 });
 
+/** Réseau réel, sites simulés et jeux de jours, calculés une fois pour les tests qui suivent. */
+const reel = (() => {
+  let v: { g: Graph; depot: number; dump: number; sets: ReturnType<typeof daySets> } | null = null;
+  return () => {
+    if (!v) {
+      const raw = JSON.parse(readFileSync(new URL("../data/collecte/rues.json", import.meta.url), "utf8")) as RawRues;
+      const g = decodeGraph(raw);
+      v = { g, depot: nearestNode(g, SITES.depot.lngLat), dump: nearestNode(g, SITES.dump.lngLat), sets: daySets(g) };
+    }
+    return v;
+  };
+})();
+
 test("vrai secteur : partiel en moins de 1 s, final dans le budget, pas plus long que la Ville", () => {
-  const raw = JSON.parse(readFileSync(new URL("../data/collecte/rues.json", import.meta.url), "utf8")) as RawRues;
-  const g = decodeGraph(raw);
-  const depot = nearestNode(g, SITES.depot.lngLat);
-  const dump = nearestNode(g, SITES.dump.lngLat);
+  const { g, depot, dump, sets } = reel();
   // la plus grosse tournée de recyclage (bras : un arc par côté)
-  const sets = daySets(g);
   const tour = sets.filter((s) => s.stream === "recyclage").flatMap((s) => s.tours).sort((a, b) => b.edges.length - a.edges.length)[0];
   const arcs = requiredArcs(g, tour.edges, "bras");
   const o = { truck: "bras" as const, avoidLeft: false, capacity: COSTS.capacity.recyclage, depot, dump };
@@ -246,4 +265,20 @@ test("vrai secteur : partiel en moins de 1 s, final dans le budget, pas plus lon
   const ville = cityRoute(g, arcs, o);
   assert.ok(r.seconds <= ville.seconds, `${r.seconds} > ${ville.seconds}`);
   continu(g, r, depot);
+});
+
+test("journée de travail : chaque parcours planifié réel dure 4 à 9 h (ordures) ou 3 à 9 h (recyclage), vidages compris", () => {
+  const { g, depot, dump, sets } = reel();
+  const bornes = { ordures: [4, 9], recyclage: [3, 9] } as const;
+  let n = 0;
+  for (const s of sets)
+    for (const t of s.tours) {
+      const truck = COSTS.truck[s.stream];
+      const r = cityRoute(g, requiredArcs(g, t.edges, truck), { truck, avoidLeft: false, capacity: COSTS.capacity[s.stream], depot, dump });
+      const h = r.seconds / 3600;
+      assert.ok(h >= bornes[s.stream][0] && h <= bornes[s.stream][1], `${t.id} : ${h.toFixed(2)} h`);
+      assert.ok(r.dumps >= 1);
+      n++;
+    }
+  assert.equal(n, COSTS.daySets * (COSTS.fleet.ordures + COSTS.recyclageParities * COSTS.fleet.recyclage));
 });
