@@ -9,6 +9,7 @@ import {
   daySetOf,
   isoWeek,
   packSteps,
+  passLeg,
   pastWeeks,
   plannedFor,
   positionAt,
@@ -297,6 +298,8 @@ const startOf = (setDay: number) => atHour(dayStartOf(weekStartOf(SCENARIO_DAY) 
 const minutes = (start: number, t: number) => 420 + (t - start) / 60_000;
 const atOf = (start: number, atMin: number) => start + (atMin - 420) * 60_000;
 
+const unpackRoute = (h: { set: TourneesData["daySets"][number]; tour: TourneesData["daySets"][number]["tours"][number] }): TourRoute => ({ tourId: h.tour.id, stream: h.set.stream, steps: unpackSteps(h.tour.route.steps), dumpAt: h.tour.route.dumpAt });
+
 /** Chaque exécution de l'historique, rejouée depuis le parcours, la graine de sa case et ses retours. */
 const history = tournees.daySets.flatMap((set) =>
   set.tours.flatMap((tour) => {
@@ -397,4 +400,67 @@ test("resume.json : chaque case concorde avec simulateRun sur la même graine, s
       if (zones.some((z) => rt.snowZones.includes(z))) assert.ok(plan.endMin > entry.plannedEndMin, `${id} ${zones.join("")} ralentie`);
     }
   }
+});
+
+/** Premier pas qui sert le côté d'un bac, trouvé ici sans `passLeg`. */
+const sideLeg = (run: Run, bin: string) => {
+  const [, e, side] = bin.split(":");
+  return run.legs.find((l) => l.serving && l.de.e === Number(e) && (l.side === side || l.side === "LR"))!;
+};
+const resumeData = JSON.parse(readFileSync(resumeUrl, "utf8")) as ResumeData;
+/** Chaque case du résumé, avec de quoi la rejouer sans retour. */
+const resumeSlots = tournees.daySets.flatMap((set, k) =>
+  set.tours.flatMap((tour, i) => {
+    const route: TourRoute = { tourId: tour.id, stream: set.stream, steps: unpackSteps(tour.route.steps), dumpAt: tour.route.dumpAt };
+    const rt = resumeData.daySets[k].tours[i];
+    const start = startOf(set.day);
+    return rt.slots.flatMap((entry, slot) => (entry ? [{ set, tour, rt, entry, slot, route, start, run: (cond: { slowZones: ZoneId[] | null } = none) => simulateRun(g, route, start, slotSeed(tour.id, slot), { returns: [], ...cond }) }] : []));
+  }),
+);
+
+test("simulateRun : chaque pas qui sert porte son côté, et passLeg prend le passage du bon côté", () => {
+  const run = simulateRun(g, REC, seven, 5, none);
+  for (const l of run.legs) assert.equal(l.side !== undefined, l.serving);
+  // une rue servie un côté à la fois : deux passages, chacun le sien
+  const twice = REC.steps.find((s) => s.serve === "L" && REC.steps.some((t) => t.de.e === s.de.e && t.serve === "R"))!;
+  assert.ok(twice, "une rue servie des deux côtés en deux passages");
+  const left = passLeg(run, `lun-rec-p-1:${twice.de.e}:L`)!;
+  const right = passLeg(run, `lun-rec-p-1:${twice.de.e}:R`)!;
+  assert.equal(left.side, "L");
+  assert.equal(right.side, "R");
+  assert.notEqual(left.t1, right.t1);
+});
+
+test("resume.json : chaque passMin est la fin du passage qui sert le côté du bac, avec et sans neige", () => {
+  let twoSided = 0;
+  for (const c of resumeSlots) {
+    const run = c.run();
+    c.entry.hazards.bins.forEach((b, i) => {
+      const leg = sideLeg(run, b.id);
+      assert.ok(b.passMin >= minutes(c.start, leg.t1) - 0.06 && b.passMin <= minutes(c.start, leg.t1) + 0.06, `${b.id} : ${b.passMin} ≠ ${minutes(c.start, leg.t1)}`);
+      const e = Number(b.id.split(":")[1]);
+      if (run.legs.some((l) => l.serving && l.de.e === e && l !== leg)) twoSided++;
+      assert.equal(c.entry.hazards.forgotten[i], b.id);
+    });
+  }
+  assert.ok(twoSided > 50, `bacs sur des rues servies en deux passages : ${twoSided}`);
+  // avec la neige : les passages se décalent, toujours du bon côté
+  for (const c of resumeSlots.filter((_, i) => i % 37 === 0)) {
+    for (const key of Object.keys(c.entry.snow)) {
+      const run = c.run({ slowZones: key.split("") as ZoneId[] });
+      c.entry.snow[key].passMin.forEach((p, i) => assert.ok(Math.abs(p - minutes(c.start, sideLeg(run, c.entry.hazards.bins[i].id).t1)) <= 0.06, `${c.tour.id} ${key}`));
+    }
+  }
+});
+
+test("tournees.json : chaque retour de l'historique est décidé après le passage du bon côté", () => {
+  let n = 0;
+  for (const h of history) {
+    const run = simulateRun(g, unpackRoute(h), startOf(h.set.day), slotSeed(h.tour.id, h.k), none);
+    for (const r of h.slot.returns) {
+      assert.ok(atOf(startOf(h.set.day), r.atMin) >= sideLeg(run, r.bin).t1 - 60_000, `${r.bin} décidé avant son passage`);
+      n++;
+    }
+  }
+  assert.ok(n > 300);
 });

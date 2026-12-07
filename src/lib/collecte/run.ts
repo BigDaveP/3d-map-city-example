@@ -62,6 +62,8 @@ export interface Leg {
   t1: number;
   de: DirEdge;
   serving: boolean;
+  /** côté servi par ce passage (une rue servie un côté à la fois se parcourt deux fois) */
+  side?: Side;
   fill0: number;
   fill1: number;
   halt?: "vidage" | "pause";
@@ -313,8 +315,11 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
   let afterDump = false;
   let paused = false;
 
-  /** Un pas : à vide (binsHere null), en collecte, ou un seul bac d'un retour (`single`, roulé à la vitesse de la rue). */
-  const move = (de: DirEdge, binsHere: number | null, single = false) => {
+  /**
+   * Un pas : à vide (binsHere null), ou en collecte du côté `side` ; un seul bac d'un retour (`single`)
+   * se roule à la vitesse de la rue.
+   */
+  const move = (de: DirEdge, binsHere: number | null, side?: Side, single = false) => {
     const e = g.edges[de.e];
     const snowy = e.zone != null && slow.has(e.zone) && clock < snowEnd;
     const drive = snowy ? COSTS.snow.driveSlow : 1;
@@ -323,7 +328,7 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     const base = roll + (binsHere === null ? 0 : serviceSeconds(binsHere, truck, snowy ? COSTS.snow.stopFactor : 1));
     const seconds = (base + turn) * slowOf(de.e);
     const fill1 = fill + (binsHere ?? 0) / capacity;
-    legs.push({ t0: clock, t1: clock + seconds * 1000, de, serving: binsHere !== null, fill0: fill, fill1 });
+    legs.push(binsHere === null ? { t0: clock, t1: clock + seconds * 1000, de, serving: false, fill0: fill, fill1 } : { t0: clock, t1: clock + seconds * 1000, de, serving: true, side, fill0: fill, fill1 });
     clock += seconds * 1000;
     fill = fill1;
     bins += binsHere ?? 0;
@@ -342,19 +347,19 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
   const isClosed = () => closure !== null && clock >= closure[0] && clock < closure[1];
   const here = (): NodeRef => (prev ? headOf(g, prev) : tailOf(g, steps[0].de));
   /** Arête orientée qui sert le côté d'un bac (« tournée:arête:côté »), ou null si l'identifiant est invalide. */
-  const binEdge = (bin: string): DirEdge | null => {
+  const binEdge = (bin: string): { de: DirEdge; side: "L" | "R" } | null => {
     const [, eStr, side] = bin.split(":");
     const edge = g.edges[Number(eStr)];
     if (!edge || (side !== "L" && side !== "R")) return null;
-    return { e: Number(eStr), dir: edge.oneway !== 0 ? edge.oneway : side === "R" ? 1 : -1 };
+    return { de: { e: Number(eStr), dir: edge.oneway !== 0 ? edge.oneway : side === "R" ? 1 : -1 }, side };
   };
   /** Retours sur des bacs, à la suite : de bac en bac par le plus court chemin, puis retour au point de départ. */
-  const serveReturns = (des: DirEdge[]) => {
+  const serveReturns = (bins: { de: DirEdge; side: "L" | "R" }[]) => {
     const from = here();
-    for (const de of des) {
+    for (const { de, side } of bins) {
       closed = isClosed();
       for (const x of shortestPath(g, here(), tailOf(g, de), pathOpts).edges) move(x, null);
-      move(de, 1, true);
+      move(de, 1, side, true);
     }
     closed = isClosed();
     for (const x of shortestPath(g, here(), from, pathOpts).edges) move(x, null);
@@ -363,7 +368,7 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
   const nodeAt = (i: number) => (i < steps.length ? tailOf(g, steps[i].de) : headOf(g, steps[steps.length - 1].de));
   const kx = Math.cos((g.nodes[nodeAt(0)][1] * Math.PI) / 180);
   /** Frontière restante (à partir de i) la plus proche du bac, à vol d'oiseau. */
-  const nearestBoundary = (i: number, de: DirEdge) => {
+  const nearestBoundary = (i: number, { de }: { de: DirEdge }) => {
     const [x, y] = g.nodes[tailOf(g, de)];
     let best = i;
     let bd = Infinity;
@@ -377,7 +382,7 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
 
   const dumps = new Set(route.dumpAt);
   let nextReturn = 0;
-  const planned: { de: DirEdge; at: number }[] = [];
+  const planned: { bin: { de: DirEdge; side: "L" | "R" }; at: number }[] = [];
   for (let i = 0; i <= steps.length; i++) {
     if (dumps.has(i)) halt("vidage", COSTS.unloadOnSiteSeconds);
     if (i < steps.length && !paused && clock - start >= pauseAfter) {
@@ -386,10 +391,10 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     }
     // retours décidés : chacun attend la frontière de son parcours restant la plus proche du bac
     for (; nextReturn < returns.length && returns[nextReturn].at <= clock; nextReturn++) {
-      const de = binEdge(returns[nextReturn].bin);
-      if (de) planned.push({ de, at: nearestBoundary(i, de) });
+      const bin = binEdge(returns[nextReturn].bin);
+      if (bin) planned.push({ bin, at: nearestBoundary(i, bin) });
     }
-    const due = planned.filter((x) => x.at === i).map((x) => x.de);
+    const due = planned.filter((x) => x.at === i).map((x) => x.bin);
     if (due.length) serveReturns(due);
     if (i === steps.length) break;
     const s = steps[i];
@@ -404,15 +409,15 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     }
     let n = sideBins(g, s.de.e, s.serve);
     for (const side of s.serve === "LR" ? ["L", "R"] : [s.serve]) if (forgotten.has(`${s.de.e}:${side}`)) n--;
-    move(s.de, n);
+    move(s.de, n, s.serve);
   }
   // retours décidés après la fin de la tournée : le camion repart du garage à l'heure de la décision
   for (; nextReturn < returns.length; nextReturn++) {
     const r = returns[nextReturn];
-    const de = binEdge(r.bin);
-    if (!de) continue;
+    const bin = binEdge(r.bin);
+    if (!bin) continue;
     if (r.at > clock) (gapMs += r.at - clock), (clock = r.at);
-    serveReturns([de]);
+    serveReturns([bin]);
   }
 
   const moving = legs.filter((l) => !l.halt);
@@ -430,6 +435,17 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     closure,
     totals: { km, deadKm, seconds: (clock - start - gapMs) / 1000, dumps: legs.filter((l) => l.halt === "vidage").length, bins, litres, co2: co2Kg(litres) },
   };
+}
+
+/**
+ * Passage prévu du camion sur un bac (« tournée:arête:côté ») : le premier pas qui sert ce côté de
+ * l'arête (L, R, ou les deux en un passage). Une rue servie un côté à la fois se parcourt deux fois ;
+ * seul le passage du bon côté compte.
+ */
+export function passLeg(run: Run, bin: string): Leg | undefined {
+  const [, eStr, side] = bin.split(":");
+  const e = Number(eStr);
+  return run.legs.find((l) => l.serving && l.de.e === e && (l.side === side || l.side === "LR"));
 }
 
 const K = 111_320;

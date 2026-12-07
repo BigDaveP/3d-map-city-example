@@ -18,7 +18,7 @@ import { COSTS } from "../src/lib/collecte/costs";
 import { decodeGraph, type RawEdge, type RawRues, type StreetClass } from "../src/lib/collecte/graph";
 import { lngLatToMtq, mtqToLngLat } from "../src/lib/collecte/mtq";
 import { cityRoute, requiredArcs, serviceEstimate } from "../src/lib/collecte/optimize";
-import { packSteps, ROTATION, simulateRun, slotSeed, weekStartOf, type ResumeData, type ResumeSlot, type Run, type RunTotals, type TourneesData, type TourRoute, type TourSlot, type WeekTotals } from "../src/lib/collecte/run";
+import { packSteps, passLeg, ROTATION, simulateRun, slotSeed, weekStartOf, type ResumeData, type ResumeSlot, type Run, type RunTotals, type TourneesData, type TourRoute, type TourSlot, type WeekTotals } from "../src/lib/collecte/run";
 import { daySets, nearestNode, SITES } from "../src/lib/collecte/sectors";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import { atHour, dayStartOf, DAY_TIMES, type ZoneId } from "../src/lib/territoire/day";
@@ -586,11 +586,8 @@ const SEMAINE_CALCUL = weekStartOf(SCENARIO_DAY);
 /** Départ (7 h) du jour `day` (0 lundi … 4 vendredi) de la semaine qui commence le lundi `w`. */
 const depart = (w: number, day: number) => atHour(dayStartOf(w + (day * 24 + 12) * H), DAY_TIMES.collecteStart);
 
-/** Fin du premier passage qui sert le côté d'un bac (« tournée:arête:côté »). */
-function passage(run: Run, bin: string): number {
-  const e = Number(bin.split(":")[1]);
-  return run.legs.find((l) => l.serving && l.de.e === e)!.t1;
-}
+/** Fin du passage prévu sur le côté d'un bac (« tournée:arête:côté »), voir `passLeg`. */
+const passage = (run: Run, bin: string): number => passLeg(run, bin)!.t1;
 
 /** Départ vers le site de dépôt de chaque vidage (le premier pas à vide après le dernier passage qui sert) et fin du vidage. */
 function vidages(run: Run): [number, number][] {

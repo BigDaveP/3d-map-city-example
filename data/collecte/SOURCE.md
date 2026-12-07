@@ -61,7 +61,7 @@ Durée planifiée : parcours de proche en proche (simulation du parcours de la V
 - **Historique** : chaque case, telle qu'elle s'est passée, sans neige : totaux (km, km à vide, durée, vidages, bacs, carburant et CO₂ estimés) et retours, chaque bac oublié ayant eu son retour en chemin, décidé 15 min après le passage (au plus tard au départ du dernier vidage) et fait au point du parcours restant le plus proche du bac. Le client rejoue une semaine depuis le parcours, la graine et les retours.
 - **Résumé** (`resume.json`) : pour chaque case, sans retour : départ et fin prévue (minutes depuis minuit), bacs oubliés (rue, passage, minutes qu'ajoute un retour), première rue fermée et sa fenêtre, fenêtres de vidage ; et les mêmes moments avec la neige de chaque combinaison des zones qui ralentissent la tournée. Le plan du jour tient compte de la neige connue à 7 h. Les alertes et l'accueil le lisent sans charger `rues.json`.
 - **Carburant et CO₂ (estimation)** : 0,55 L par km roulé, plus 3,0 L par heure de collecte, de vidage ou de pause ; 2,68 kg de CO₂ par litre.
-- **Écart de l'exécution au planifié** (600 exécutions de l'historique) : médiane 22,4 min, de 15,9 à 46,0 min ; exécution la plus longue 8,40 h.
+- **Écart de l'exécution au planifié** (600 exécutions de l'historique) : médiane 22,5 min, de 15,9 à 46,0 min ; exécution la plus longue 8,40 h.
 
 | Jour | Matière | Semaines | Durée exécutée (historique) | Écart au planifié | Neige de la nuit (toutes ses zones) | CO₂ par exécution |
 |---|---|---|---|---|---|---|
@@ -71,12 +71,12 @@ Durée planifiée : parcours de proche en proche (simulation du parcours de la V
 | jeudi | ordures | toutes | 7,0 à 8,4 h | 16 à 36 min | 29 à 39 min | 154 à 205 kg |
 | vendredi | ordures | toutes | 6,8 à 8,1 h | 17 à 35 min | 30 à 37 min | 114 à 195 kg |
 | lundi | recyclage | paires | 6,6 à 8,0 h | 17 à 33 min | 35 à 39 min | 156 à 210 kg |
-| lundi | recyclage | impaires | 6,1 à 6,8 h | 17 à 25 min | 35 à 39 min | 121 à 139 kg |
+| lundi | recyclage | impaires | 6,1 à 6,8 h | 17 à 26 min | 35 à 39 min | 121 à 139 kg |
 | mardi | recyclage | paires | 5,9 à 6,8 h | 16 à 33 min | 36 à 40 min | 116 à 183 kg |
-| mardi | recyclage | impaires | 6,0 à 6,6 h | 16 à 42 min | 28 à 37 min | 119 à 139 kg |
-| mercredi | recyclage | paires | 5,5 à 6,0 h | 18 à 32 min | 31 à 36 min | 99 à 131 kg |
-| mercredi | recyclage | impaires | 6,0 à 6,3 h | 17 à 28 min | 31 à 37 min | 114 à 136 kg |
+| mardi | recyclage | impaires | 6,1 à 6,6 h | 16 à 42 min | 28 à 37 min | 119 à 139 kg |
+| mercredi | recyclage | paires | 5,5 à 6,0 h | 18 à 34 min | 31 à 36 min | 99 à 131 kg |
+| mercredi | recyclage | impaires | 6,0 à 6,3 h | 17 à 29 min | 31 à 37 min | 114 à 136 kg |
 | jeudi | recyclage | paires | 6,8 à 8,2 h | 16 à 38 min | 36 à 41 min | 171 à 219 kg |
-| jeudi | recyclage | impaires | 6,5 à 7,8 h | 17 à 34 min | 31 à 38 min | 145 à 187 kg |
-| vendredi | recyclage | paires | 5,9 à 6,4 h | 17 à 30 min | 32 à 36 min | 115 à 147 kg |
+| jeudi | recyclage | impaires | 6,5 à 7,8 h | 17 à 36 min | 31 à 38 min | 145 à 187 kg |
+| vendredi | recyclage | paires | 5,9 à 6,4 h | 17 à 29 min | 32 à 36 min | 115 à 147 kg |
 | vendredi | recyclage | impaires | 6,1 à 6,9 h | 17 à 46 min | 33 à 39 min | 131 à 195 kg |
