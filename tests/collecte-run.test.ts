@@ -9,18 +9,24 @@ import {
   daySetOf,
   isoWeek,
   packSteps,
+  pastWeeks,
+  plannedFor,
   positionAt,
+  ROTATION,
   simulateRun,
+  slotSeed,
   snowSlowZones,
   unpackSteps,
+  weekLabel,
   weekSeed,
+  weekSlot,
   weekStartOf,
   type ResumeData,
   type Run,
   type TourneesData,
   type TourRoute,
 } from "../src/lib/collecte/run";
-import { atHour, dayStartOf, type EnvAction } from "../src/lib/territoire/day";
+import { atHour, dayStartOf, type EnvAction, type ZoneId } from "../src/lib/territoire/day";
 import { distanceM } from "../src/lib/territoire/geo";
 
 const HOUR = 3_600_000;
@@ -68,12 +74,42 @@ function distToEdge(p: [number, number], de: DirEdge): number {
 
 const legAt = (run: Run, t: number) => run.legs.findLast((l) => l.t0 <= t)!;
 
-test("weekSeed : déterministe, propre à la tournée et à la semaine", () => {
+test("weekSeed : propre à la tournée et à la case de la rotation (semaine ISO mod 8)", () => {
   const w = weekStartOf(SCENARIO_DAY);
-  assert.equal(weekSeed("lun-ord-1", w), weekSeed("lun-ord-1", w));
+  const week = 7 * 24 * HOUR;
+  assert.equal(weekSlot(w), 48 % ROTATION);
+  assert.equal(weekSeed("lun-ord-1", w), slotSeed("lun-ord-1", 0));
+  assert.equal(weekSeed("lun-ord-1", w), weekSeed("lun-ord-1", weekStartOf(w - 8 * week + 2 * 24 * HOUR)), "8 semaines plus tôt : même case");
   assert.notEqual(weekSeed("lun-ord-1", w), weekSeed("lun-ord-2", w));
-  assert.notEqual(weekSeed("lun-ord-1", w), weekSeed("lun-ord-1", w - 7 * 24 * HOUR));
+  assert.notEqual(weekSeed("lun-ord-1", w), weekSeed("lun-ord-1", weekStartOf(w - week + 2 * 24 * HOUR)));
+  assert.equal(new Set(Array.from({ length: ROTATION }, (_, k) => slotSeed("lun-ord-1", k))).size, ROTATION);
   assert.ok(Number.isInteger(weekSeed("lun-ord-1", w)) && weekSeed("lun-ord-1", w) >= 0);
+});
+
+test("pastWeeks : historique relatif à la date réelle, libellés relatifs", () => {
+  // mardi 24 novembre 2026 (semaine 48, paire)
+  const ord = pastWeeks(SCENARIO_DAY, null);
+  assert.equal(ord.length, 8);
+  assert.deepEqual(ord.map((w) => w.weeksAgo), [8, 7, 6, 5, 4, 3, 2, 1]);
+  assert.equal(ord.at(-1)!.weekStart, Date.UTC(2026, 10, 16, 5));
+  assert.equal(ord.at(-1)!.label, "semaine dernière");
+  assert.equal(ord[0].label, "il y a 8 semaines");
+  assert.equal(ord[0].weekStart, Date.UTC(2026, 8, 28, 4)); // lundi 28 septembre, heure avancée
+  assert.deepEqual(ord.map((w) => w.slot), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(ord.map((w) => w.slot), ord.map((w) => weekSlot(w.weekStart)));
+  // recyclage : les 4 passages précédents de la parité ISO réelle
+  const pair = pastWeeks(SCENARIO_DAY, 0);
+  assert.deepEqual(pair.map((w) => w.weeksAgo), [8, 6, 4, 2]);
+  assert.deepEqual(pair.map((w) => isoWeek(w.weekStart) % 2), [0, 0, 0, 0]);
+  const impair = pastWeeks(SCENARIO_DAY, 1);
+  assert.deepEqual(impair.map((w) => w.weeksAgo), [7, 5, 3, 1]);
+  assert.deepEqual(impair.map((w) => w.slot % 2), [1, 1, 1, 1]);
+  assert.equal(weekLabel(0), "cette semaine");
+  assert.equal(weekLabel(3), "il y a 3 semaines");
+  // au passage de l'année (2026 a 53 semaines) : les cases suivent la semaine ISO réelle
+  const jan = pastWeeks(Date.UTC(2027, 0, 13, 17), null);
+  assert.deepEqual(jan.slice(-3).map((w) => isoWeek(w.weekStart)), [52, 53, 1]);
+  assert.deepEqual(jan.slice(-3).map((w) => w.slot), [4, 5, 1]);
 });
 
 test("semaines : lundi local, semaine ISO, jeux de la fin de semaine", () => {
@@ -122,8 +158,14 @@ test("simulateRun : aléas bornés, bacs oubliés aux identifiants stables, paus
       assert.equal(tour, "lun-ord-1");
       assert.ok(sides.has(`${e}:${side}`), id);
     }
-    // une rue bloquée n'est plus parcourue
-    for (const e of run.blocked) assert.ok(!run.legs.some((l) => l.de.e === e && !l.halt), `rue ${e} bloquée`);
+    // une rue fermée n'est pas parcourue pendant sa fermeture de 2 h, qui commence dans les 5 premières heures
+    assert.equal(run.closure === null, run.blocked.length === 0);
+    if (run.closure) {
+      const [from, to] = run.closure;
+      assert.equal(to - from, 2 * HOUR);
+      assert.ok(from >= run.start && from <= run.start + 5 * HOUR);
+      for (const e of run.blocked) assert.ok(!run.legs.some((l) => l.de.e === e && !l.halt && l.t0 >= from && l.t0 < to), `rue ${e} fermée`);
+    }
     const pauses = run.legs.filter((l) => l.halt === "pause");
     assert.equal(pauses.length, 1);
     assert.equal(pauses[0].t1 - pauses[0].t0, 15 * 60_000);
@@ -250,29 +292,59 @@ test("snowSlowZones : zones de la nuit précédente en vigueur, sinon null", () 
   assert.deepEqual(snowSlowZones(atHour(day, "09:00"), [...banAB, { at: atHour(day, "08:30"), kind: "ban", zones: [] }]), ["A", "B"]);
 });
 
-test("tournees.json : parcours planifié et historique par tournée", () => {
+/** Départ à 7 h du jour du jeu, la semaine de SCENARIO_DAY (sans neige, les totaux ne dépendent pas de la date). */
+const startOf = (setDay: number) => atHour(dayStartOf(weekStartOf(SCENARIO_DAY) + (setDay * 24 + 12) * HOUR), "07:00");
+const minutes = (start: number, t: number) => 420 + (t - start) / 60_000;
+const atOf = (start: number, atMin: number) => start + (atMin - 420) * 60_000;
+
+/** Chaque exécution de l'historique, rejouée depuis le parcours, la graine de sa case et ses retours. */
+const history = tournees.daySets.flatMap((set) =>
+  set.tours.flatMap((tour) => {
+    const route: TourRoute = { tourId: tour.id, stream: set.stream, steps: unpackSteps(tour.route.steps), dumpAt: tour.route.dumpAt };
+    const start = startOf(set.day);
+    return tour.slots.flatMap((slot, k) => (slot ? [{ set, tour, slot, k, replay: () => simulateRun(g, route, start, slotSeed(tour.id, k), { slowZones: null, returns: slot.returns.map((r) => ({ bin: r.bin, at: atOf(start, r.atMin) })) }) }] : []));
+  }),
+);
+
+test("tournees.json : parcours planifié et 8 cases de rotation par tournée", () => {
   for (const set of tournees.daySets) {
     for (const tour of set.tours) {
       assert.ok(tour.route.steps.length > 0, tour.id);
-      assert.equal(tour.weeks.length, set.stream === "ordures" ? 9 : 5, tour.id);
-      assert.equal(tour.weeks.at(-1)!.weekStart, set.weekStart);
-      for (let i = 1; i < tour.weeks.length; i++) assert.equal(isoWeek(tour.weeks[i].weekStart) - isoWeek(tour.weeks[i - 1].weekStart), set.stream === "ordures" ? 1 : 2);
-      if (set.parity !== null) for (const w of tour.weeks) assert.equal(isoWeek(w.weekStart) % 2, set.parity);
-      assert.equal(tour.weeks.at(-1)!.returns.length, 0, "la semaine en cours : pas de retour planifié d'avance");
+      assert.equal(tour.slots.length, ROTATION, tour.id);
+      tour.slots.forEach((slot, k) => assert.equal(slot === null, set.parity !== null && k % 2 !== set.parity, `${tour.id} case ${k}`));
     }
+  }
+  assert.equal(history.length, 50 * 8 + 50 * 4);
+});
+
+test("tournees.json : une case de l'historique se rejoue à l'identique, sans repartir du garage", () => {
+  for (const h of [history[3], history[217], history[455]]) {
+    const run = h.replay();
+    assert.equal(h.slot.totals.seconds, Math.round(run.totals.seconds));
+    assert.equal(h.slot.totals.km, +run.totals.km.toFixed(2));
+    assert.equal(h.slot.totals.bins, run.totals.bins);
+    assert.equal(h.slot.returns.length, run.forgotten.length);
+    // retours faits en chemin : pas d'attente, la tournée ne reprend pas après son retour au garage
+    assert.equal(run.totals.seconds, (run.end - run.start) / 1000);
   }
 });
 
-test("tournees.json : une semaine passée se rejoue à l'identique depuis le parcours et la graine", () => {
-  const set = tournees.daySets[0];
-  const tour = set.tours[2];
-  const w = tour.weeks[3];
-  const route: TourRoute = { tourId: tour.id, stream: set.stream, steps: unpackSteps(tour.route.steps), dumpAt: tour.route.dumpAt };
-  const run = simulateRun(g, route, w.start, weekSeed(tour.id, w.weekStart), { slowZones: null, returns: w.returns });
-  assert.equal(w.totals.seconds, Math.round(run.totals.seconds));
-  assert.equal(w.totals.km, +run.totals.km.toFixed(2));
-  assert.equal(w.totals.bins, run.totals.bins);
-  assert.equal(w.returns.length, run.forgotten.length);
+test("exécutions plausibles (C5) : écart au planifié médian ≤ 25 min, max ≤ 60 min, aucune au-delà de 9 h", () => {
+  const gaps: number[] = [];
+  let longest = 0;
+  for (const h of history) {
+    const run = h.replay();
+    assert.equal(Math.round(run.totals.seconds), h.slot.totals.seconds, `${h.tour.id} case ${h.k}`);
+    assert.equal(run.totals.seconds, (run.end - run.start) / 1000, `${h.tour.id} case ${h.k} : retours en chemin`);
+    gaps.push((run.totals.seconds - h.tour.route.seconds) / 60);
+    longest = Math.max(longest, run.totals.seconds / 3600);
+  }
+  gaps.sort((a, b) => a - b);
+  const median = gaps[Math.floor(gaps.length / 2)];
+  assert.ok(median <= 25, `écart médian ${median.toFixed(1)} min`);
+  assert.ok(gaps.at(-1)! <= 60, `écart max ${gaps.at(-1)!.toFixed(1)} min`);
+  assert.ok(gaps[0] > 0, "l'exécution n'est jamais plus courte que le planifié");
+  assert.ok(longest <= 9, `exécution la plus longue ${longest.toFixed(2)} h`);
 });
 
 test("routes /api/collecte/{rues,tournees,resume} : statiques, elles servent les fichiers", async () => {
@@ -287,25 +359,42 @@ test("routes /api/collecte/{rues,tournees,resume} : statiques, elles servent les
   }
 });
 
-test("resume.json : l'entrée d'une tournée concorde avec simulateRun sur la même graine", () => {
+test("resume.json : chaque case concorde avec simulateRun sur la même graine, sans neige et avec", () => {
   assert.ok(existsSync(resumeUrl), "resume.json existe");
   const resume = JSON.parse(readFileSync(resumeUrl, "utf8")) as ResumeData;
   assert.equal(resume.daySets.length, tournees.daySets.length);
-  for (const [k, id] of [[0, "lun-ord-3"], [5, "lun-rec-p-2"]] as const) {
+  for (const [id, slot] of [["lun-ord-3", 0], ["lun-rec-p-2", 6], ["mar-rec-i-4", 3]] as const) {
+    const k = tournees.daySets.findIndex((s) => s.tours.some((t) => t.id === id));
     const set = tournees.daySets[k];
     const tour = set.tours.find((t) => t.id === id)!;
-    const entry = resume.daySets[k].tours.find((t) => t.id === id)!;
-    assert.equal(resume.daySets[k].weekStart, set.weekStart);
+    const rt = resume.daySets[k].tours.find((t) => t.id === id)!;
+    const entry = rt.slots[slot]!;
     const route: TourRoute = { tourId: id, stream: set.stream, steps: unpackSteps(tour.route.steps), dumpAt: tour.route.dumpAt };
-    const start = atHour(dayStartOf(set.weekStart + (set.day * 24 + 12) * HOUR), "07:00");
-    const run = simulateRun(g, route, start, weekSeed(id, set.weekStart), none);
+    // n'importe quel jour : celui d'une semaine réelle de cette case, avant le changement d'heure ou après
+    const week = pastWeeks(SCENARIO_DAY, null).find((w) => w.slot === slot)!.weekStart;
+    const start = atHour(dayStartOf(week + (set.day * 24 + 12) * HOUR), "07:00");
+    const seed = weekSeed(id, weekStartOf(start));
+    assert.equal(seed, slotSeed(id, slot));
+    const run = simulateRun(g, route, start, seed, none);
     assert.equal(entry.plannedStartMin, 420);
-    assert.ok(Math.abs(entry.plannedEndMin - (420 + (run.end - run.start) / 60_000)) <= 1, id);
+    assert.ok(Math.abs(entry.plannedEndMin - minutes(start, run.end)) <= 1, id);
     assert.deepEqual(entry.hazards.forgotten, run.forgotten);
     assert.equal(entry.hazards.blockedEdge, run.blocked[0] ?? null);
+    assert.equal(entry.hazards.closure === null, run.closure === null);
+    if (run.closure) assert.ok(Math.abs(entry.hazards.closure![0] - minutes(start, run.closure[0])) <= 0.1);
     assert.equal(entry.hazards.bins.length, run.forgotten.length);
     for (const b of entry.hazards.bins) assert.equal(b.street, g.edges[Number(b.id.split(":")[1])].name);
     assert.equal(entry.dumps.length, run.totals.dumps);
     for (const [s, e] of entry.dumps) assert.ok(s >= 420 && e > s && e <= entry.plannedEndMin);
+    // C5 : le plan du jour tient compte de la neige connue à 7 h, zone par zone
+    assert.deepEqual(plannedFor(entry, rt.snowZones, null).endMin, entry.plannedEndMin);
+    for (const zones of [["A"], ["B"], ["C"], ["A", "B"], ["A", "B", "C"]] as ZoneId[][]) {
+      const snowy = simulateRun(g, route, start, seed, { slowZones: zones, returns: [] });
+      const plan = plannedFor(entry, rt.snowZones, zones);
+      assert.ok(Math.abs(plan.endMin - minutes(start, snowy.end)) <= 1, `${id} ${zones.join("")}`);
+      assert.equal(plan.dumps.length, snowy.totals.dumps);
+      assert.equal(plan.passMin.length, entry.hazards.bins.length);
+      if (zones.some((z) => rt.snowZones.includes(z))) assert.ok(plan.endMin > entry.plannedEndMin, `${id} ${zones.join("")} ralentie`);
+    }
   }
 });

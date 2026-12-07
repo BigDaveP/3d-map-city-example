@@ -1,8 +1,9 @@
 /**
  * Exécution d'une tournée (Simulation) : le parcours planifié, roulé à partir d'une heure de départ, avec
- * des aléas déterministes tirés d'une graine par semaine (rues bloquées, bacs oubliés, ralentissements,
- * pause), la neige de la nuit précédente et les retours planifiés par le visiteur. Position du camion à
- * un instant, semaines (lundi local, semaine ISO, jeux de la fin de semaine) et formes des fichiers
+ * des aléas déterministes tirés d'une graine (rue fermée pour deux heures, bacs oubliés, ralentissements,
+ * pause), la neige de la nuit précédente et les retours planifiés par le visiteur. Les graines tournent
+ * sur 8 semaines (semaine ISO mod 8, décision C5). Position du camion à un instant, semaines (lundi
+ * local, semaine ISO, jeux de la fin de semaine, libellés relatifs) et formes des fichiers
  * tournees.json et resume.json. Module pur, utilisable dans un Web Worker.
  */
 import { co2Kg, collectDriveSeconds, COSTS, driveSeconds, fuelLitres, serviceSeconds, type Stream } from "./costs";
@@ -14,17 +15,23 @@ import { snowPlan, snowSource } from "../territoire/neige";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** Aléas d'une semaine (Simulation) : bornes et durées. */
+/** Semaines de la rotation des aléas : la graine d'une semaine est celle de sa semaine ISO mod 8. */
+export const ROTATION = 8;
+
+/** Aléas d'une exécution (Simulation) : bornes et durées (décision C5). */
 const HAZARDS = {
-  /** rues bloquées (travaux) : de 0 à 2, contournées par le plus court chemin */
+  /** rues fermées (travaux) : de 0 à 2, contournées par le plus court chemin pendant la fermeture */
   maxBlocked: 2,
   /** un contournement plus long que cela (m) fait choisir une autre rue */
   maxDetourM: 2000,
+  /** fermeture : une seule fenêtre de 2 h par exécution, qui commence dans les 5 premières heures */
+  closureSeconds: 2 * 3600,
+  closureStartWithinH: 5,
   /** bacs oubliés : de 0 à 3 */
   maxForgotten: 3,
-  /** niveau de ralentissement de la semaine : de 5 à 15 % ; chaque rue est ralentie de 0 à 2 fois ce niveau */
-  slowMin: 0.05,
-  slowMax: 0.15,
+  /** ralentissements : de 5 à 15 % des rues, chacune ralentie de 5 à 15 % (le même facteur à chaque passage) */
+  slowShare: [0.05, 0.15] as const,
+  slowFactor: [0.05, 0.15] as const,
   /** pause de 15 min, après 2 h 45 à 3 h 15 de tournée */
   pauseSeconds: 15 * 60,
   pauseAfterH: [2.75, 3.25] as const,
@@ -81,8 +88,10 @@ export interface Run {
   legs: Leg[];
   /** bacs oubliés : « tournée:arête:côté » */
   forgotten: string[];
-  /** arêtes bloquées ce jour-là, contournées */
+  /** arêtes fermées pendant `closure`, contournées */
   blocked: number[];
+  /** fenêtre de fermeture [début, fin) (ms), ou null sans rue fermée */
+  closure: [number, number] | null;
   totals: RunTotals;
 }
 
@@ -119,10 +128,10 @@ function hash01(seed: number, n: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Graine d'une tournée pour une semaine (lundi local, ms) : FNV-1a de « tournée@lundi ». */
-export function weekSeed(tourId: string, weekStart: number): number {
+/** Graine d'une tournée pour une case de la rotation (0 à 7) : FNV-1a de « tournée#case ». */
+export function slotSeed(tourId: string, slot: number): number {
   let h = 0x811c9dc5;
-  for (const ch of `${tourId}@${weekStart}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193);
+  for (const ch of `${tourId}#${slot}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193);
   return h >>> 0;
 }
 
@@ -144,14 +153,45 @@ export function isoWeek(t: number): number {
   return 1 + Math.floor((thursday - yearStart) / (7 * DAY));
 }
 
+/** Case de la rotation de la semaine de t : semaine ISO mod 8. */
+export const weekSlot = (t: number) => isoWeek(t) % ROTATION;
+
+/** Graine d'une tournée pour la semaine de `weekStart` : celle de sa case de la rotation. */
+export function weekSeed(tourId: string, weekStart: number): number {
+  return slotSeed(tourId, weekSlot(weekStart));
+}
+
 /**
  * Jeu de secteurs du jour de t (spec 5.8) : lundi à vendredi, 0 à 4 ; samedi reprend lundi et dimanche
- * mardi. Recyclage : parité de la semaine ISO (0 paire, 1 impaire).
+ * mardi. Recyclage : parité de la semaine ISO réelle (0 paire, 1 impaire).
  */
 export function daySetOf(t: number): { day: 0 | 1 | 2 | 3 | 4; parity: 0 | 1 } {
   const wd = localWeekday(t);
   const day = wd === 6 ? COSTS.weekendDaySet.samedi : wd === 0 ? COSTS.weekendDaySet.dimanche : wd - 1;
   return { day: day as 0 | 1 | 2 | 3 | 4, parity: (isoWeek(t) % 2) as 0 | 1 };
+}
+
+/** Libellé relatif d'une semaine : « cette semaine », « semaine dernière », « il y a 3 semaines ». */
+export function weekLabel(weeksAgo: number): string {
+  return weeksAgo === 0 ? "cette semaine" : weeksAgo === 1 ? "semaine dernière" : `il y a ${weeksAgo} semaines`;
+}
+
+/** Lundi local `n` semaines avant le lundi `w` (on vise le mercredi, à l'abri du changement d'heure). */
+const weeksBefore = (w: number, n: number) => weekStartOf(w - n * 7 * DAY + 2 * DAY);
+
+/**
+ * Historique relatif à `now` : les 8 semaines précédentes (ordures, `parity` null) ou les 4 passages
+ * précédents de la parité ISO réelle `parity` (recyclage), de la plus ancienne à la plus récente, avec
+ * leur lundi réel, leur case de la rotation et leur libellé.
+ */
+export function pastWeeks(now: number, parity: 0 | 1 | null): { weekStart: number; slot: number; weeksAgo: number; label: string }[] {
+  const current = weekStartOf(now);
+  const out: { weekStart: number; slot: number; weeksAgo: number; label: string }[] = [];
+  for (let n = 1; out.length < (parity === null ? 8 : 4); n++) {
+    const w = weeksBefore(current, n);
+    if (parity === null || isoWeek(w) % 2 === parity) out.push({ weekStart: w, slot: weekSlot(w), weeksAgo: n, label: weekLabel(n) });
+  }
+  return out.reverse();
 }
 
 /**
@@ -189,53 +229,59 @@ const sideBins = (g: Graph, e: number, side: Side) => (side === "L" ? g.edges[e]
 /**
  * Exécute un parcours à partir de `start` (ms), avec les aléas de la graine `seed` et les conditions du
  * jour. Tirés de la graine seulement, donc identiques quelles que soient les conditions :
- * - de 0 à 2 rues bloquées, parmi les rues roulées à vide que la tournée ne sert pas : chaque passage
- *   est remplacé par le plus court contournement ;
+ * - de 0 à 2 rues fermées pendant une même fenêtre de 2 h, parmi les rues roulées à vide que la
+ *   tournée ne sert pas : chaque passage pendant la fermeture prend le plus court contournement ;
  * - de 0 à 3 bacs oubliés, parmi les côtés servis : un bac de moins ramassé ;
- * - un niveau de ralentissement de 5 à 15 % pour la semaine ; chaque rue est ralentie de 0 à 2 fois ce
- *   niveau (le même facteur à chaque passage) ;
+ * - de 5 à 15 % des rues ralenties de 5 à 15 % (le même facteur à chaque passage) ;
  * - une pause de 15 min, au premier pas après 2 h 45 à 3 h 15 de tournée.
  * Temps d'un passage : roulage par classe de rue (à vide) ou à 15 km/h et arrêts par bac (en
  * collecte), virage à gauche ou demi-tour (sauf au départ d'un vidage, comme `Route.seconds`), le tout
  * multiplié par le ralentissement de la rue. Neige : dans `slowZones`, avant 11 h, roulage ÷ 0,8 et
- * arrêts × 1,15. Vidage : 12 min sur place. Retour planifié : au premier pas après sa décision, le
- * camion va servir le bac par le plus court chemin et revient où il était ; après la fin de la
- * tournée, il repart du garage à l'heure de la décision.
+ * arrêts × 1,15. Vidage : 12 min sur place.
+ * Retour planifié, en chemin : une fois décidé, le camion le fait au point de son parcours restant le
+ * plus proche du bac (à vol d'oiseau) ; il y va par le plus court chemin, roule la rue du bac à sa
+ * vitesse avec un seul arrêt, et revient à ce point (plusieurs retours au même point s'enchaînent).
+ * Décidé après la fin de la tournée, il repart du garage à l'heure de la décision.
  */
 export function simulateRun(g: Graph, route: TourRoute, start: number, seed: number, cond: RunConditions): Run {
   const { tourId, steps } = route;
   const truck = COSTS.truck[route.stream];
   const capacity = COSTS.capacity[route.stream];
   const rand = rng(seed);
-  const level = HAZARDS.slowMin + (HAZARDS.slowMax - HAZARDS.slowMin) * rand();
+  const share = HAZARDS.slowShare[0] + (HAZARDS.slowShare[1] - HAZARDS.slowShare[0]) * rand();
   const pauseAfter = (HAZARDS.pauseAfterH[0] + (HAZARDS.pauseAfterH[1] - HAZARDS.pauseAfterH[0]) * rand()) * HOUR;
   const nBlocked = Math.floor(rand() * (HAZARDS.maxBlocked + 1));
+  const closeFrom = start + rand() * HAZARDS.closureStartWithinH * HOUR;
   const nForgotten = Math.floor(rand() * (HAZARDS.maxForgotten + 1));
+  const slowOf = (e: number) => (hash01(seed, e) < share ? 1 + HAZARDS.slowFactor[0] + (HAZARDS.slowFactor[1] - HAZARDS.slowFactor[0]) * hash01(seed ^ 0x5bd1e995, e) : 1);
 
   const turnPenalty = (p: DirEdge, n: DirEdge) => {
     const k = turnKind(g, p, n);
     return k === "left" ? COSTS.leftTurnSeconds : k === "uturn" ? COSTS.uTurnSeconds : 0;
   };
   const blocked = new Set<number>();
-  const pathOpts = { turnPenalty, edgeSeconds: (e: number) => (blocked.has(e) ? Infinity : driveSeconds(g.edges[e].cls, g.edges[e].lenM)) };
+  // les rues fermées ne comptent que pendant la fermeture
+  let closed = true;
+  const pathOpts = { turnPenalty, edgeSeconds: (e: number) => (closed && blocked.has(e) ? Infinity : driveSeconds(g.edges[e].cls, g.edges[e].lenM)) };
 
-  // rues bloquées : roulées à vide, jamais servies, avec un contournement raisonnable
+  // rues fermées : roulées à vide, jamais servies, avec un contournement raisonnable
   const served = new Set(steps.filter((s) => s.serve).map((s) => s.de.e));
   const candidates = [...new Set(steps.filter((s) => !s.serve && !served.has(s.de.e)).map((s) => s.de.e))].sort((a, b) => a - b);
-  // chaque passage d'une rue bloquée doit avoir un contournement court, sans passer par une autre rue bloquée
+  // chaque passage d'une rue fermée doit avoir un contournement court, sans passer par une autre rue fermée
   const detoursOk = () =>
     steps.every((s) => {
       if (!blocked.has(s.de.e)) return true;
       const p = shortestPath(g, tailOf(g, s.de), headOf(g, s.de), pathOpts);
       return p.seconds < Infinity && p.meters <= HAZARDS.maxDetourM;
     });
-  const detours = new Map<string, DirEdge[]>();
   for (let tries = 0; blocked.size < nBlocked && tries < 4 * HAZARDS.maxBlocked && candidates.length; tries++) {
     const e = candidates[Math.floor(rand() * candidates.length)];
     if (blocked.has(e)) continue;
     blocked.add(e);
     if (!detoursOk()) blocked.delete(e);
   }
+  const closure: [number, number] | null = blocked.size ? [closeFrom, closeFrom + HAZARDS.closureSeconds * 1000] : null;
+  const detours = new Map<string, DirEdge[]>();
   const detourOf = (de: DirEdge) => {
     const key = `${de.e}:${de.dir}`;
     if (!detours.has(key)) detours.set(key, shortestPath(g, tailOf(g, de), headOf(g, de), pathOpts).edges);
@@ -267,13 +313,15 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
   let afterDump = false;
   let paused = false;
 
-  const move = (de: DirEdge, binsHere: number | null) => {
+  /** Un pas : à vide (binsHere null), en collecte, ou un seul bac d'un retour (`single`, roulé à la vitesse de la rue). */
+  const move = (de: DirEdge, binsHere: number | null, single = false) => {
     const e = g.edges[de.e];
     const snowy = e.zone != null && slow.has(e.zone) && clock < snowEnd;
     const drive = snowy ? COSTS.snow.driveSlow : 1;
     const turn = prev && !afterDump ? turnPenalty(prev, de) : 0;
-    const base = binsHere === null ? driveSeconds(e.cls, e.lenM, drive) : collectDriveSeconds(e.lenM, drive) + serviceSeconds(binsHere, truck, snowy ? COSTS.snow.stopFactor : 1);
-    const seconds = (base + turn) * (1 + 2 * level * hash01(seed, de.e));
+    const roll = binsHere === null || single ? driveSeconds(e.cls, e.lenM, drive) : collectDriveSeconds(e.lenM, drive);
+    const base = roll + (binsHere === null ? 0 : serviceSeconds(binsHere, truck, snowy ? COSTS.snow.stopFactor : 1));
+    const seconds = (base + turn) * slowOf(de.e);
     const fill1 = fill + (binsHere ?? 0) / capacity;
     legs.push({ t0: clock, t1: clock + seconds * 1000, de, serving: binsHere !== null, fill0: fill, fill1 });
     clock += seconds * 1000;
@@ -291,33 +339,62 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     fill = fill1;
     if (kind === "vidage") afterDump = true;
   };
+  const isClosed = () => closure !== null && clock >= closure[0] && clock < closure[1];
   const here = (): NodeRef => (prev ? headOf(g, prev) : tailOf(g, steps[0].de));
-  /** Retour sur un bac : aller par le plus court chemin, servir le bac, revenir au point de départ. */
-  const serveReturn = (bin: string) => {
+  /** Arête orientée qui sert le côté d'un bac (« tournée:arête:côté »), ou null si l'identifiant est invalide. */
+  const binEdge = (bin: string): DirEdge | null => {
     const [, eStr, side] = bin.split(":");
-    const e = Number(eStr);
-    const edge = g.edges[e];
-    if (!edge || (side !== "L" && side !== "R")) return;
-    const dir: 1 | -1 = edge.oneway !== 0 ? edge.oneway : side === "R" ? 1 : -1;
-    const de: DirEdge = { e, dir };
+    const edge = g.edges[Number(eStr)];
+    if (!edge || (side !== "L" && side !== "R")) return null;
+    return { e: Number(eStr), dir: edge.oneway !== 0 ? edge.oneway : side === "R" ? 1 : -1 };
+  };
+  /** Retours sur des bacs, à la suite : de bac en bac par le plus court chemin, puis retour au point de départ. */
+  const serveReturns = (des: DirEdge[]) => {
     const from = here();
-    for (const x of shortestPath(g, from, tailOf(g, de), pathOpts).edges) move(x, null);
-    move(de, 1);
-    for (const x of shortestPath(g, headOf(g, de), from, pathOpts).edges) move(x, null);
+    for (const de of des) {
+      closed = isClosed();
+      for (const x of shortestPath(g, here(), tailOf(g, de), pathOpts).edges) move(x, null);
+      move(de, 1, true);
+    }
+    closed = isClosed();
+    for (const x of shortestPath(g, here(), from, pathOpts).edges) move(x, null);
+  };
+  // nœud du camion à la frontière i (avant steps[i], ou à l'arrivée pour i = steps.length)
+  const nodeAt = (i: number) => (i < steps.length ? tailOf(g, steps[i].de) : headOf(g, steps[steps.length - 1].de));
+  const kx = Math.cos((g.nodes[nodeAt(0)][1] * Math.PI) / 180);
+  /** Frontière restante (à partir de i) la plus proche du bac, à vol d'oiseau. */
+  const nearestBoundary = (i: number, de: DirEdge) => {
+    const [x, y] = g.nodes[tailOf(g, de)];
+    let best = i;
+    let bd = Infinity;
+    for (let j = i; j <= steps.length; j++) {
+      const [nx, ny] = g.nodes[nodeAt(j)];
+      const d = ((nx - x) * kx) ** 2 + (ny - y) ** 2;
+      if (d < bd) (bd = d), (best = j);
+    }
+    return best;
   };
 
   const dumps = new Set(route.dumpAt);
   let nextReturn = 0;
+  const planned: { de: DirEdge; at: number }[] = [];
   for (let i = 0; i <= steps.length; i++) {
     if (dumps.has(i)) halt("vidage", COSTS.unloadOnSiteSeconds);
     if (i < steps.length && !paused && clock - start >= pauseAfter) {
       halt("pause", HAZARDS.pauseSeconds);
       paused = true;
     }
-    while (i < steps.length && nextReturn < returns.length && returns[nextReturn].at <= clock) serveReturn(returns[nextReturn++].bin);
+    // retours décidés : chacun attend la frontière de son parcours restant la plus proche du bac
+    for (; nextReturn < returns.length && returns[nextReturn].at <= clock; nextReturn++) {
+      const de = binEdge(returns[nextReturn].bin);
+      if (de) planned.push({ de, at: nearestBoundary(i, de) });
+    }
+    const due = planned.filter((x) => x.at === i).map((x) => x.de);
+    if (due.length) serveReturns(due);
     if (i === steps.length) break;
     const s = steps[i];
-    if (!s.serve && blocked.has(s.de.e)) {
+    if (!s.serve && blocked.has(s.de.e) && isClosed()) {
+      closed = true;
       for (const x of detourOf(s.de)) move(x, null);
       continue;
     }
@@ -332,8 +409,10 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
   // retours décidés après la fin de la tournée : le camion repart du garage à l'heure de la décision
   for (; nextReturn < returns.length; nextReturn++) {
     const r = returns[nextReturn];
+    const de = binEdge(r.bin);
+    if (!de) continue;
     if (r.at > clock) (gapMs += r.at - clock), (clock = r.at);
-    serveReturn(r.bin);
+    serveReturns([de]);
   }
 
   const moving = legs.filter((l) => !l.halt);
@@ -348,6 +427,7 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     legs,
     forgotten: [...forgotten].map((s) => `${tourId}:${s}`),
     blocked: [...blocked],
+    closure,
     totals: { km, deadKm, seconds: (clock - start - gapMs) / 1000, dumps: legs.filter((l) => l.halt === "vidage").length, bins, litres, co2: co2Kg(litres) },
   };
 }
@@ -406,7 +486,7 @@ export function positionAt(g: Graph, run: Run, t: number): TruckPosition {
   return { ...along(g, leg.de, f), fill: leg.fill0 + (leg.fill1 - leg.fill0) * f, progress, state: leg.serving ? "collecte" : "route" };
 }
 
-/** Totaux d'une semaine, arrondis (km au centième, s à l'unité, L et kg au dixième). */
+/** Totaux d'une exécution, arrondis (km au centième, s à l'unité, L et kg au dixième). */
 export interface WeekTotals {
   km: number;
   deadKm: number;
@@ -418,14 +498,12 @@ export interface WeekTotals {
 }
 
 /**
- * Une semaine de l'historique d'une tournée : de quoi la rejouer avec `simulateRun` (parcours de la
- * tournée, départ `start`, graine `weekSeed(id, weekStart)`, retours `returns`, sans neige), et ses
- * totaux.
+ * Une case de la rotation, telle qu'elle s'est passée dans l'historique : sans neige, chaque bac oublié
+ * ayant eu son retour en chemin. On la rejoue avec `simulateRun` : départ à 7 h du jour de la semaine
+ * passée, graine `slotSeed(id, case)` (ou `weekSeed`), retours à `atMin` minutes après minuit.
  */
-export interface TourWeek {
-  weekStart: number;
-  start: number;
-  returns: { bin: string; at: number }[];
+export interface TourSlot {
+  returns: { bin: string; atMin: number }[];
   totals: WeekTotals;
 }
 
@@ -446,8 +524,6 @@ export interface TourneesData {
     stream: Stream;
     parity: 0 | 1 | null;
     truck: "bras" | "arriere";
-    /** lundi local de la semaine en cours de ce jeu (référence de la démo) */
-    weekStart: number;
     tours: {
       id: string;
       bins: number;
@@ -456,32 +532,72 @@ export interface TourneesData {
       edges: number[];
       /** parcours planifié de la Ville (`cityRoute`), étapes compactes (`packSteps`) */
       route: { steps: number[]; dumpAt: number[]; km: number; deadKm: number; seconds: number; dumps: number; leftTurns: number; uTurns: number };
-      /** de la plus ancienne à la semaine en cours (la dernière) : 9 semaines d'ordures, 5 passages de recyclage */
-      weeks: TourWeek[];
+      /** les 8 cases de la rotation ; recyclage : null pour les cases de l'autre parité */
+      slots: (TourSlot | null)[];
     }[];
   }[];
 }
 
-/** Résumé d'une tournée pour la semaine en cours (sans neige ni retour), lu sans rues.json. */
-export interface ResumeTour {
-  id: string;
+/** Moments d'une exécution qui bougent avec la neige (minutes depuis minuit local). */
+export interface ResumeTimes {
+  endMin: number;
+  /** vidages : du départ vers le site de dépôt à la fin du vidage ; le dernier est celui de fin de tournée */
+  dumps: [startMin: number, endMin: number][];
+  /** passage du camion sur chaque bac oublié, dans l'ordre de `hazards.bins` */
+  passMin: number[];
+}
+
+/**
+ * Résumé d'une case de la rotation pour une tournée (sans retour), lu sans rues.json. Sans neige :
+ * `plannedEndMin`, `dumps`, `hazards.bins[].passMin`. Avec la neige de la nuit (décision C5 : le plan
+ * du jour en tient compte) : `snow[clé]`, voir `plannedFor`.
+ */
+export interface ResumeSlot {
   plannedStartMin: number;
-  /** fin de l'exécution de la semaine (minutes depuis minuit local) */
   plannedEndMin: number;
   hazards: {
     forgotten: string[];
     blockedEdge: number | null;
+    /** fenêtre de fermeture de la rue bloquée (minutes depuis minuit), ou null */
+    closure: [startMin: number, endMin: number] | null;
     /** bacs oubliés : rue, passage du camion, et minutes qu'ajoute un retour décidé à ce passage */
     bins: { id: string; street: string; passMin: number; returnMin: number }[];
   };
-  /** vidages : du départ vers le site de dépôt à la fin du vidage (minutes depuis minuit local) ; le dernier est celui de fin de tournée */
   dumps: [startMin: number, endMin: number][];
-  /** minutes qu'ajoute la neige de la nuit, zone par zone (à additionner pour plusieurs zones, estimation) */
-  snowExtraMin: Record<ZoneId, number>;
+  /**
+   * Moments avec la neige, par clé de zones (« A », « AB », « ABC »…), seulement pour les zones qui
+   * changent quelque chose à cette tournée (`snowZones`) ; une zone absente n'y change rien.
+   */
+  snow: Record<string, ResumeTimes>;
 }
 
 /** data/collecte/resume.json : un jeu par jeu de tournees.json, dans le même ordre. */
 export interface ResumeData {
-  version: 1;
-  daySets: { day: 0 | 1 | 2 | 3 | 4; stream: Stream; parity: 0 | 1 | null; weekStart: number; tours: ResumeTour[] }[];
+  version: 2;
+  daySets: {
+    day: 0 | 1 | 2 | 3 | 4;
+    stream: Stream;
+    parity: 0 | 1 | null;
+    tours: {
+      id: string;
+      /** zones dont la neige ralentit cette tournée avant 11 h */
+      snowZones: ZoneId[];
+      /** les 8 cases de la rotation ; recyclage : null pour les cases de l'autre parité */
+      slots: (ResumeSlot | null)[];
+    }[];
+  }[];
+}
+
+/** Clé des zones ralenties qui comptent pour une tournée : « A », « BC »… ; "" sans neige utile. */
+export function snowKey(slowZones: readonly ZoneId[] | null, snowZones: readonly ZoneId[]): string {
+  return snowZones.filter((z) => slowZones?.includes(z)).join("");
+}
+
+/**
+ * Plan du jour d'une tournée (décision C5) : fin prévue, vidages et passages sur les bacs oubliés, avec
+ * la neige de la nuit connue à 7 h (`snowSlowZones`). « En retard » se mesure contre cette fin.
+ */
+export function plannedFor(slot: ResumeSlot, snowZones: readonly ZoneId[], slowZones: readonly ZoneId[] | null): ResumeTimes {
+  const key = snowKey(slowZones, snowZones);
+  return key ? slot.snow[key] : { endMin: slot.plannedEndMin, dumps: slot.dumps, passMin: slot.hazards.bins.map((b) => b.passMin) };
 }

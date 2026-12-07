@@ -18,7 +18,7 @@ import { COSTS } from "../src/lib/collecte/costs";
 import { decodeGraph, type RawEdge, type RawRues, type StreetClass } from "../src/lib/collecte/graph";
 import { lngLatToMtq, mtqToLngLat } from "../src/lib/collecte/mtq";
 import { cityRoute, requiredArcs, serviceEstimate } from "../src/lib/collecte/optimize";
-import { isoWeek, packSteps, simulateRun, weekSeed, weekStartOf, type ResumeData, type ResumeTour, type Run, type RunTotals, type TourneesData, type TourRoute, type TourWeek, type WeekTotals } from "../src/lib/collecte/run";
+import { packSteps, ROTATION, simulateRun, slotSeed, weekStartOf, type ResumeData, type ResumeSlot, type Run, type RunTotals, type TourneesData, type TourRoute, type TourSlot, type WeekTotals } from "../src/lib/collecte/run";
 import { daySets, nearestNode, SITES } from "../src/lib/collecte/sectors";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import { atHour, dayStartOf, DAY_TIMES, type ZoneId } from "../src/lib/territoire/day";
@@ -577,20 +577,31 @@ async function zones() {
 }
 
 const TITRE_TOURNEES = "## Exécutions, historique et résumé (simulation)";
-const SEMAINE = 7 * 24 * 3_600_000;
+const H = 3_600_000;
 /** Délai entre le passage du camion et la décision de retour sur un bac oublié, dans l'historique. */
-const RETOUR_APRES_MIN = 30;
-
-/** Lundi local `n` semaines avant le lundi `w` (le mercredi de la semaine visée, ramené à son lundi). */
-const semainesAvant = (w: number, n: number) => weekStartOf(w - n * SEMAINE + 2 * 24 * 3_600_000);
+const RETOUR_APRES_MIN = 15;
+/** Semaine de calcul : n'importe laquelle (sans neige, les totaux ne dépendent pas de la date) ; celle de SCENARIO_DAY. */
+const SEMAINE_CALCUL = weekStartOf(SCENARIO_DAY);
 
 /** Départ (7 h) du jour `day` (0 lundi … 4 vendredi) de la semaine qui commence le lundi `w`. */
-const depart = (w: number, day: number) => atHour(dayStartOf(w + (day * 24 + 12) * 3_600_000), DAY_TIMES.collecteStart);
+const depart = (w: number, day: number) => atHour(dayStartOf(w + (day * 24 + 12) * H), DAY_TIMES.collecteStart);
 
 /** Fin du premier passage qui sert le côté d'un bac (« tournée:arête:côté »). */
 function passage(run: Run, bin: string): number {
   const e = Number(bin.split(":")[1]);
   return run.legs.find((l) => l.serving && l.de.e === e)!.t1;
+}
+
+/** Départ vers le site de dépôt de chaque vidage (le premier pas à vide après le dernier passage qui sert) et fin du vidage. */
+function vidages(run: Run): [number, number][] {
+  const out: [number, number][] = [];
+  run.legs.forEach((l, h) => {
+    if (l.halt !== "vidage") return;
+    let j = h;
+    while (j > 0 && !run.legs[j - 1].serving && !run.legs[j - 1].halt) j--;
+    out.push([run.legs[j].t0, l.t1]);
+  });
+  return out;
 }
 
 const totaux = (t: RunTotals): WeekTotals => ({
@@ -603,97 +614,103 @@ const totaux = (t: RunTotals): WeekTotals => ({
   co2: +t.co2.toFixed(1),
 });
 
+/** Parties non vides d'une liste de zones, dans l'ordre A, B, C. */
+const parties = (zs: ZoneId[]): ZoneId[][] => zs.reduce<ZoneId[][]>((acc, z) => [...acc, ...acc.map((p) => [...p, z]), [z]], []).sort((a, b) => a.length - b.length || a.join("").localeCompare(b.join("")));
+
 /**
  * Étape « tournees » : pour chaque tournée de tournees.json, le parcours planifié de la Ville
- * (`cityRoute`, étapes compactes) et l'historique (8 semaines d'ordures, 4 passages de recyclage, plus
- * la semaine en cours), puis le résumé de la semaine en cours dans resume.json. La semaine en cours de
- * la démo est fixe : celle de SCENARIO_DAY (lundi 23 novembre 2026, semaine ISO 48), pour que les
- * fichiers ne dépendent pas du jour où l'on lance le script ; pour le recyclage, la dernière semaine de
- * sa parité, jusqu'à celle-là. Dans l'historique, chaque bac oublié a eu son retour, décidé 30 min
- * après le passage.
+ * (`cityRoute`, étapes compactes) et les 8 cases de la rotation des aléas (décision C5 ; recyclage :
+ * les 4 cases de sa parité) : dans tournees.json, l'exécution passée (sans neige, chaque bac oublié
+ * ayant eu son retour en chemin, décidé 15 min après le passage) ; dans resume.json, l'exécution sans
+ * retour, sans neige et avec la neige de chaque combinaison de zones qui touche la tournée.
  */
 async function tournees() {
   const raw = JSON.parse(readFileSync("data/collecte/rues.json", "utf8")) as RawRues;
   if (raw.edges.some((e) => e.zone === undefined)) throw new Error("rues.json sans zones : lancer d'abord l'étape « zones »");
   const g = decodeGraph(raw);
   const data = JSON.parse(readFileSync("data/collecte/tournees.json", "utf8")) as TourneesData;
-  const ref = weekStartOf(SCENARIO_DAY);
+  // champs d'une version antérieure de l'étape (semaine de démo fixe)
+  for (const set of data.daySets) {
+    delete (set as { weekStart?: number }).weekStart;
+    for (const t of set.tours) delete (t as { weeks?: unknown }).weeks;
+  }
   const none = { slowZones: null, returns: [] };
-  const minutes = (start: number, t: number) => 420 + (t - start) / 60_000;
-  const resume: ResumeData = { version: 1, daySets: [] };
+  const resume: ResumeData = { version: 2, daySets: [] };
+  const ecarts: number[] = [];
+  const durees: number[] = [];
 
   for (const set of data.daySets) {
-    const actuelle = set.parity === null || isoWeek(ref) % 2 === set.parity ? ref : semainesAvant(ref, 1);
-    const semaines = set.stream === "ordures" ? [8, 7, 6, 5, 4, 3, 2, 1, 0].map((n) => semainesAvant(actuelle, n)) : [8, 6, 4, 2, 0].map((n) => semainesAvant(actuelle, n));
-    const resumeTours: ResumeTour[] = [];
-    set.weekStart = actuelle;
+    const start = depart(SEMAINE_CALCUL, set.day);
+    const min = (t: number) => +(420 + (t - start) / 60_000).toFixed(1);
+    const cases = Array.from({ length: ROTATION }, (_, k) => k).filter((k) => set.parity === null || k % 2 === set.parity);
+    const resumeTours: ResumeData["daySets"][number]["tours"] = [];
     for (const tour of set.tours) {
       const r = cityRoute(g, requiredArcs(g, tour.edges, set.truck), { truck: set.truck, avoidLeft: false, capacity: COSTS.capacity[set.stream], depot: data.sites.depot.node, dump: data.sites.dump.node });
       const route: TourRoute = { tourId: tour.id, stream: set.stream, steps: r.steps, dumpAt: r.dumpAt };
       tour.route = { steps: packSteps(r.steps), dumpAt: r.dumpAt, km: +r.km.toFixed(2), deadKm: +r.deadKm.toFixed(2), seconds: Math.round(r.seconds), dumps: r.dumps, leftTurns: r.leftTurns, uTurns: r.uTurns };
-      tour.weeks = semaines.map((w): TourWeek => {
-        const start = depart(w, set.day);
-        const seed = weekSeed(tour.id, w);
-        let returns: TourWeek["returns"] = [];
-        if (w !== actuelle) {
-          const sans = simulateRun(g, route, start, seed, none);
-          returns = sans.forgotten.map((bin) => ({ bin, at: Math.round(passage(sans, bin) / 60_000 + RETOUR_APRES_MIN) * 60_000 }));
-        }
-        return { weekStart: w, start, returns, totals: totaux(simulateRun(g, route, start, seed, { slowZones: null, returns }).totals) };
+      const runs = new Map(cases.map((k) => [k, simulateRun(g, route, start, slotSeed(tour.id, k), none)]));
+      // zones dont la neige change quelque chose à la tournée (sur une case au moins)
+      const snowZones = ZONES.filter((z) => cases.some((k) => simulateRun(g, route, start, slotSeed(tour.id, k), { slowZones: [z], returns: [] }).end !== runs.get(k)!.end));
+
+      tour.slots = Array.from({ length: ROTATION }, (_, k): TourSlot | null => {
+        const sans = runs.get(k);
+        if (!sans) return null;
+        // retour décidé 15 min après le passage, au plus tard au départ du dernier vidage, à la minute : fait en chemin
+        const dernier = vidages(sans).at(-1)![0];
+        const returns = sans.forgotten.map((bin) => ({ bin, at: Math.floor(Math.min(passage(sans, bin) + RETOUR_APRES_MIN * 60_000, dernier) / 60_000) * 60_000 }));
+        const run = simulateRun(g, route, start, slotSeed(tour.id, k), { slowZones: null, returns });
+        ecarts.push((run.totals.seconds - r.seconds) / 60);
+        durees.push(run.totals.seconds / 3600);
+        return { returns: returns.map((x) => ({ bin: x.bin, atMin: min(x.at) })), totals: totaux(run.totals) };
       });
 
-      // semaine en cours : sans neige ni retour (ce sont les conditions du jour du visiteur)
-      const start = depart(actuelle, set.day);
-      const seed = weekSeed(tour.id, actuelle);
-      const run = simulateRun(g, route, start, seed, none);
-      const dumps: [number, number][] = [];
-      run.legs.forEach((l, h) => {
-        if (l.halt !== "vidage") return;
-        // départ vers le site : le premier pas à vide après le dernier passage qui sert
-        let j = h;
-        while (j > 0 && !run.legs[j - 1].serving && !run.legs[j - 1].halt) j--;
-        dumps.push([+minutes(start, run.legs[j].t0).toFixed(1), +minutes(start, l.t1).toFixed(1)]);
-      });
+      const times = (run: Run) => ({ endMin: min(run.end), dumps: vidages(run).map(([a, b]): [number, number] => [min(a), min(b)]), passMin: run.forgotten.map((id) => min(passage(run, id))) });
       resumeTours.push({
         id: tour.id,
-        plannedStartMin: 420,
-        plannedEndMin: +minutes(start, run.end).toFixed(1),
-        hazards: {
-          forgotten: run.forgotten,
-          blockedEdge: run.blocked[0] ?? null,
-          bins: run.forgotten.map((id) => {
-            const pass = passage(run, id);
-            const avec = simulateRun(g, route, start, seed, { slowZones: null, returns: [{ bin: id, at: pass }] });
-            return { id, street: g.edges[Number(id.split(":")[1])].name, passMin: +minutes(start, pass).toFixed(1), returnMin: +((avec.totals.seconds - run.totals.seconds) / 60).toFixed(1) };
-          }),
-        },
-        dumps,
-        snowExtraMin: Object.fromEntries(ZONES.map((z) => [z, +((simulateRun(g, route, start, seed, { slowZones: [z], returns: [] }).totals.seconds - run.totals.seconds) / 60).toFixed(1)])) as Record<ZoneId, number>,
+        snowZones,
+        slots: Array.from({ length: ROTATION }, (_, k): ResumeSlot | null => {
+          const run = runs.get(k);
+          if (!run) return null;
+          const seed = slotSeed(tour.id, k);
+          const base = times(run);
+          return {
+            plannedStartMin: 420,
+            plannedEndMin: base.endMin,
+            hazards: {
+              forgotten: run.forgotten,
+              blockedEdge: run.blocked[0] ?? null,
+              closure: run.closure && [min(run.closure[0]), min(run.closure[1])],
+              bins: run.forgotten.map((id, i) => {
+                const avec = simulateRun(g, route, start, seed, { slowZones: null, returns: [{ bin: id, at: passage(run, id) }] });
+                return { id, street: g.edges[Number(id.split(":")[1])].name, passMin: base.passMin[i], returnMin: +((avec.totals.seconds - run.totals.seconds) / 60).toFixed(1) };
+              }),
+            },
+            dumps: base.dumps,
+            snow: Object.fromEntries(parties(snowZones).map((zs) => [zs.join(""), times(simulateRun(g, route, start, seed, { slowZones: zs, returns: [] }))])),
+          };
+        }),
       });
     }
-    resume.daySets.push({ day: set.day, stream: set.stream, parity: set.parity, weekStart: actuelle, tours: resumeTours });
+    resume.daySets.push({ day: set.day, stream: set.stream, parity: set.parity, tours: resumeTours });
   }
 
-  // jeu : weekStart avant les tournées, pour la lecture du fichier
-  const out: TourneesData = { ...data, daySets: data.daySets.map(({ tours, ...s }) => ({ ...s, weekStart: s.weekStart, tours })) };
-  writeFileSync("data/collecte/tournees.json", JSON.stringify(out));
+  writeFileSync("data/collecte/tournees.json", JSON.stringify(data));
   writeFileSync("data/collecte/resume.json", JSON.stringify(resume));
 
   // contrôles et documentation
   const fr = (v: number, d = 1) => v.toFixed(d).replace(".", ",");
   const plage = (l: number[], d = 1) => `${fr(Math.min(...l), d)} à ${fr(Math.max(...l), d)}`;
-  const date = (t: number) => new Date(t + 12 * 3_600_000).toISOString().slice(0, 10);
+  const mediane = (l: number[]) => [...l].sort((a, b) => a - b)[Math.floor(l.length / 2)];
   const lignes = data.daySets.map((s, k) => {
     const semaine = s.parity === null ? "toutes" : s.parity === 0 ? "paires" : "impaires";
-    const heures = s.tours.flatMap((t) => t.weeks.map((w) => w.totals.seconds / 3600));
-    const ecarts = s.tours.flatMap((t) => t.weeks.map((w) => (w.totals.seconds - t.route.seconds) / 60));
-    const fins = resume.daySets[k].tours.map((t) => t.plannedEndMin / 60);
-    const co2 = s.tours.map((t) => t.weeks.at(-1)!.totals.co2);
-    return `| ${s.label} | ${s.stream} | ${semaine} | ${date(s.weekStart)} | ${plage(heures)} h | ${plage(ecarts, 0)} min | ${plage(fins)} h | ${plage(co2, 0)} kg |`;
+    const slots = s.tours.flatMap((t) => t.slots.filter((x): x is TourSlot => x !== null).map((x) => ({ x, planned: t.route.seconds })));
+    const neige = resume.daySets[k].tours.flatMap((t) => t.slots.filter((x): x is ResumeSlot => x !== null).map((x) => (x.snow[t.snowZones.join("")]?.endMin ?? x.plannedEndMin) - x.plannedEndMin));
+    return `| ${s.label} | ${s.stream} | ${semaine} | ${plage(slots.map((v) => v.x.totals.seconds / 3600))} h | ${plage(slots.map((v) => (v.x.totals.seconds - v.planned) / 60), 0)} min | ${plage(neige, 0)} min | ${plage(slots.map((v) => v.x.totals.co2), 0)} kg |`;
   });
   console.log(lignes.join("\n"));
+  const stats = { ecartMedianMin: +mediane(ecarts).toFixed(1), ecartMaxMin: +Math.max(...ecarts).toFixed(1), ecartMinMin: +Math.min(...ecarts).toFixed(1), dureeMaxH: +Math.max(...durees).toFixed(2), executions: ecarts.length };
   const taille = (f: string) => statSync(`data/collecte/${f}`).size;
-  console.log({ tourneesOctets: taille("tournees.json"), resumeOctets: taille("resume.json") });
+  console.log({ ...stats, tourneesOctets: taille("tournees.json"), resumeOctets: taille("resume.json") });
   const source = readFileSync("data/collecte/SOURCE.md", "utf8");
   const debut = source.indexOf(TITRE_TOURNEES);
   writeFileSync(
@@ -705,14 +722,15 @@ ${TITRE_TOURNEES}
 - **Fichiers** : \`tournees.json\` (parcours et historique, ajoutés à chaque tournée) et \`resume.json\`, produits par \`npm run collecte:data -- tournees\` ; la zone de chaque arête vient de l'étape \`zones\`.
 - **Zones de nuit** : chaque arête de \`rues.json\` porte la zone de stationnement de nuit (A, B, C, ou aucune) qui contient son milieu (\`data/territoire/stationnement-nuit.json\`, Ville de Trois-Rivières). Elle sert au ralentissement de la collecte après une nuit d'interdiction : vitesses × ${fr(COSTS.snow.speedFactor)} et temps d'arrêt × ${fr(COSTS.snow.stopFactor, 2)} dans les zones touchées, jusqu'à ${COSTS.snow.untilHour} h.
 - **Parcours planifié (simulation)** : celui de la Ville, de proche en proche (\`cityRoute\`), en étapes compactes : (2 × arête + sens) × 4 + côté servi (0 aucun, 1 gauche, 2 droite, 3 les deux).
-- **Exécution (simulation)** : le parcours roulé à partir de 7 h, avec des aléas tirés d'une graine par tournée et par semaine (lundi local) : 0 à 2 rues bloquées et contournées, 0 à 3 bacs oubliés, un niveau de ralentissement de 5 à 15 % pour la semaine (chaque rue de 0 à 2 fois ce niveau), une pause de 15 min vers 3 h. Vidage : 12 min sur place.
-- **Semaine en cours de la démo** : fixe, celle du ${date(weekStartOf(SCENARIO_DAY))} (semaine ISO ${isoWeek(SCENARIO_DAY)}), pour que les fichiers ne dépendent pas du jour du calcul ; pour le recyclage, la dernière semaine de sa parité. La journée de démo se répète chaque jour avec ces aléas.
-- **Historique** : 8 semaines d'ordures et 4 passages de recyclage avant la semaine en cours, chacun avec ses totaux (km, km à vide, durée, vidages, bacs, carburant et CO₂ estimés) et ses retours : chaque bac oublié a eu son retour, décidé ${RETOUR_APRES_MIN} min après le passage. Le client rejoue une semaine depuis le parcours, la graine et les retours.
-- **Résumé** (\`resume.json\`) : pour la semaine en cours, sans neige ni retour, chaque tournée : départ et fin prévue (minutes depuis minuit), bacs oubliés (rue, passage, minutes qu'ajoute un retour), première rue bloquée, fenêtres de vidage, et minutes qu'ajoute la neige zone par zone. Les alertes et l'accueil le lisent sans charger \`rues.json\`.
+- **Exécution (simulation)** : le parcours roulé à partir de 7 h, avec des aléas tirés d'une graine par tournée et par case de rotation : 0 à 2 rues fermées pendant une même fenêtre de 2 h et contournées, 0 à 3 bacs oubliés, 5 à 15 % des rues ralenties de 5 à 15 %, une pause de 15 min vers 3 h. Vidage : 12 min sur place.
+- **Rotation des semaines** : la graine d'une semaine est celle de sa semaine ISO modulo ${ROTATION} ; les fichiers portent les ${ROTATION} cases (recyclage : les 4 de sa parité ISO). La semaine en cours prend la case de la date réelle, et l'historique les semaines précédentes, avec des libellés relatifs (« cette semaine », « semaine dernière », « il y a 3 semaines »).
+- **Historique** : chaque case, telle qu'elle s'est passée, sans neige : totaux (km, km à vide, durée, vidages, bacs, carburant et CO₂ estimés) et retours, chaque bac oublié ayant eu son retour en chemin, décidé ${RETOUR_APRES_MIN} min après le passage (au plus tard au départ du dernier vidage) et fait au point du parcours restant le plus proche du bac. Le client rejoue une semaine depuis le parcours, la graine et les retours.
+- **Résumé** (\`resume.json\`) : pour chaque case, sans retour : départ et fin prévue (minutes depuis minuit), bacs oubliés (rue, passage, minutes qu'ajoute un retour), première rue fermée et sa fenêtre, fenêtres de vidage ; et les mêmes moments avec la neige de chaque combinaison des zones qui ralentissent la tournée. Le plan du jour tient compte de la neige connue à 7 h. Les alertes et l'accueil le lisent sans charger \`rues.json\`.
 - **Carburant et CO₂ (estimation)** : ${fr(COSTS.fuel.litresPerKm, 2)} L par km roulé, plus ${fr(COSTS.fuel.litresPerHour)} L par heure de collecte, de vidage ou de pause ; ${fr(COSTS.co2KgPerLitre, 2)} kg de CO₂ par litre.
+- **Écart de l'exécution au planifié** (${stats.executions} exécutions de l'historique) : médiane ${fr(stats.ecartMedianMin)} min, de ${fr(stats.ecartMinMin)} à ${fr(stats.ecartMaxMin)} min ; exécution la plus longue ${fr(stats.dureeMaxH, 2)} h.
 
-| Jour | Matière | Semaines | Semaine en cours | Durée exécutée (historique) | Écart au planifié | Fin prévue cette semaine | CO₂ cette semaine (par tournée) |
-|---|---|---|---|---|---|---|---|
+| Jour | Matière | Semaines | Durée exécutée (historique) | Écart au planifié | Neige de la nuit (toutes ses zones) | CO₂ par exécution |
+|---|---|---|---|---|---|---|
 ${lignes.join("\n")}
 `,
   );

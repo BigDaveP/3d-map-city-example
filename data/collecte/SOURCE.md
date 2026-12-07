@@ -56,26 +56,27 @@ Durée planifiée : parcours de proche en proche (simulation du parcours de la V
 - **Fichiers** : `tournees.json` (parcours et historique, ajoutés à chaque tournée) et `resume.json`, produits par `npm run collecte:data -- tournees` ; la zone de chaque arête vient de l'étape `zones`.
 - **Zones de nuit** : chaque arête de `rues.json` porte la zone de stationnement de nuit (A, B, C, ou aucune) qui contient son milieu (`data/territoire/stationnement-nuit.json`, Ville de Trois-Rivières). Elle sert au ralentissement de la collecte après une nuit d'interdiction : vitesses × 0,8 et temps d'arrêt × 1,15 dans les zones touchées, jusqu'à 11 h.
 - **Parcours planifié (simulation)** : celui de la Ville, de proche en proche (`cityRoute`), en étapes compactes : (2 × arête + sens) × 4 + côté servi (0 aucun, 1 gauche, 2 droite, 3 les deux).
-- **Exécution (simulation)** : le parcours roulé à partir de 7 h, avec des aléas tirés d'une graine par tournée et par semaine (lundi local) : 0 à 2 rues bloquées et contournées, 0 à 3 bacs oubliés, un niveau de ralentissement de 5 à 15 % pour la semaine (chaque rue de 0 à 2 fois ce niveau), une pause de 15 min vers 3 h. Vidage : 12 min sur place.
-- **Semaine en cours de la démo** : fixe, celle du 2026-11-23 (semaine ISO 48), pour que les fichiers ne dépendent pas du jour du calcul ; pour le recyclage, la dernière semaine de sa parité. La journée de démo se répète chaque jour avec ces aléas.
-- **Historique** : 8 semaines d'ordures et 4 passages de recyclage avant la semaine en cours, chacun avec ses totaux (km, km à vide, durée, vidages, bacs, carburant et CO₂ estimés) et ses retours : chaque bac oublié a eu son retour, décidé 30 min après le passage. Le client rejoue une semaine depuis le parcours, la graine et les retours.
-- **Résumé** (`resume.json`) : pour la semaine en cours, sans neige ni retour, chaque tournée : départ et fin prévue (minutes depuis minuit), bacs oubliés (rue, passage, minutes qu'ajoute un retour), première rue bloquée, fenêtres de vidage, et minutes qu'ajoute la neige zone par zone. Les alertes et l'accueil le lisent sans charger `rues.json`.
+- **Exécution (simulation)** : le parcours roulé à partir de 7 h, avec des aléas tirés d'une graine par tournée et par case de rotation : 0 à 2 rues fermées pendant une même fenêtre de 2 h et contournées, 0 à 3 bacs oubliés, 5 à 15 % des rues ralenties de 5 à 15 %, une pause de 15 min vers 3 h. Vidage : 12 min sur place.
+- **Rotation des semaines** : la graine d'une semaine est celle de sa semaine ISO modulo 8 ; les fichiers portent les 8 cases (recyclage : les 4 de sa parité ISO). La semaine en cours prend la case de la date réelle, et l'historique les semaines précédentes, avec des libellés relatifs (« cette semaine », « semaine dernière », « il y a 3 semaines »).
+- **Historique** : chaque case, telle qu'elle s'est passée, sans neige : totaux (km, km à vide, durée, vidages, bacs, carburant et CO₂ estimés) et retours, chaque bac oublié ayant eu son retour en chemin, décidé 15 min après le passage (au plus tard au départ du dernier vidage) et fait au point du parcours restant le plus proche du bac. Le client rejoue une semaine depuis le parcours, la graine et les retours.
+- **Résumé** (`resume.json`) : pour chaque case, sans retour : départ et fin prévue (minutes depuis minuit), bacs oubliés (rue, passage, minutes qu'ajoute un retour), première rue fermée et sa fenêtre, fenêtres de vidage ; et les mêmes moments avec la neige de chaque combinaison des zones qui ralentissent la tournée. Le plan du jour tient compte de la neige connue à 7 h. Les alertes et l'accueil le lisent sans charger `rues.json`.
 - **Carburant et CO₂ (estimation)** : 0,55 L par km roulé, plus 3,0 L par heure de collecte, de vidage ou de pause ; 2,68 kg de CO₂ par litre.
+- **Écart de l'exécution au planifié** (600 exécutions de l'historique) : médiane 22,4 min, de 15,9 à 46,0 min ; exécution la plus longue 8,40 h.
 
-| Jour | Matière | Semaines | Semaine en cours | Durée exécutée (historique) | Écart au planifié | Fin prévue cette semaine | CO₂ cette semaine (par tournée) |
-|---|---|---|---|---|---|---|---|
-| lundi | ordures | toutes | 2026-11-23 | 6,8 à 9,3 h | 40 à 129 min | 13,9 à 15,7 h | 108 à 205 kg |
-| mardi | ordures | toutes | 2026-11-23 | 6,5 à 9,1 h | 37 à 108 min | 13,6 à 15,0 h | 113 à 175 kg |
-| mercredi | ordures | toutes | 2026-11-23 | 6,9 à 8,3 h | 37 à 103 min | 14,2 à 14,5 h | 115 à 134 kg |
-| jeudi | ordures | toutes | 2026-11-23 | 7,4 à 9,8 h | 36 à 123 min | 14,4 à 15,8 h | 158 à 199 kg |
-| vendredi | ordures | toutes | 2026-11-23 | 7,2 à 9,2 h | 38 à 105 min | 14,2 à 15,8 h | 116 à 193 kg |
-| lundi | recyclage | paires | 2026-11-23 | 7,1 à 8,8 h | 41 à 93 min | 14,4 à 15,2 h | 160 à 212 kg |
-| lundi | recyclage | impaires | 2026-11-16 | 6,6 à 7,8 h | 38 à 83 min | 13,8 à 14,1 h | 125 à 140 kg |
-| mardi | recyclage | paires | 2026-11-23 | 6,4 à 7,8 h | 39 à 90 min | 13,4 à 14,3 h | 121 à 180 kg |
-| mardi | recyclage | impaires | 2026-11-16 | 6,3 à 7,3 h | 37 à 86 min | 13,3 à 14,1 h | 123 à 140 kg |
-| mercredi | recyclage | paires | 2026-11-23 | 6,0 à 7,0 h | 39 à 90 min | 13,2 à 13,5 h | 104 à 132 kg |
-| mercredi | recyclage | impaires | 2026-11-16 | 6,5 à 7,1 h | 41 à 79 min | 13,5 à 13,8 h | 118 à 138 kg |
-| jeudi | recyclage | paires | 2026-11-23 | 7,4 à 8,9 h | 48 à 101 min | 14,7 à 15,5 h | 176 à 220 kg |
-| jeudi | recyclage | impaires | 2026-11-16 | 6,8 à 8,9 h | 34 à 94 min | 13,8 à 15,7 h | 147 à 190 kg |
-| vendredi | recyclage | paires | 2026-11-23 | 6,3 à 7,2 h | 36 à 76 min | 13,3 à 14,2 h | 122 à 147 kg |
-| vendredi | recyclage | impaires | 2026-11-16 | 6,5 à 7,6 h | 40 à 90 min | 13,5 à 14,4 h | 134 à 177 kg |
+| Jour | Matière | Semaines | Durée exécutée (historique) | Écart au planifié | Neige de la nuit (toutes ses zones) | CO₂ par exécution |
+|---|---|---|---|---|---|---|
+| lundi | ordures | toutes | 6,4 à 7,8 h | 16 à 36 min | 30 à 40 min | 103 à 204 kg |
+| mardi | ordures | toutes | 6,2 à 8,1 h | 16 à 44 min | 30 à 41 min | 109 à 182 kg |
+| mercredi | ordures | toutes | 6,5 à 7,2 h | 18 à 32 min | 29 à 36 min | 109 à 138 kg |
+| jeudi | ordures | toutes | 7,0 à 8,4 h | 16 à 36 min | 29 à 39 min | 154 à 205 kg |
+| vendredi | ordures | toutes | 6,8 à 8,1 h | 17 à 35 min | 30 à 37 min | 114 à 195 kg |
+| lundi | recyclage | paires | 6,6 à 8,0 h | 17 à 33 min | 35 à 39 min | 156 à 210 kg |
+| lundi | recyclage | impaires | 6,1 à 6,8 h | 17 à 25 min | 35 à 39 min | 121 à 139 kg |
+| mardi | recyclage | paires | 5,9 à 6,8 h | 16 à 33 min | 36 à 40 min | 116 à 183 kg |
+| mardi | recyclage | impaires | 6,0 à 6,6 h | 16 à 42 min | 28 à 37 min | 119 à 139 kg |
+| mercredi | recyclage | paires | 5,5 à 6,0 h | 18 à 32 min | 31 à 36 min | 99 à 131 kg |
+| mercredi | recyclage | impaires | 6,0 à 6,3 h | 17 à 28 min | 31 à 37 min | 114 à 136 kg |
+| jeudi | recyclage | paires | 6,8 à 8,2 h | 16 à 38 min | 36 à 41 min | 171 à 219 kg |
+| jeudi | recyclage | impaires | 6,5 à 7,8 h | 17 à 34 min | 31 à 38 min | 145 à 187 kg |
+| vendredi | recyclage | paires | 5,9 à 6,4 h | 17 à 30 min | 32 à 36 min | 115 à 147 kg |
+| vendredi | recyclage | impaires | 6,1 à 6,9 h | 17 à 46 min | 33 à 39 min | 131 à 195 kg |
