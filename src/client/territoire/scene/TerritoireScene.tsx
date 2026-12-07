@@ -6,7 +6,8 @@
  * changement, le module quitté est démonté (couches, sources, abonnements, surfaces), la caméra vole
  * vers le cadrage du suivant (1,2 s), puis celui-ci est monté.
  *
- * Pilotage : `window.__territoire = { map, env, store }` ; le module de l'aqueduc garde
+ * Pilotage : `window.__territoire = { map, env, store, hic }` (`hic` : `placementOf(key)` et
+ * `captures(key)` des surfaces HTML-in-Canvas de l'environnement monté) ; le module de l'aqueduc garde
  * `window.__aqueduc` (banc, vérifications de bout en bout).
  */
 import { useSelectedLayoutSegment } from "next/navigation";
@@ -188,6 +189,11 @@ export default function TerritoireScene() {
         w.__territoire = {
           map: m,
           store: territoireStore,
+          // surfaces HTML-in-Canvas de l'environnement monté (`HicHost`) ; null / 0 sans hôte
+          hic: {
+            placementOf: (key: string) => (w.__hicMap as { placementOf?(k: string): { x: number; y: number } | null } | undefined)?.placementOf?.(key) ?? null,
+            captures: (key: string) => (w.__hicMap as { captures?(k: string): number } | undefined)?.captures?.(key) ?? 0,
+          },
           get env() {
             return territoireStore.getState().env;
           },

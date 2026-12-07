@@ -1735,6 +1735,138 @@ async function collecte(b: Browser) {
   await ctx.close();
 }
 
+/**
+ * Surface qui suit un objet en mouvement (spec 5.8, préalable aux cartes des camions) : la surface
+ * de test de `/carte/collecte?hicTest=moving` (`MovingFixture`, montée seulement avec ce drapeau)
+ * parcourt 200 m en 4 s, en aller-retour ; son texte change toutes les 250 ms.
+ */
+async function movingHic(b: Browser) {
+  console.log("\n== /carte/collecte?mode=hic&hicTest=moving (surface HTML-in-Canvas qui suit un objet en mouvement)");
+  const KEY = "test:moving:0";
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}/carte/collecte?mode=hic&hicTest=moving`);
+  await setClock(p, NOON);
+  const ready = await p
+    .waitForFunction((k) => {
+      const w = window as any;
+      return w.__territoire?.hic?.placementOf(k) && w.__territoire.hic.captures(k) >= 1 && w.__hicMap?.stats().verified >= 1;
+    }, KEY, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("surface mobile montée, placée et capturée (API active)", ready, JSON.stringify(await p.evaluate(() => (window as any).__hicMap?.stats() ?? null)));
+  // compteur des demandes de redessin de la carte (MapLibre compris)
+  await p.evaluate(() => {
+    const map = (window as any).__territoire.map;
+    const orig = map.triggerRepaint;
+    (window as any).__repaints = 0;
+    map.triggerRepaint = function (...a: unknown[]) {
+      (window as any).__repaints++;
+      return orig.apply(this, a);
+    };
+  });
+
+  // 4 s d'échantillons (toutes les 200 ms) : placement à l'écran, captures, texte de la surface
+  const sample = () =>
+    p.evaluate((k) => {
+      const w = window as any;
+      return { q: w.__territoire.hic.placementOf(k) as { x: number; y: number } | null, captures: w.__territoire.hic.captures(k) as number, text: document.querySelector(`[data-panel="${k}"]`)?.textContent ?? "", repaints: w.__repaints as number };
+    }, KEY);
+  const samples = [await sample()];
+  const t0 = Date.now();
+  while (Date.now() - t0 < 4000) {
+    await p.waitForTimeout(200);
+    samples.push(await sample());
+  }
+  const [s0, sN] = [samples[0], samples[samples.length - 1]];
+  let moves = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const [a, c] = [samples[i - 1].q, samples[i].q];
+    if (a && c && Math.hypot(c.x - a.x, c.y - a.y) > 0.25) moves++;
+  }
+  const span = Math.max(...samples.map((x) => (x.q && s0.q ? Math.hypot(x.q.x - s0.q.x, x.q.y - s0.q.y) : 0)));
+  const run = { moves, frames: samples.length, span, captures: sN.captures - s0.captures, texts: new Set(samples.map((x) => x.text)).size, repaints: sN.repaints - s0.repaints };
+  check("4 s : le placement à l'écran change sur au moins 3 images échantillonnées", run.moves >= 3, `${run.moves} changements sur ${run.frames} échantillons, ${run.span.toFixed(1)} px au plus du départ`);
+  // une image par redessin : au moins 5 par seconde, même sans GPU (les captures, 3 au plus, n'y suffisent pas)
+  check("4 s : redessin de la carte à chaque image tant que la surface bouge", run.repaints >= 20, `${run.repaints} triggerRepaint`);
+  check("4 s : au plus 3 captures alors que le texte change toutes les 250 ms (une capture par élément toutes les 2 s)", run.texts >= 8 && run.captures <= 3, `${run.captures} captures, ${run.texts} textes vus`);
+
+  // clic sur la surface à sa position courante (hit testing avec occlusion sur le placement courant)
+  const at = async () =>
+    p.evaluate((k) => {
+      const w = window as any;
+      const q = w.__territoire.hic.placementOf(k);
+      const r = w.__territoire.map.getCanvas().getBoundingClientRect();
+      return q ? { x: r.left + q.x, y: r.top + q.y } : null;
+    }, KEY);
+  const before = await p.evaluate(() => ({ clicks: (window as any).__hicTest?.clicks ?? 0, occ: { ...(window as any).__occlusion } }));
+  // le pointeur suit la surface (comme un visiteur) : posé sur elle, puis sur sa position courante,
+  // et clic sans bouger ; la surface s'est déplacée de quelques px entre-temps (au plus la moitié
+  // de sa largeur : le point est encore sur elle)
+  const p0 = await at();
+  let drift = Infinity;
+  if (p0) {
+    await p.mouse.move(p0.x, p0.y);
+    // requête d'occlusion : une à deux images (lentes sans GPU), renouvelée tant que la surface bouge
+    await p.waitForTimeout(800);
+    const p1 = await at();
+    if (p1) {
+      await p.mouse.move(p1.x, p1.y);
+      await p.waitForTimeout(300);
+      await p.mouse.down();
+      const p2 = await at();
+      await p.mouse.up();
+      if (p2) drift = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    }
+    await p.waitForTimeout(300);
+  }
+  const after = await p.evaluate(() => ({ clicks: (window as any).__hicTest?.clicks ?? 0, occ: { ...(window as any).__occlusion }, drift: 0 }));
+  after.drift = Math.round(drift * 10) / 10;
+  // reçu sur un verdict d'occlusion frais (renouvelé tant que le pointeur est sur la surface qui bouge) :
+  // ni bloqué (échec fermé), ni transmis à la carte
+  check(
+    "clic à la position courante de la surface mobile : reçu par la surface, verdict d'occlusion frais",
+    !!p0 && drift > 0 && drift < 40 && after.clicks === before.clicks + 1 && after.occ.blocked === before.occ.blocked && after.occ.passThrough === before.occ.passThrough,
+    `${JSON.stringify(before)} → ${JSON.stringify(after)}`,
+  );
+  // pointeur immobile 1 s (plus que l'expiration du verdict, 400 ms) pendant que la surface glisse
+  // dessous, puis clic sur place : le verdict a été renouvelé, le premier clic n'est pas bloqué
+  let still = Infinity;
+  const p3 = await at();
+  if (p3) {
+    await p.mouse.move(p3.x, p3.y);
+    await p.waitForTimeout(1000);
+    await p.mouse.down();
+    const p4 = await at();
+    await p.mouse.up();
+    if (p4) still = Math.round(Math.hypot(p4.x - p3.x, p4.y - p3.y) * 10) / 10;
+    await p.waitForTimeout(300);
+  }
+  const rest = await p.evaluate(() => ({ clicks: (window as any).__hicTest?.clicks ?? 0, occ: { ...(window as any).__occlusion } }));
+  check(
+    "pointeur immobile 1 s sur la surface qui glisse, puis clic sur place : reçu sans blocage (verdict renouvelé)",
+    still > 0 && still < 40 && rest.clicks === after.clicks + 1 && rest.occ.blocked === after.occ.blocked && rest.occ.passThrough === after.occ.passThrough,
+    `glissement ${still} px · ${JSON.stringify(rest)}`,
+  );
+
+  // démontage (passage en mode classique) : plus de couche ni de boucle de redessin
+  await p.mouse.move(5, 5);
+  await p.evaluate(() => (window as any).__territoire.store.setState({ mode: "classic" }));
+  await p.waitForTimeout(1500);
+  const idle = await p.evaluate(
+    () =>
+      new Promise<{ repaints: number; layer: boolean; hic: boolean; placement: unknown }>((resolve) => {
+        const w = window as any;
+        const r0 = w.__repaints;
+        setTimeout(() => resolve({ repaints: w.__repaints - r0, layer: !!w.__territoire.map.getLayer("hic-panels"), hic: !!w.__hicMap, placement: w.__territoire.hic.placementOf("test:moving:0") }), 1000);
+      }),
+  );
+  check("après démontage : aucune demande de redessin en 1 s, couche et pilotage retirés", idle.repaints === 0 && !idle.layer && !idle.hic && idle.placement === null, JSON.stringify(idle));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
 const b = await chromium.launch();
 try {
   await homeWithoutJs(b);
@@ -1744,6 +1876,7 @@ try {
   await routes();
   await bellInScene(b);
   await collecte(b);
+  await movingHic(b);
   await deneigement(b, "hic");
   await deneigement(b, "classic");
   await meteoDown(b);

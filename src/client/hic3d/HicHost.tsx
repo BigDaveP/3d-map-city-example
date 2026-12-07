@@ -12,19 +12,23 @@
  *    exception à l'upload ou aucun `paint` en 2,5 s ;
  *  - `updateElementGeometry` (px CSS) pour chaque surface montée, à chaque image ;
  *  - surfaces `mipmap` (marquages au sol) : mipmaps et filtre anisotrope après chaque capture ;
- *  - hit testing avec occlusion (`occlusion.ts`).
+ *  - hit testing avec occlusion (`occlusion.ts`) ;
+ *  - surfaces `moving` (suivi d'un objet, `anchorAt`) : replacées à chaque image par la couche, qui
+ *    redessine la carte tant qu'il en reste une montée ; HTML recapturé au plus toutes les 2 s
+ *    (`RECAPTURE_MS`, sale gardé puis `requestPaint` à l'échéance) ; rien ne change pour les autres.
  *
  * Contrat d'une surface : `render()` rend UN élément qui porte `data-panel={key}` et `drawable`,
  * de taille `w × h` px CSS. Changer `version` force une recapture ; les modifications du DOM
  * (texte, focus, saisie) sont aussi recapturées via `changedElements`.
  * `layerOptions` est lu une fois, à la création de la couche : ses fonctions doivent lire l'état
  * courant elles-mêmes.
- * Pilotage : `window.__hicMap = { layer, stats(): { uploads, verified, fallback } }`.
+ * Pilotage : `window.__hicMap = { layer, stats(): { uploads, verified, fallback }, placementOf(key): { x, y } | null,
+ * captures(key): number }` (centre de la surface à l'écran en px CSS ; captures de la surface).
  */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Map as MlMap } from "maplibre-gl";
-import { PanelLayer, type PanelGpu, type PanelLayerOptions } from "./panelLayer";
+import { PanelLayer, RECAPTURE_MS, recaptureDue, type FollowSpec, type PanelGpu, type PanelLayerOptions } from "./panelLayer";
 import { detectApi } from "./detect";
 import type { Metrics } from "./metrics";
 import { useOcclusionHitTesting, type OcclusionHooks } from "./occlusion";
@@ -41,7 +45,7 @@ const VERIFY_FIRST = 3;
 const VERIFY_EVERY = 100;
 const MAX_UPLOADS_PER_PAINT = 8;
 
-export interface SurfaceSpec {
+export interface SurfaceSpec extends FollowSpec {
   key: string;
   /** taille en px CSS */
   w: number;
@@ -51,8 +55,7 @@ export interface SurfaceSpec {
   /** peut recevoir le focus clavier : capturée en priorité et dessinée en rayons X quand elle l'a */
   focusable: boolean;
   render(): ReactNode;
-  /** l'ancre bouge seule (ex. livreur) : le verdict d'occlusion sous le curseur expire après 400 ms */
-  moving?: boolean;
+  // `moving` et `anchorAt` (suivi d'un objet en mouvement) : voir `FollowSpec`
   /**
    * Surface vue en fort raccourci (marquage au sol) : mipmaps régénérées après chaque capture,
    * filtre trilinéaire et anisotrope (8 au plus) pour éviter le crénelage et le scintillement.
@@ -101,7 +104,7 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
     const api = detectApi();
     if (!api.present || !canvas.updateElementGeometry) {
       const reason = `API HTML-in-Canvas absente (${api.detail})`;
-      w.__hicMap = { layer: null, stats: () => ({ uploads: 0, verified: 0, fallback: reason }) };
+      w.__hicMap = { layer: null, stats: () => ({ uploads: 0, verified: 0, fallback: reason }), placementOf: () => null, captures: () => 0 };
       cb.current.onFallback(reason);
       return;
     }
@@ -115,6 +118,11 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
     let verified = 0;
     let fallback: string | null = null;
     let paintSeen = false;
+    // captures par surface (pilotage : `captures(key)`) ; instant (performance.now) de la dernière
+    const captures = new Map<string, number>();
+    const capturedAt = new Map<string, number>();
+    // recapture d'une surface mobile retenue (2 s) : un paint est redemandé à l'échéance
+    let wake: ReturnType<typeof setTimeout> | undefined;
     const requestedAt = performance.now();
     const dirty = dirtyRef.current;
     dirty.clear();
@@ -143,6 +151,7 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
           return a && canvas.contains(a) ? focusable(a.closest<HTMLElement>("[data-panel]")?.dataset.panel) : null;
         }),
       setGeometry: (el, m) => canvas.updateElementGeometry!(el, { canvasTransform: m }),
+      spec: (key) => specsRef.current.get(key),
       onRender: (ms, lat) => {
         metrics.addWork(ms);
         for (const l of lat) {
@@ -171,7 +180,14 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
       // upload depuis un élément détaché échouerait et ferait passer la session en mode classique.
       // Correctif de fond à faire : retirer la couche dans le nettoyage d'un `useLayoutEffect` (phase
       // de mutation, avec le DOM) plutôt que dans celui d'un effet passif.
-      const todo = [...layer.panels.values()].filter((p) => p.el?.isConnected && (!p.tex || dirty.has(p.key)));
+      const now = performance.now();
+      const due = (key: string) => recaptureDue(specsRef.current.get(key), capturedAt.get(key), now);
+      const todo = [...layer.panels.values()].filter((p) => p.el?.isConnected && (!p.tex || (dirty.has(p.key) && due(p.key))));
+      // surfaces mobiles retenues : restent sales, paint redemandé à la première échéance
+      let next = Infinity;
+      for (const k of dirty) if (!due(k)) next = Math.min(next, capturedAt.get(k)! + RECAPTURE_MS);
+      clearTimeout(wake);
+      wake = next < Infinity ? setTimeout(() => !disposed && canvas.requestPaint?.(), next - now) : undefined;
       todo.sort((a, b) => (a.key === focusedKey ? -1 : b.key === focusedKey ? 1 : 0));
       if (!todo.length) return;
       // l'état GL est suivi par MapLibre : on le restaure après nos uploads
@@ -217,6 +233,8 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
         }
         metrics.capture(performance.now() - tu);
         dirty.delete(p.key);
+        captures.set(p.key, (captures.get(p.key) ?? 0) + 1);
+        capturedAt.set(p.key, performance.now());
         uploads++;
         n++;
         if (verified < VERIFY_FIRST || uploads % VERIFY_EVERY === 0) {
@@ -260,10 +278,22 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
       if (!paintSeen) fail(`aucun évènement « paint » reçu en ${PAINT_TIMEOUT_MS / 1000} s (contexte sandboxé ou API inactive)`);
     }, PAINT_TIMEOUT_MS + (performance.now() - requestedAt));
     setReady(true);
-    w.__hicMap = { layer, stats: () => ({ uploads, verified, fallback }) };
+    w.__hicMap = {
+      layer,
+      stats: () => ({ uploads, verified, fallback }),
+      // centre de la surface à l'écran (px CSS du canvas) tel qu'il a été placé à la dernière image
+      placementOf: (key: string) => {
+        const p = layer.panels.get(key);
+        if (!p?.proj) return null;
+        const [x, y] = p.proj.project(p.w / 2, p.h / 2);
+        return { x, y };
+      },
+      captures: (key: string) => captures.get(key) ?? 0,
+    };
     return () => {
       disposed = true;
       clearTimeout(watchdog);
+      clearTimeout(wake);
       canvas.removeEventListener("paint", onPaint);
       if (map.getLayer(layer.id)) map.removeLayer(layer.id);
       layerRef.current = null;
@@ -296,10 +326,9 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
       }
     }
     for (const k of versions.keys()) if (!specs.has(k)) versions.delete(k);
-    if (changed && layer) {
-      canvas.requestPaint?.();
-      map.triggerRepaint();
-    }
+    if (changed && layer) canvas.requestPaint?.();
+    // une surface mobile relance la boucle de redessin de la couche (qui s'arrête seule sans elle)
+    if (layer && (changed || surfaces.some((s) => s.moving))) map.triggerRepaint();
   });
 
   // --- quand l'ensemble monté change : enregistre les éléments des surfaces dans la couche
@@ -345,7 +374,8 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
   const hooks = useRef<OcclusionHooks>({
     moving: (key) => !!specsRef.current.get(key)?.moving,
     center: (key) => {
-      const a = cb.current.layerOptions.anchor?.(key);
+      // ancre courante (position de l'objet suivi pour une surface mobile)
+      const a = layerRef.current?.anchorOf(key);
       if (a) return [a.lng, a.lat];
       // sans ancre (placement libre) : centre de la surface tel qu'il a été dessiné
       const p = layerRef.current?.panels.get(key);

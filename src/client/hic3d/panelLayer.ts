@@ -10,6 +10,12 @@
  *     « en rayons X » (sans test de profondeur) ;
  *  4. lance les requêtes d'occlusion : une par panneau (visible ou non) et une sur le pixel sous
  *     le curseur quand on la demande (hit testing avec occlusion).
+ *
+ * Suivi d'un objet en mouvement (surface `moving` avec `anchorAt`, lue par `spec`) : l'ancre est
+ * relue à chaque image (`anchorAt(Date.now())`), et la couche redemande une image tant qu'une
+ * surface montée est `moving` ; plus de surface mobile (ou couche retirée) : plus de redessin.
+ * Seul le placement change à chaque image ; le HTML n'est recapturé qu'au plus toutes les 2 s
+ * (`recaptureDue`, appliqué par l'hôte).
  */
 import type { CustomLayerInterface, Map as MlMap } from "maplibre-gl";
 import { metersPerPixel, modelMatrix, mul, PanelProjection, type PanelPlacement, placePanel, viewportMatrix } from "./geometry";
@@ -36,6 +42,48 @@ export interface PanelGpu {
   pendingLatency: number;
 }
 
+export type LngLat = [number, number];
+
+/** Ce que la couche lit d'une surface pour la suivre (sous-ensemble de `SurfaceSpec`). */
+export interface FollowSpec {
+  /**
+   * La surface bouge seule : la carte est redessinée à chaque image tant qu'elle est montée, son
+   * verdict d'occlusion sous le curseur expire après 400 ms et son HTML n'est pas recapturé plus
+   * d'une fois toutes les 2 s.
+   */
+  moving?: boolean;
+  /**
+   * Avec `moving` : position [lng, lat] de l'objet suivi à l'instant `now`, en ms de l'horloge murale
+   * (`Date.now()`, la même pour toutes les surfaces d'une image) ; l'appelant la convertit dans sa
+   * propre horloge (`simNow(now)`, horloge de relecture…). Lue à chaque image ; null = objet absent :
+   * surface ni dessinée ni cliquable.
+   */
+  anchorAt?(now: number): LngLat | null;
+}
+
+/** Au plus une capture du HTML d'une surface mobile toutes les 2 s (RULES.md, comme `THROTTLE_MS`). */
+export const RECAPTURE_MS = 2000;
+
+/**
+ * Ancre [lng, lat] d'une surface à l'instant `now` (`Date.now()`) : `anchorAt(now)` pour une surface
+ * qui suit un objet (`moving` et `anchorAt`), l'ancre statique `fixed` sinon.
+ */
+export function nextAnchor(spec: FollowSpec | undefined, now: number, fixed: LngLat | null = null): LngLat | null {
+  return spec?.moving && spec.anchorAt ? spec.anchorAt(now) : fixed;
+}
+
+/**
+ * Le HTML de la surface peut-il être recapturé à `now` (performance.now), sa dernière capture datant
+ * de `last` ? Toujours pour une surface fixe (sa cadence est tenue par l'appelant, `useThrottled`) ou
+ * jamais capturée ; pour une surface mobile, pas avant 2 s après la précédente.
+ */
+export function recaptureDue(spec: FollowSpec | undefined, last: number | undefined, now: number): boolean {
+  return !spec?.moving || last === undefined || now - last >= RECAPTURE_MS;
+}
+
+/** Géométrie de hit testing d'une surface sans placement : loin hors du canvas. */
+const PARKED = [1, 0, 0, 1, -1e5, -1e5];
+
 export interface PanelAnchor {
   lng: number;
   lat: number;
@@ -60,7 +108,13 @@ export interface PanelLayerOptions {
    * Placement libre (Mercator, par px CSS) : s'il est fourni, il remplace `anchor` + `orientation`
    * pour le placement ; `null` = surface non dessinée à cette image.
    */
-  place?(key: string, ctx: { bearing: number; pitch: number; zoom: number }): PanelPlacement | null;
+  place?(key: string, ctx: { bearing: number; pitch: number; zoom: number; at?: LngLat }): PanelPlacement | null;
+  /**
+   * Spécification courante d'une surface (suivi d'un objet en mouvement). Pour une surface suivie,
+   * `place` reçoit sa position courante dans `at` ; avec `anchor`, la position remplace `lng`/`lat`
+   * de l'ancre (hauteur et façade gardées ; 0 sans ancre).
+   */
+  spec?(key: string): FollowSpec | undefined;
   effects(): { fog: boolean; shadow: boolean; transition: "dissolve" | "sweep" | "none"; transitionMs: number };
   /**
    * Opacité (0..1) des parties d'une surface cachées par des bâtiments : 0 (défaut) = invisibles.
@@ -187,6 +241,23 @@ export class PanelLayer implements CustomLayerInterface {
     gl.deleteProgram(this.prog);
   }
 
+  /** Ancre courante d'une surface (à `now`, `Date.now()`, pour une surface qui suit un objet). */
+  anchorOf(key: string, now = Date.now()): PanelAnchor | null {
+    const base = this.opt.anchor?.(key) ?? null;
+    const spec = this.opt.spec?.(key);
+    if (!(spec?.moving && spec.anchorAt)) return base;
+    const at = nextAnchor(spec, now);
+    return at ? { lng: at[0], lat: at[1], lift: base?.lift ?? 0, facade: base?.facade ?? 0 } : null;
+  }
+
+  /** Une surface montée bouge seule : il faut une image de plus. */
+  moving(): boolean {
+    const spec = this.opt.spec;
+    if (!spec) return false;
+    for (const k of this.panels.keys()) if (spec(k)?.moving) return true;
+    return false;
+  }
+
   private loc(name: string) {
     if (!this.u.has(name)) this.u.set(name, this.gl.getUniformLocation(this.prog, name));
     return this.u.get(name)!;
@@ -211,6 +282,8 @@ export class PanelLayer implements CustomLayerInterface {
     const fx = this.opt.effects();
     const focused = this.opt.focused?.() ?? null;
     const now = performance.now();
+    // horloge murale des objets suivis : un seul instant pour toutes les surfaces de l'image
+    const wall = Date.now();
     const latencies: { key: string; ms: number }[] = [];
     // brouillard : distance (w de clip) du centre de la vue comme référence
     const c = ml.MercatorCoordinate.fromLngLat(center, 0);
@@ -219,10 +292,17 @@ export class PanelLayer implements CustomLayerInterface {
     // 1-2. placement et géométrie de hit testing
     const ready: PanelGpu[] = [];
     for (const p of this.panels.values()) {
+      const spec = this.opt.spec?.(p.key);
+      const follow = !!(spec?.moving && spec.anchorAt);
       let placement: PanelPlacement | null = null;
-      if (place) placement = p.el ? place(p.key, { bearing, pitch, zoom }) : null;
-      else {
-        const a = this.opt.anchor!(p.key);
+      if (place) {
+        if (p.el && !follow) placement = place(p.key, { bearing, pitch, zoom });
+        else if (p.el) {
+          const at = nextAnchor(spec, wall);
+          placement = at ? place(p.key, { bearing, pitch, zoom, at }) : null;
+        }
+      } else {
+        const a = this.anchorOf(p.key, wall);
         if (a && p.el) {
           const m = ml.MercatorCoordinate.fromLngLat([a.lng, a.lat], 0);
           placement = placePanel(m, p.w, p.h, m.meterInMercatorCoordinateUnits(), mPerPx, a.lift, orientation, bearing, pitch, a.facade);
@@ -230,7 +310,17 @@ export class PanelLayer implements CustomLayerInterface {
       }
       // élément déjà retiré du canvas (démontage de l'hôte, avant le nettoyage de la couche) :
       // updateElementGeometry lèverait une exception pendant le rendu
-      if (!placement || !p.el?.isConnected) continue;
+      if (!p.el?.isConnected) continue;
+      if (!placement) {
+        // objet suivi absent : ni dessinée, ni trouvée sous le curseur, ni cliquable (géométrie de hit
+        // testing hors du canvas) jusqu'à son retour
+        if (follow) {
+          p.proj = null;
+          p.model = null;
+          this.opt.setGeometry(p.el, new DOMMatrix(PARKED));
+        }
+        continue;
+      }
       p.model = modelMatrix(placement);
       p.proj = new PanelProjection(mul(screenFromWorld, p.model));
       this.opt.setGeometry(p.el, DOMMatrix.fromFloat64Array(p.proj.m as Float64Array<ArrayBuffer>));
@@ -264,7 +354,7 @@ export class PanelLayer implements CustomLayerInterface {
       gl.uniform1i(this.loc("u_trans"), 0);
       gl.uniform1f(this.loc("u_xray"), 0);
       for (const p of ready) {
-        const a = this.opt.anchor?.(p.key);
+        const a = this.anchorOf(p.key, wall);
         if (!a) continue;
         const g = ml.MercatorCoordinate.fromLngLat([a.lng, a.lat], 0.3).z;
         // ombre : x' = x + 0.45 (z - g), y' = y + 0.3 (z - g), z' = g
@@ -341,7 +431,8 @@ export class PanelLayer implements CustomLayerInterface {
     this.pixelQueries(gl, now);
 
     gl.bindVertexArray(null);
-    const anim = ready.some((p) => now - p.openedAt < fx.transitionMs) || this.pixelRequests.length > 0;
+    // transition, requête d'occlusion en cours ou surface qui bouge seule : une image de plus
+    const anim = ready.some((p) => now - p.openedAt < fx.transitionMs) || this.pixelRequests.length > 0 || this.moving();
     this.opt.onRender(performance.now() - t0, latencies);
     if (anim) map.triggerRepaint();
   }

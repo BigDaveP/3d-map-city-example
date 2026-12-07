@@ -4,18 +4,31 @@
  * tournées et sa fiche) : cadrage sur les quartiers résidentiels, panneau à son nom avec l'état des
  * tournées du jour (lu dans le résumé de la collecte, comme l'accueil), mention de simulation et
  * attributions. Rien à monter, donc rien à démonter ; un focus de la cloche qui le vise est effacé
- * (rien encore à sélectionner).
+ * (rien encore à sélectionner). Scène vide, sauf les surfaces de test de `?hicTest=moving`.
  */
-import { useEffect } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useState } from "react";
 import { ADDRESSES_ATTRIBUTION, COLLECTE_MAP_ATTRIBUTION, ROADS_ATTRIBUTION } from "@/lib/territoire/about";
 import { collecteStatus, ENV_REALITY } from "@/lib/territoire/home";
 import { EnvPanel } from "../../shell/EnvPanel";
-import { setFocus } from "../../store";
+import { hicFallback, setFocus } from "../../store";
 import { useResume, useSimNow, useTerritoire } from "../../useTerritoire";
-import type { EnvModule } from "../types";
+import type { EnvModule, SceneCtx } from "../types";
 import "./collecte.css";
 
-const Nothing = () => null;
+/** Surfaces de test (vérifications de bout en bout) : chargées seulement avec `?hicTest=moving`. */
+const MovingFixture = dynamic(() => import("../../../hic3d/MovingFixture"), { ssr: false });
+
+/**
+ * Rien encore dans la scène (les camions arrivent) ; avec `?hicTest=moving`, en mode HTML-in-Canvas,
+ * les surfaces de test qui suivent un objet en mouvement.
+ */
+function CollecteScene({ ctx }: { ctx: SceneCtx }) {
+  const mode = useTerritoire((s) => s.mode);
+  const [test] = useState(() => new URLSearchParams(location.search).get("hicTest"));
+  if (test !== "moving" || mode !== "hic") return null;
+  return <MovingFixture ml={ctx.ml} map={ctx.map} metrics={ctx.metrics} onFallback={hicFallback} />;
+}
 
 function CollectePanel() {
   const t = useSimNow();
@@ -58,6 +71,6 @@ export const collecte: EnvModule = {
   // dans le panneau ; les attributions complètes aussi
   attribution: [COLLECTE_MAP_ATTRIBUTION],
   mount: () => () => {},
-  Scene: Nothing,
+  Scene: CollecteScene,
   Panel: CollectePanel,
 };
