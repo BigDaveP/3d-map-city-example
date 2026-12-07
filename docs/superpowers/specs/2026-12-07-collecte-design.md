@@ -68,12 +68,19 @@ en temps et en km à vide.
   le « Référentiel québécois du transport terrestre », RQTT).
   - Le fichier couvre tout le Québec. Le script le télécharge une fois et ne garde que
     Trois-Rivières.
-  - Les tronçons portent le nom de rue, la classe de route et les plages d'adresses à gauche et
-    à droite. Le constructeur confirme les champs exacts dans le guide de l'utilisateur.
+  - Les tronçons portent le nom de rue et la classe de route. La version gratuite n'a **ni
+    plages d'adresses ni sens de circulation** : ces champs sont réservés aux produits payants.
   - Attribution : « Réseau routier : AQréseau, ministère des Ressources naturelles et des
     Forêts, CC-BY 4.0 ».
-- Les bacs par côté de rue sont estimés à partir des plages d'adresses (ou du rôle d'évaluation
-  déjà connu de la conception mère). C'est une estimation simulée, dite comme telle.
+- **Adresses : Référentiel québécois des adresses (RQA), MRNF, CC-BY 4.0**, en fichier
+  téléchargeable. Les adresses de Trois-Rivières sont rattachées à leur tronçon et à leur côté
+  de rue, d'abord par le lien du RQA, sinon au tronçon le plus proche (40 m) (règles C1 et C2).
+  - Bacs par côté = numéros civiques distincts ÷ 1,6 : une estimation simulée, dite comme
+    telle.
+  - Attribution : « Adresses : Référentiel québécois des adresses, ministère des Ressources
+    naturelles et des Forêts, CC-BY 4.0 ».
+- Sens uniques : aucun dans les données ouvertes ; seuls les carrefours giratoires en ont un,
+  déduit de leur géométrie.
 - Taille des données servies : budget de quelques Mo compressés au plus ; chargées seulement
   quand la Collecte est ouverte.
 - Calcul dans le navigateur : l'optimiseur tourne dans un Web Worker et ne bloque jamais
