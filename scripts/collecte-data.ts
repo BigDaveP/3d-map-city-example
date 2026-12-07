@@ -1,6 +1,8 @@
 // Prépare les données de la Collecte (data/collecte/*). Étape « rues » : réseau routier AQréseau de
-// Trois-Rivières et bacs estimés par côté de rue à partir des adresses du RQA. Étape « secteurs » :
-// jeux de jours et tournées (secteurs) dans tournees.json, à partir de rues.json.
+// Trois-Rivières et bacs estimés par côté de rue à partir des adresses du RQA. Étape « zones » : zone
+// de stationnement de nuit de chaque arête, dans rues.json. Étape « secteurs » : jeux de jours et
+// tournées (secteurs) dans tournees.json, à partir de rues.json. Étape « tournees » : parcours planifié
+// et historique de chaque tournée dans tournees.json, et résumé de la semaine en cours dans resume.json.
 //   npm run collecte:data            toutes les étapes
 //   npm run collecte:data -- rues    une étape
 // Les archives (80 Mo et 1 Go) sont téléchargées une fois dans COLLECTE_CACHE (par défaut, un dossier
@@ -16,7 +18,12 @@ import { COSTS } from "../src/lib/collecte/costs";
 import { decodeGraph, type RawEdge, type RawRues, type StreetClass } from "../src/lib/collecte/graph";
 import { lngLatToMtq, mtqToLngLat } from "../src/lib/collecte/mtq";
 import { cityRoute, requiredArcs, serviceEstimate } from "../src/lib/collecte/optimize";
+import { isoWeek, packSteps, simulateRun, weekSeed, weekStartOf, type ResumeData, type ResumeTour, type Run, type RunTotals, type TourneesData, type TourRoute, type TourWeek, type WeekTotals } from "../src/lib/collecte/run";
 import { daySets, nearestNode, SITES } from "../src/lib/collecte/sectors";
+import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
+import { atHour, dayStartOf, DAY_TIMES, type ZoneId } from "../src/lib/territoire/day";
+import { pointInPolygon } from "../src/lib/territoire/geo";
+import { ZONES, type Zone } from "../src/lib/territoire/neige";
 
 const AQRESEAU_URL = "https://diffusion.mern.gouv.qc.ca/Diffusion/RGQ/Vectoriel/Carte_Topo/Local/AQReseau/OGC(GPKG)/AQreseau_GPKG.zip";
 const AQRESEAU_PAGE = "https://www.donneesquebec.ca/recherche/dataset/adresses-quebec";
@@ -443,7 +450,7 @@ const TITRE_SECTEURS = "## Secteurs et tournées (simulation)";
 
 /**
  * Étape « secteurs » : partage les rues résidentielles en jeux de jours et tournées, rattache les sites
- * simulés au réseau et écrit tournees.json. La tâche suivante y ajoute, par tournée, le parcours
+ * simulés au réseau et écrit tournees.json. L'étape « tournees » y ajoute, par tournée, le parcours
  * planifié et l'historique.
  */
 async function secteurs() {
@@ -533,7 +540,185 @@ ${lignes.join("\n")}
   );
 }
 
-const ETAPES: Record<string, () => Promise<void>> = { rues, secteurs };
+/** Milieu d'une géométrie [lng, lat], à mi-longueur (plan local). */
+function milieu(geom: [number, number][]): [number, number] {
+  const kx = Math.cos((geom[0][1] * Math.PI) / 180);
+  const seg = (i: number) => Math.hypot((geom[i][0] - geom[i - 1][0]) * kx, geom[i][1] - geom[i - 1][1]);
+  let reste = 0;
+  for (let i = 1; i < geom.length; i++) reste += seg(i);
+  reste /= 2;
+  for (let i = 1; i < geom.length; i++) {
+    const l = seg(i);
+    if (reste <= l || i === geom.length - 1) {
+      const u = l > 0 ? Math.min(1, reste / l) : 0;
+      return [geom[i - 1][0] + (geom[i][0] - geom[i - 1][0]) * u, geom[i - 1][1] + (geom[i][1] - geom[i - 1][1]) * u];
+    }
+    reste -= l;
+  }
+  return geom[0];
+}
+
+/**
+ * Étape « zones » : la zone de stationnement de nuit (data/territoire/stationnement-nuit.json) qui
+ * contient le milieu de chaque arête, écrite dans rues.json (`zone`, null hors des zones). Elle sert au
+ * ralentissement de la collecte après une nuit de neige ; calculée ici, jamais à l'exécution.
+ */
+async function zones() {
+  const raw = JSON.parse(readFileSync("data/collecte/rues.json", "utf8")) as RawRues;
+  const polys = (JSON.parse(readFileSync("data/territoire/stationnement-nuit.json", "utf8")) as { zones: Zone[] }).zones;
+  const comptes: Record<string, number> = { A: 0, B: 0, C: 0, aucune: 0 };
+  for (const e of raw.edges) {
+    const m = milieu(e.geom);
+    e.zone = polys.find((z) => pointInPolygon(m, z.polygon))?.id ?? null;
+    comptes[e.zone ?? "aucune"]++;
+  }
+  writeFileSync("data/collecte/rues.json", JSON.stringify(raw));
+  console.log({ zones: comptes });
+}
+
+const TITRE_TOURNEES = "## Exécutions, historique et résumé (simulation)";
+const SEMAINE = 7 * 24 * 3_600_000;
+/** Délai entre le passage du camion et la décision de retour sur un bac oublié, dans l'historique. */
+const RETOUR_APRES_MIN = 30;
+
+/** Lundi local `n` semaines avant le lundi `w` (le mercredi de la semaine visée, ramené à son lundi). */
+const semainesAvant = (w: number, n: number) => weekStartOf(w - n * SEMAINE + 2 * 24 * 3_600_000);
+
+/** Départ (7 h) du jour `day` (0 lundi … 4 vendredi) de la semaine qui commence le lundi `w`. */
+const depart = (w: number, day: number) => atHour(dayStartOf(w + (day * 24 + 12) * 3_600_000), DAY_TIMES.collecteStart);
+
+/** Fin du premier passage qui sert le côté d'un bac (« tournée:arête:côté »). */
+function passage(run: Run, bin: string): number {
+  const e = Number(bin.split(":")[1]);
+  return run.legs.find((l) => l.serving && l.de.e === e)!.t1;
+}
+
+const totaux = (t: RunTotals): WeekTotals => ({
+  km: +t.km.toFixed(2),
+  deadKm: +t.deadKm.toFixed(2),
+  seconds: Math.round(t.seconds),
+  dumps: t.dumps,
+  bins: t.bins,
+  litres: +t.litres.toFixed(1),
+  co2: +t.co2.toFixed(1),
+});
+
+/**
+ * Étape « tournees » : pour chaque tournée de tournees.json, le parcours planifié de la Ville
+ * (`cityRoute`, étapes compactes) et l'historique (8 semaines d'ordures, 4 passages de recyclage, plus
+ * la semaine en cours), puis le résumé de la semaine en cours dans resume.json. La semaine en cours de
+ * la démo est fixe : celle de SCENARIO_DAY (lundi 23 novembre 2026, semaine ISO 48), pour que les
+ * fichiers ne dépendent pas du jour où l'on lance le script ; pour le recyclage, la dernière semaine de
+ * sa parité, jusqu'à celle-là. Dans l'historique, chaque bac oublié a eu son retour, décidé 30 min
+ * après le passage.
+ */
+async function tournees() {
+  const raw = JSON.parse(readFileSync("data/collecte/rues.json", "utf8")) as RawRues;
+  if (raw.edges.some((e) => e.zone === undefined)) throw new Error("rues.json sans zones : lancer d'abord l'étape « zones »");
+  const g = decodeGraph(raw);
+  const data = JSON.parse(readFileSync("data/collecte/tournees.json", "utf8")) as TourneesData;
+  const ref = weekStartOf(SCENARIO_DAY);
+  const none = { slowZones: null, returns: [] };
+  const minutes = (start: number, t: number) => 420 + (t - start) / 60_000;
+  const resume: ResumeData = { version: 1, daySets: [] };
+
+  for (const set of data.daySets) {
+    const actuelle = set.parity === null || isoWeek(ref) % 2 === set.parity ? ref : semainesAvant(ref, 1);
+    const semaines = set.stream === "ordures" ? [8, 7, 6, 5, 4, 3, 2, 1, 0].map((n) => semainesAvant(actuelle, n)) : [8, 6, 4, 2, 0].map((n) => semainesAvant(actuelle, n));
+    const resumeTours: ResumeTour[] = [];
+    set.weekStart = actuelle;
+    for (const tour of set.tours) {
+      const r = cityRoute(g, requiredArcs(g, tour.edges, set.truck), { truck: set.truck, avoidLeft: false, capacity: COSTS.capacity[set.stream], depot: data.sites.depot.node, dump: data.sites.dump.node });
+      const route: TourRoute = { tourId: tour.id, stream: set.stream, steps: r.steps, dumpAt: r.dumpAt };
+      tour.route = { steps: packSteps(r.steps), dumpAt: r.dumpAt, km: +r.km.toFixed(2), deadKm: +r.deadKm.toFixed(2), seconds: Math.round(r.seconds), dumps: r.dumps, leftTurns: r.leftTurns, uTurns: r.uTurns };
+      tour.weeks = semaines.map((w): TourWeek => {
+        const start = depart(w, set.day);
+        const seed = weekSeed(tour.id, w);
+        let returns: TourWeek["returns"] = [];
+        if (w !== actuelle) {
+          const sans = simulateRun(g, route, start, seed, none);
+          returns = sans.forgotten.map((bin) => ({ bin, at: Math.round(passage(sans, bin) / 60_000 + RETOUR_APRES_MIN) * 60_000 }));
+        }
+        return { weekStart: w, start, returns, totals: totaux(simulateRun(g, route, start, seed, { slowZones: null, returns }).totals) };
+      });
+
+      // semaine en cours : sans neige ni retour (ce sont les conditions du jour du visiteur)
+      const start = depart(actuelle, set.day);
+      const seed = weekSeed(tour.id, actuelle);
+      const run = simulateRun(g, route, start, seed, none);
+      const dumps: [number, number][] = [];
+      run.legs.forEach((l, h) => {
+        if (l.halt !== "vidage") return;
+        // départ vers le site : le premier pas à vide après le dernier passage qui sert
+        let j = h;
+        while (j > 0 && !run.legs[j - 1].serving && !run.legs[j - 1].halt) j--;
+        dumps.push([+minutes(start, run.legs[j].t0).toFixed(1), +minutes(start, l.t1).toFixed(1)]);
+      });
+      resumeTours.push({
+        id: tour.id,
+        plannedStartMin: 420,
+        plannedEndMin: +minutes(start, run.end).toFixed(1),
+        hazards: {
+          forgotten: run.forgotten,
+          blockedEdge: run.blocked[0] ?? null,
+          bins: run.forgotten.map((id) => {
+            const pass = passage(run, id);
+            const avec = simulateRun(g, route, start, seed, { slowZones: null, returns: [{ bin: id, at: pass }] });
+            return { id, street: g.edges[Number(id.split(":")[1])].name, passMin: +minutes(start, pass).toFixed(1), returnMin: +((avec.totals.seconds - run.totals.seconds) / 60).toFixed(1) };
+          }),
+        },
+        dumps,
+        snowExtraMin: Object.fromEntries(ZONES.map((z) => [z, +((simulateRun(g, route, start, seed, { slowZones: [z], returns: [] }).totals.seconds - run.totals.seconds) / 60).toFixed(1)])) as Record<ZoneId, number>,
+      });
+    }
+    resume.daySets.push({ day: set.day, stream: set.stream, parity: set.parity, weekStart: actuelle, tours: resumeTours });
+  }
+
+  // jeu : weekStart avant les tournées, pour la lecture du fichier
+  const out: TourneesData = { ...data, daySets: data.daySets.map(({ tours, ...s }) => ({ ...s, weekStart: s.weekStart, tours })) };
+  writeFileSync("data/collecte/tournees.json", JSON.stringify(out));
+  writeFileSync("data/collecte/resume.json", JSON.stringify(resume));
+
+  // contrôles et documentation
+  const fr = (v: number, d = 1) => v.toFixed(d).replace(".", ",");
+  const plage = (l: number[], d = 1) => `${fr(Math.min(...l), d)} à ${fr(Math.max(...l), d)}`;
+  const date = (t: number) => new Date(t + 12 * 3_600_000).toISOString().slice(0, 10);
+  const lignes = data.daySets.map((s, k) => {
+    const semaine = s.parity === null ? "toutes" : s.parity === 0 ? "paires" : "impaires";
+    const heures = s.tours.flatMap((t) => t.weeks.map((w) => w.totals.seconds / 3600));
+    const ecarts = s.tours.flatMap((t) => t.weeks.map((w) => (w.totals.seconds - t.route.seconds) / 60));
+    const fins = resume.daySets[k].tours.map((t) => t.plannedEndMin / 60);
+    const co2 = s.tours.map((t) => t.weeks.at(-1)!.totals.co2);
+    return `| ${s.label} | ${s.stream} | ${semaine} | ${date(s.weekStart)} | ${plage(heures)} h | ${plage(ecarts, 0)} min | ${plage(fins)} h | ${plage(co2, 0)} kg |`;
+  });
+  console.log(lignes.join("\n"));
+  const taille = (f: string) => statSync(`data/collecte/${f}`).size;
+  console.log({ tourneesOctets: taille("tournees.json"), resumeOctets: taille("resume.json") });
+  const source = readFileSync("data/collecte/SOURCE.md", "utf8");
+  const debut = source.indexOf(TITRE_TOURNEES);
+  writeFileSync(
+    "data/collecte/SOURCE.md",
+    `${(debut >= 0 ? source.slice(0, debut) : source).trimEnd()}
+
+${TITRE_TOURNEES}
+
+- **Fichiers** : \`tournees.json\` (parcours et historique, ajoutés à chaque tournée) et \`resume.json\`, produits par \`npm run collecte:data -- tournees\` ; la zone de chaque arête vient de l'étape \`zones\`.
+- **Zones de nuit** : chaque arête de \`rues.json\` porte la zone de stationnement de nuit (A, B, C, ou aucune) qui contient son milieu (\`data/territoire/stationnement-nuit.json\`, Ville de Trois-Rivières). Elle sert au ralentissement de la collecte après une nuit d'interdiction : vitesses × ${fr(COSTS.snow.speedFactor)} et temps d'arrêt × ${fr(COSTS.snow.stopFactor, 2)} dans les zones touchées, jusqu'à ${COSTS.snow.untilHour} h.
+- **Parcours planifié (simulation)** : celui de la Ville, de proche en proche (\`cityRoute\`), en étapes compactes : (2 × arête + sens) × 4 + côté servi (0 aucun, 1 gauche, 2 droite, 3 les deux).
+- **Exécution (simulation)** : le parcours roulé à partir de 7 h, avec des aléas tirés d'une graine par tournée et par semaine (lundi local) : 0 à 2 rues bloquées et contournées, 0 à 3 bacs oubliés, un niveau de ralentissement de 5 à 15 % pour la semaine (chaque rue de 0 à 2 fois ce niveau), une pause de 15 min vers 3 h. Vidage : 12 min sur place.
+- **Semaine en cours de la démo** : fixe, celle du ${date(weekStartOf(SCENARIO_DAY))} (semaine ISO ${isoWeek(SCENARIO_DAY)}), pour que les fichiers ne dépendent pas du jour du calcul ; pour le recyclage, la dernière semaine de sa parité. La journée de démo se répète chaque jour avec ces aléas.
+- **Historique** : 8 semaines d'ordures et 4 passages de recyclage avant la semaine en cours, chacun avec ses totaux (km, km à vide, durée, vidages, bacs, carburant et CO₂ estimés) et ses retours : chaque bac oublié a eu son retour, décidé ${RETOUR_APRES_MIN} min après le passage. Le client rejoue une semaine depuis le parcours, la graine et les retours.
+- **Résumé** (\`resume.json\`) : pour la semaine en cours, sans neige ni retour, chaque tournée : départ et fin prévue (minutes depuis minuit), bacs oubliés (rue, passage, minutes qu'ajoute un retour), première rue bloquée, fenêtres de vidage, et minutes qu'ajoute la neige zone par zone. Les alertes et l'accueil le lisent sans charger \`rues.json\`.
+- **Carburant et CO₂ (estimation)** : ${fr(COSTS.fuel.litresPerKm, 2)} L par km roulé, plus ${fr(COSTS.fuel.litresPerHour)} L par heure de collecte, de vidage ou de pause ; ${fr(COSTS.co2KgPerLitre, 2)} kg de CO₂ par litre.
+
+| Jour | Matière | Semaines | Semaine en cours | Durée exécutée (historique) | Écart au planifié | Fin prévue cette semaine | CO₂ cette semaine (par tournée) |
+|---|---|---|---|---|---|---|---|
+${lignes.join("\n")}
+`,
+  );
+}
+
+const ETAPES: Record<string, () => Promise<void>> = { rues, zones, secteurs, tournees };
 
 async function main() {
   const demandees = process.argv.slice(2);

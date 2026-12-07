@@ -4,6 +4,8 @@
  * Module pur, utilisable dans un Web Worker.
  */
 
+import type { ZoneId } from "../territoire/day";
+
 export type StreetClass = "local" | "collectrice" | "artere";
 
 export interface RawEdge {
@@ -22,6 +24,8 @@ export interface RawEdge {
   bins: [left: number, right: number];
   /** numéros civiques distincts (RQA) à gauche et à droite, d'où viennent les bacs */
   civ: [left: number, right: number];
+  /** zone de stationnement de nuit (A, B, C) qui contient le milieu de l'arête, ou null (étape « zones ») */
+  zone?: ZoneId | null;
 }
 
 export interface RawRues {
