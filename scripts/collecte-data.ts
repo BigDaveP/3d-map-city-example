@@ -1,18 +1,21 @@
 // Prépare les données de la Collecte (data/collecte/*). Étape « rues » : réseau routier AQréseau de
-// Trois-Rivières et bacs estimés par côté de rue à partir des adresses du RQA.
+// Trois-Rivières et bacs estimés par côté de rue à partir des adresses du RQA. Étape « secteurs » :
+// jeux de jours et tournées (secteurs) dans tournees.json, à partir de rues.json.
 //   npm run collecte:data            toutes les étapes
 //   npm run collecte:data -- rues    une étape
 // Les archives (80 Mo et 1 Go) sont téléchargées une fois dans COLLECTE_CACHE (par défaut, un dossier
 // du répertoire temporaire), jamais dans le dépôt.
 import { execFileSync } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { DatabaseSync } from "node:sqlite";
-import type { RawEdge, RawRues, StreetClass } from "../src/lib/collecte/graph";
+import { COSTS } from "../src/lib/collecte/costs";
+import { decodeGraph, type RawEdge, type RawRues, type StreetClass } from "../src/lib/collecte/graph";
 import { lngLatToMtq, mtqToLngLat } from "../src/lib/collecte/mtq";
+import { daySets, nearestNode, SITES } from "../src/lib/collecte/sectors";
 
 const AQRESEAU_URL = "https://diffusion.mern.gouv.qc.ca/Diffusion/RGQ/Vectoriel/Carte_Topo/Local/AQReseau/OGC(GPKG)/AQreseau_GPKG.zip";
 const AQRESEAU_PAGE = "https://www.donneesquebec.ca/recherche/dataset/adresses-quebec";
@@ -434,7 +437,81 @@ function composantes(n: number, arcs: number[], ends: [number, number][], oneway
   return comp;
 }
 
-const ETAPES: Record<string, () => Promise<void>> = { rues };
+const JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi"];
+const TITRE_SECTEURS = "## Secteurs et tournées (simulation)";
+
+/**
+ * Étape « secteurs » : partage les rues résidentielles en jeux de jours et tournées, rattache les sites
+ * simulés au réseau et écrit tournees.json. La tâche suivante y ajoute, par tournée, le parcours
+ * planifié et l'historique.
+ */
+async function secteurs() {
+  const raw = JSON.parse(readFileSync("data/collecte/rues.json", "utf8")) as RawRues;
+  const g = decodeGraph(raw);
+  const bins = (edges: number[]) => edges.reduce((v, e) => v + g.edges[e].bins[0] + g.edges[e].bins[1], 0);
+  const km = (edges: number[]) => +(edges.reduce((v, e) => v + g.edges[e].lenM, 0) / 1000).toFixed(1);
+  const site = (s: { name: string; lngLat: [number, number] }) => {
+    const node = nearestNode(g, s.lngLat);
+    return { name: s.name, node, lngLat: g.nodes[node] };
+  };
+  /** Morceaux d'une tournée : ses rues, reliées entre elles par les rues sans bacs. */
+  const morceaux = (edges: number[]) => {
+    const parent = new Map<number, number>();
+    const racine = (n: number): number => {
+      while ((parent.get(n) ?? n) !== n) n = parent.get(n)!;
+      return n;
+    };
+    const lie = (a: number, b: number) => parent.set(racine(a), racine(b));
+    for (const e of edges) lie(g.edges[e].a, g.edges[e].b);
+    g.edges.forEach((e) => e.bins[0] + e.bins[1] === 0 && lie(e.a, e.b));
+    return new Set(edges.map((e) => racine(g.edges[e].a))).size;
+  };
+  const sets = daySets(g);
+  const out = {
+    version: 1,
+    rues: { extractedAt: raw.extractedAt, edges: raw.edges.length },
+    sites: { depot: site(SITES.depot), dump: site(SITES.dump) },
+    daySets: sets.map((s) => ({
+      day: s.day,
+      label: JOURS[s.day],
+      stream: s.stream,
+      truck: COSTS.truck[s.stream],
+      tours: s.tours.map((t) => ({ id: t.id, bins: bins(t.edges), km: km(t.edges), edges: t.edges })),
+    })),
+  };
+  writeFileSync("data/collecte/tournees.json", JSON.stringify(out));
+  const pieces = sets.flatMap((s) => s.tours.map((t) => morceaux(t.edges)));
+  const entieres = pieces.filter((p) => p === 1).length;
+
+  const lignes = out.daySets.map((s) => {
+    const b = s.tours.map((t) => t.bins);
+    const moyenne = b.reduce((v, x) => v + x, 0) / b.length;
+    const ecart = Math.max(...b.map((x) => Math.abs(x - moyenne) / moyenne));
+    return `| ${s.label} | ${s.stream} | ${s.tours.length} | ${Math.min(...b)} à ${Math.max(...b)} | ${(ecart * 100).toFixed(1).replace(".", ",")} % | ${Math.min(...s.tours.map((t) => t.km)).toFixed(1).replace(".", ",")} à ${Math.max(...s.tours.map((t) => t.km)).toFixed(1).replace(".", ",")} |`;
+  });
+  console.log(lignes.join("\n"));
+  console.log({ tournees: pieces.length, dUnSeulTenant: entieres, morceauxMax: Math.max(...pieces), octets: statSync("data/collecte/tournees.json").size });
+  const source = readFileSync("data/collecte/SOURCE.md", "utf8");
+  const debut = source.indexOf(TITRE_SECTEURS);
+  writeFileSync(
+    "data/collecte/SOURCE.md",
+    `${(debut >= 0 ? source.slice(0, debut) : source).trimEnd()}
+
+${TITRE_SECTEURS}
+
+- **Fichier** : \`tournees.json\`, produit par \`npm run collecte:data -- secteurs\` à partir de \`rues.json\` (extraction du ${raw.extractedAt}).
+- **Jeux de jours** : les rues résidentielles (celles qui ont des bacs) sont partagées en ${COSTS.daySets} régions, une par jour de lundi à vendredi, d'ouest en est. Chaque région est partagée en ${COSTS.fleet.ordures} tournées d'ordures (chargement arrière) et, séparément, en ${COSTS.fleet.recyclage} tournées de recyclage (bras automatisé). La fin de semaine reprend lundi et mardi.
+- **Partage** : croissance de régions équilibrée depuis des germes éloignés par le réseau, appliquée récursivement ; chaque tournée a ses bacs à ±15 % de la moyenne de son jeu. ${entieres} tournées sur ${pieces.length} sont d'un seul tenant par leurs rues et les rues sans bacs${entieres === pieces.length ? "" : pieces.length - entieres === 1 ? ` ; l'autre compte ${Math.max(...pieces)} morceaux, reliés par les rues d'une tournée voisine` : ` ; les autres comptent au plus ${Math.max(...pieces)} morceaux, reliés par les rues d'une tournée voisine`}.
+- **Sites (simulés)** : « ${SITES.depot.name} » et « ${SITES.dump.name} », placés dans des zones industrielles plausibles et rattachés au nœud le plus proche. Ce ne sont pas les emplacements réels.
+
+| Jour | Matière | Tournées | Bacs par tournée | Écart max. à la moyenne | Km de rues |
+|---|---|---|---|---|---|
+${lignes.join("\n")}
+`,
+  );
+}
+
+const ETAPES: Record<string, () => Promise<void>> = { rues, secteurs };
 
 async function main() {
   const demandees = process.argv.slice(2);

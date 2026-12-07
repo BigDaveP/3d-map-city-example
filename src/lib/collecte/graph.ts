@@ -89,12 +89,20 @@ export function decodeGraph(json: RawRues): Graph {
   return { nodes: json.nodes, edges: json.edges, out: lists.map((l) => Int32Array.from(l)), headings };
 }
 
-/** Tas binaire minimal de paires (coût, code). */
-class Heap {
+/** Tas binaire minimal de paires (clé, valeur entière). Lire `top` avant `pop`. */
+export class Heap {
   private k: number[] = [];
   private v: number[] = [];
   get size() {
     return this.k.length;
+  }
+  /** clé du sommet */
+  get top() {
+    return this.k[0];
+  }
+  clear() {
+    this.k.length = 0;
+    this.v.length = 0;
   }
   push(key: number, val: number) {
     const { k, v } = this;
@@ -111,9 +119,10 @@ class Heap {
     k[i] = key;
     v[i] = val;
   }
-  pop(): [number, number] {
+  /** retire le sommet et rend sa valeur */
+  pop(): number {
     const { k, v } = this;
-    const top: [number, number] = [k[0], v[0]];
+    const top = v[0];
     const key = k.pop()!;
     const val = v.pop()!;
     const n = k.length;
@@ -155,7 +164,8 @@ export function shortestPath(g: Graph, from: NodeRef, to: NodeRef, opts: PathOpt
   }
   let best = -1;
   while (heap.size) {
-    const [d, c] = heap.pop();
+    const d = heap.top;
+    const c = heap.pop();
     if (d > dist[c]) continue;
     const de = dirEdgeOf(c);
     const at = headOf(g, de);
