@@ -404,7 +404,7 @@ test("exécutions plausibles (C5) : écart au planifié médian ≤ 25 min, max 
   assert.ok(longest <= 9, `exécution la plus longue ${longest.toFixed(2)} h`);
 });
 
-test("routes /api/collecte/{rues,tournees,resume} : statiques, elles servent les fichiers", async () => {
+test("routes /api/collecte/{rues,tournees,resume} : statiques, elles servent les fichiers, en cache un jour", async () => {
   const routes = { rues: await import("../src/app/api/collecte/rues/route"), tournees: await import("../src/app/api/collecte/tournees/route"), resume: await import("../src/app/api/collecte/resume/route") };
   const { getCollecteData } = await import("../src/server/collecte");
   assert.equal(getCollecteData(), getCollecteData(), "mémorisé");
@@ -412,6 +412,8 @@ test("routes /api/collecte/{rues,tournees,resume} : statiques, elles servent les
     assert.equal(route.dynamic, "force-static", name);
     const res = await route.GET();
     assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+    // comme /api/aqueduc/network : le worker de l'optimiseur ne recharge pas les rues à chaque lancement
+    assert.equal(res.headers.get("cache-control"), "public, max-age=86400", name);
     assert.deepEqual(await res.json(), JSON.parse(readFileSync(new URL(`../data/collecte/${name}.json`, import.meta.url), "utf8")), name);
   }
 });
