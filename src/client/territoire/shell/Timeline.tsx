@@ -36,7 +36,7 @@ export function Timeline({ track }: { track: TimelineTrack | null }) {
   const day = dayStartOf(now);
   const dayEnd = dayEndOf(now);
   const len = dayEnd - day;
-  // environnements du lot 1 seulement : la collecte (lot 2) est « À venir »
+  // environnements actifs seulement (Aqueduc, Déneigement, Collecte) : ceux « À venir » n'ont pas de repère
   const events = useMemo(() => dayEvents(day, isLot1Event), [day]);
   const plot = useRef<HTMLDivElement>(null);
   // position en cours de glissement ou de réglage au clavier (validée au relâchement)

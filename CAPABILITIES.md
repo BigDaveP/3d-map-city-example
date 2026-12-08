@@ -2,12 +2,13 @@
 
 Ce que l'API HTML-in-Canvas permet dans un vrai contexte de gestion municipale, environnement par
 environnement, avec les preuves. Démo non officielle : données ouvertes réelles de
-Trois-Rivières (conduites, zones de stationnement de nuit, météo d'ECCC) et données simulées,
-marquées comme telles (voir le [README](README.md#données-et-licences)).
+Trois-Rivières (conduites, zones de stationnement de nuit, réseau routier AQréseau, adresses du RQA,
+météo d'ECCC) et données simulées, marquées comme telles (voir le
+[README](README.md#données-et-licences)).
 
 L'outil affiche les mêmes composants React de deux façons, sur la même carte MapLibre :
 
-- **Classique** : les inscriptions (secteurs, capteurs, zones) sont des marqueurs DOM plats,
+- **Classique** : les inscriptions (secteurs, capteurs, zones, fiches des camions) sont des marqueurs DOM plats,
   toujours au premier plan, absents du canvas.
 - **HTML-in-Canvas** : les mêmes éléments sont montés dans le canvas de la carte, capturés en
   textures et dessinés par une custom layer (`src/client/hic3d/`) qui partage la profondeur des
@@ -15,8 +16,10 @@ L'outil affiche les mêmes composants React de deux façons, sur la même carte 
 
 Preuves régénérables par `npm run proofs:territoire` : [`docs/territoire/`](docs/territoire/)
 pour l'outil, [`docs/aqueduc/`](docs/aqueduc/) pour le détail de l'Aqueduc, chacun avec son
-`proofs.json`. Prises le 25 novembre 2026 **sans GPU** (WebGL logiciel SwiftShader, Chromium
-158.0.8127.36, 1440 × 860, DPR 1), horloge épinglée sur la journée scénarisée.
+`proofs.json`. Celles de l'outil (`docs/territoire/`) ont été reprises le 8 décembre 2026 avec la
+Collecte ; celles du détail de l'Aqueduc datent du 25 novembre 2026. Toutes **sans GPU** (WebGL
+logiciel SwiftShader, Chromium 158.0.8127.36, 1440 × 860, DPR 1), horloge épinglée sur la journée
+scénarisée (ou son lendemain, pour la Collecte au centre-ville et la fin de la visite).
 
 ## En bref
 
@@ -28,16 +31,18 @@ pour l'outil, [`docs/aqueduc/`](docs/aqueduc/) pour le détail de l'Aqueduc, cha
 - **Respecter la profondeur.** Les bâtiments masquent les inscriptions, clics compris.
 - **Exporter ce qu'on voit.** Les vidéos enregistrées depuis le canvas contiennent les
   inscriptions ; en mode classique, elles n'y sont pas.
-- **Une scène pour toute la ville.** Passer de l'Aqueduc au Déneigement change les surfaces
-  montées dans le même canvas, sans recharger la carte.
+- **Suivre ce qui bouge.** La fiche d'un camion de collecte est une surface HTML qui le suit
+  dans la 3D pendant qu'il roule, passe derrière les immeubles, et s'ouvre d'un clic.
+- **Une scène pour toute la ville.** Passer de l'Aqueduc au Déneigement, puis à la Collecte,
+  change les surfaces montées dans le même canvas, sans recharger la carte.
 
 ## Matrice : la plateforme
 
 | Capacité | Classique | HTML-in-Canvas | Preuve | Note |
 |---|---|---|---|---|
 | Une scène, plusieurs environnements | Oui | **Oui, mêmes surfaces remplacées dans le même canvas** | [Aqueduc](docs/territoire/bascule-1-aqueduc.png) → [Déneigement](docs/territoire/bascule-2-deneigement.png) · `bascule`, `sameMapAcrossEnvs: true` | Sélecteur d'environnement : même objet carte (`__id` 1 → 1), même canvas, un seul canvas dans la page, pas de rechargement. Les 12 surfaces de l'Aqueduc sont démontées ; restent `zone:A`, `zone:B`, `zone:C`. |
-| Inscriptions dans la vidéo exportée | **Non** (carte seule) | **Oui** | [visite-hic.webm](public/territoire/visite-hic.webm) · images : [accueil](docs/territoire/visite-accueil.png), [bris](docs/territoire/visite-aqueduc.png), [décision](docs/territoire/visite-decision.png), [23 h 30](docs/territoire/visite-nuit.png) | Visite de 14,0 s, WebM VP9 1440 × 886, 2,1 Mo : l'image de la carte (1440 × 804) et, dessous, le bandeau des crédits (les quatre attributions et les deux mentions de simulation). Les parties carte sont enregistrées depuis le canvas par `recordMap` (7,8 images/s sans GPU) ; l'accueil, sans carte, est filmé à part. |
-| Accueil et alertes | DOM | DOM | [accueil](docs/territoire/accueil.png) | L'accueil n'a pas de carte : HTML-in-Canvas n'y sert à rien. Ses vignettes sont de vraies captures de la scène. |
+| Inscriptions dans la vidéo exportée | **Non** (carte seule) | **Oui** | [visite-hic.webm](public/territoire/visite-hic.webm) · images : [accueil](docs/territoire/visite-accueil.png), [bris](docs/territoire/visite-aqueduc.png), [décision](docs/territoire/visite-decision.png), [23 h 30](docs/territoire/visite-nuit.png), [collecte](docs/territoire/visite-collecte.png) | Visite de 19,0 s, WebM VP9 1440 × 930, 2,6 Mo : accueil, Aqueduc (bris), Déneigement (décision, 23 h 30), puis la Collecte le lendemain matin, horloge ×60 : les camions roulent et leurs fiches les suivent. Sous l'image de la carte (1440 × 804), le bandeau des crédits : les six attributions (dont AQréseau et le RQA) et les trois mentions de simulation. Les parties carte sont enregistrées depuis le canvas par `recordMap` (5,1 images/s sans GPU) ; l'accueil, sans carte, est filmé à part. |
+| Accueil et alertes | DOM | DOM | [accueil](docs/territoire/accueil.png) | L'accueil n'a pas de carte : HTML-in-Canvas n'y sert à rien. Ses vignettes sont de vraies captures de la scène (Collecte : camions et fiches à 10 h). À 14 h 05 : le bris, « Tournée mar-ord-3 en retard de 45 min » (« panne de 47 min à 9 h 20 », depuis 9 h 20), « 19 bacs oubliés signalés dans 11 tournées (simulé) » et un camion plein ; carte « 9 camions en tournée · 1 en retard ». La pause étant prévue au plan, une tournée passe en retard sur une panne (rare, 5 % des cases ; la matinée de démo a la sienne, choisie) ou sur des retours planifiés. |
 | Sans l'API | Oui | **Oui, par repli** | [sans API](docs/territoire/sans-api.png) · `sans_api` | Chrome avec `--disable-blink-features=CanvasDrawElement` : mode classique, bandeau « Votre navigateur n'active pas HTML-in-Canvas », bouton « Voir la version HTML-in-Canvas en vidéo » (la visite). |
 
 ## Matrice : Aqueduc
@@ -64,14 +69,31 @@ pour l'outil, [`docs/aqueduc/`](docs/aqueduc/) pour le détail de l'Aqueduc, cha
 | Masqué par les bâtiments | Non | Oui, mais peu visible | | À l'échelle de la ville (zoom ≈ 11), presque rien ne dépasse devant les marquages : ici l'apport est le marquage au sol, son interaction et l'export vidéo. |
 | Feux d'interdiction (simulés) | Couche de cercles | Couche de cercles | [23 h 30](docs/territoire/deneigement-2330-hic.png) | 427 points : une couche MapLibre ordinaire dans les deux modes, avec clignotement. Ce n'est pas du HTML : HTML-in-Canvas n'est pas utilisé là où il n'apporte rien. |
 
-## Lot 2 : à venir
+## Matrice : Collecte
 
-Collecte, Zonage et Évaluation foncière sont annoncés à l'accueil et dans le sélecteur, « À
-venir ». Ce que la conception prévoit d'y inscrire dans la scène :
+Les rues (AQréseau) et les adresses (RQA) sont réelles ; camions, tournées, aléas et bacs sont
+simulés. Ici, HTML-in-Canvas porte une surface qui **bouge** : la fiche de chaque camion
+(« Équipe 4 · ordures », un seul chiffre, l'écart au plan) le suit dans la scène pendant qu'il roule.
+
+| Capacité | Classique | HTML-in-Canvas | Preuve | Note |
+|---|---|---|---|---|
+| Fiche qui suit un camion qui roule | Marqueur DOM replacé toutes les 250 ms | **Surface dans la scène, replacée dès qu'elle bouge** | [10 h](docs/territoire/collecte-1000-hic.png) · `collecte.direct_1000_hic` | 15 camions en tournée à 10 h, 5 fiches (8 au plus, seulement dans la zone libre de la carte, sans se recouvrir ; la sélectionnée, puis celles des camions en retard d'abord). Celle de l'équipe 3, en panne depuis 9 h 20 : « +45 min » et « Panne — arrêt 47 min », fixe tant qu'elle est à l'arrêt. La position est relue à chaque image dessinée (`anchorAt`) ; tant qu'un camion roule, la couche ne redemande une image que si une fiche a bougé d'au moins 0,5 px à l'écran (`MOVE_PX`, rendu à la demande) : 6 rendus/s à 10 h, contre 11,6 quand elle en redemandait une à chaque image. Le contenu n'est recapturé qu'au plus toutes les 2 s (aucune capture en 3 s ici), sauf à la sélection d'un camion : son cadre est recapturé tout de suite. Le HTML capturé ne s'anime pas seul : seule la position bouge. |
+| Masquée par les immeubles | **Non** : le marqueur reste devant | **Oui**, clics compris | [canvas](docs/territoire/collecte-masque-hic.png) · [classique](docs/territoire/collecte-masque-classic.png) · `collecte.masque_*` | Le lendemain (mercredi) à 10 h 35, l'équipe 10 collecte au centre-ville ; vue basse (pitch 75, zoom 18, cap 167,5°). 54 % du fond de la fiche est caché par un immeuble, mesuré dans l'image rendue. Clic sur la partie cachée : il traverse vers la carte (`passThrough: 1`, aucune fiche) ; sur la partie dégagée : fiche « Équipe 10 · ordures ». En classique, à la même caméra et à la même heure, le marqueur est posé devant l'immeuble. |
+| Clic sur la fiche → fiche de la tournée | Oui | **Oui, dans la scène** | [fiche de tournée](docs/territoire/collecte-fiche-tournee.png) · `collecte.fiche_tournee` | Clic au point courant de la première fiche dégagée, ici celle de l'équipe 3, arrêtée par sa panne : fiche « Équipe 3 · ordures », « Panne — arrêt 47 min, reprise vers 10 h 07 », fin prévue et écart au plan (« +45 min · panne de 47 min à 9 h 20 »), durées de cette semaine et des 8 précédentes (9 barres), puis « Prévision de la journée » (aléas de la semaine compris, fin de tournée simulée) : km, km à vide, vidages, bacs, retours, carburant et CO₂ (estimation). La fiche du camion sélectionné est encadrée dans la scène. |
+| Focus clavier, lecteur d'écran | Oui | **Oui** | `TruckCard` (`aria-label`) | Chaque fiche est un `<button>` nommé « Équipe 4 · ordures : +6 min sur le plan, 44 %, bac 58 % (simulé). Ouvrir la fiche de la tournée. » |
+| Course fantôme dans la scène | Marqueur DOM | **Une seule fiche, sur l'horloge de la relecture** | [fantôme](docs/territoire/collecte-fantome.png) · `collecte.fantome` | Relecture de l'équipe 7 contre le parcours optimisé roulé sous les aléas de la même semaine : « en avance de 5 min à avancement égal » (au même temps écoulé, la part du travail prévu accomplie, en minutes du plan), et « +5 min · écart au fantôme » sur la fiche du camion rejoué. L'écart est continu : au pire 1,3 min de variation par minute de tournée sur 20 tournées, contre des sauts jusqu'à 67,6 min quand il se mesurait au nombre de bacs. La relecture a sa propre horloge ; l'horloge commune n'a pas bougé (×1). Cette semaine, elle s'arrête à l'heure actuelle (« jusqu'à 10 h 00 »). |
+| Optimiseur et comparaison | DOM | DOM | [optimiseur](docs/territoire/collecte-optimiseur.png) · `collecte.optimiseur` | Heuristique dans un Web Worker, sans bloquer la page : premier résultat en 197 ms, final en 1,0 s. Tournée mar-ord-7 : planifié 52,2 km, 6 h 40 (pause prévue comprise), 70 virages à gauche ; optimisé 45,1 km, 6 h 16, 33 virages à gauche ; carburant 45 → 41 L, CO₂ 120 → 109 kg (estimations). « Sans garantie d'optimum. » L'optimiseur part aussi de l'ordre des rues du parcours planifié : sans « éviter les virages à gauche », son premier résultat ne dure jamais plus longtemps que le planifié (vérifié sur les 100 tournées). Le parcours optimisé est tracé sur la carte. |
+| Bacs oubliés, « Planifier un retour » | Couche de points | Couche de points | [bacs](docs/territoire/collecte-bacs.png) · `collecte.bacs` | À 10 h 30 : 7 bacs signalés dans 5 tournées (simulé), une seule alerte du jour dans la cloche. Un retour planifié : 2 pas de plus au parcours du camion, un bac de plus ramassé, fin plus tardive ; le bac quitte la carte. Aucune surface HTML de plus : les points restent une couche MapLibre. |
+| Carte des lenteurs (8 semaines) | Couche de lignes | Couche de lignes | [lenteurs](docs/territoire/collecte-lenteurs.png) · `collecte.lenteurs` | 1 341 rues tracées, 922 avec du temps perdu ; elle remplace l'état des rues. L'historique est rejoué sans neige : seuls les ralentissements de chaque semaine comptent ; la légende ajoute la classe grise « < 30 s ». Des rues, pas des équipes : ni les pauses ni les vidages n'y comptent. |
+| Dans la vidéo exportée | Non | **Oui** | [image de la visite](docs/territoire/visite-collecte.png) | Les fiches des camions, en mouvement, sont dans l'enregistrement du canvas. |
+
+## Lot 2b : à venir
+
+Zonage et Évaluation foncière sont annoncés à l'accueil et dans le sélecteur, « À venir ». Ce que la
+conception prévoit d'y inscrire dans la scène :
 
 | Environnement | Dans la scène (HTML-in-Canvas) | Données |
 |---|---|---|
-| Collecte | État et heure de chaque secteur, au sol | Entièrement simulées (aucun jeu ouvert) |
 | Zonage | Codes de zone posés au sol en perspective, masqués par les bâtiments ; comparaison de deux zones | Réelles (1 666 zones, CC-BY 4.0) |
 | Évaluation | Valeur de l'unité sélectionnée et total d'un secteur dessiné à la main | Réelles (rôle 2026, caviardé, sans réidentification) |
 
@@ -104,8 +126,8 @@ Section secondaire : la démo vise les possibilités de l'API, pas les chiffres.
 du 25 novembre 2026 (`bench/results/aqueduc-meta.json`) et ont été prises sur la démo du réseau
 d'eau seule, avant le passage à l'outil de territoire ; elles portent sur les mêmes couches et
 étiquettes que l'environnement Aqueduc. Le banc vise maintenant `/carte/aqueduc` et tourne
-toujours (essai `npm run bench:aqueduc -- --quick`, une configuration par mode, 37 s, sans
-erreur), mais la campagne complète n'a pas été refaite.
+toujours (essai `npm run bench:aqueduc -- --quick`, une configuration par mode, 41 s le
+8 décembre 2026, sans erreur), mais la campagne complète n'a pas été refaite.
 
 **Machine sans GPU** : WebGL2 = ANGLE + SwiftShader (logiciel), Chromium 158.0.8127.36 headless,
 Intel Xeon 2,1 GHz × 4, vue 1280×800, DPR 1, 2 répétitions, environ 12 min
@@ -215,12 +237,14 @@ carte 3D est le produit : un état d'interdiction appartient à une zone, une pr
 du réseau, une vanne à une rue. HTML-in-Canvas permet de les inscrire dans la scène en gardant du
 vrai HTML : boutons focalisables, noms accessibles avec leur mention de simulation, clics bloqués
 derrière les immeubles, fiches ouvertes depuis la scène, et des vidéos exportées qui contiennent
-les inscriptions. Une même scène porte plusieurs services de la ville : changer d'environnement
-remplace les surfaces dans le même canvas. Le mode classique montre la même information, mais
+les inscriptions. Une surface peut aussi suivre un objet qui bouge : la fiche d'un camion de collecte
+reste accrochée à lui, passe derrière les immeubles et s'ouvre d'un clic. Une même scène porte
+plusieurs services de la ville : changer d'environnement remplace les surfaces dans le même canvas. Le mode classique montre la même information, mais
 par-dessus la ville, sans profondeur, et rien de tout cela n'apparaît dans les vidéos.
 
 **Le bon usage reste sobre.** Peu d'éléments dans la scène, choisis par environnement, par
-couche active et par état ; tout le reste (panneau, fiche, frise, accueil, alertes) en DOM
-ordinaire. Les feux du déneigement, de simples points, restent une couche MapLibre. Les captures
+couche active et par état (au plus 8 fiches de camion) ; tout le reste (panneau, fiche, frise,
+accueil, alertes, optimiseur) en DOM ordinaire. Les feux du déneigement, les bacs oubliés et la carte
+des lenteurs, de simples points et lignes, restent des couches MapLibre. Les captures
 ont un coût réel sans GPU (mesures ci-dessus), et le mode classique reste indispensable : l'API
 est expérimentale (flag ou Origin Trial) et chaque visiteur sans elle y bascule.

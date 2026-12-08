@@ -5,7 +5,7 @@ import { useStore } from "zustand";
 import { allAlerts, type Alert } from "@/lib/territoire/alerts";
 import { dayStartOf } from "@/lib/territoire/day";
 import { snowSource } from "@/lib/territoire/neige";
-import { FORECAST_RETRY_MS, forecastOf, loadForecast, simNow, territoireStore, type TerritoireState } from "./store";
+import { FORECAST_RETRY_MS, forecastOf, loadForecast, loadResume, resumeOf, simNow, territoireStore, type TerritoireState } from "./store";
 
 export function useTerritoire<T>(sel: (s: TerritoireState) => T): T {
   return useStore(territoireStore, sel);
@@ -68,15 +68,37 @@ export function useForecastRefresh(): void {
   }, []);
 }
 
+/**
+ * Effet de bord explicite : charge le résumé de la collecte une fois par page (nouvel essai 30 s après
+ * un échec ; voir `loadResume`). Appelé, comme `useForecastRefresh`, par la scène de `/carte` et par
+ * l'accueil.
+ */
+export function useResumeLoad(): void {
+  useEffect(() => {
+    void loadResume();
+    const id = setInterval(() => void loadResume(), FORECAST_RETRY_MS);
+    return () => clearInterval(id);
+  }, []);
+}
+
+/** Résumé de la collecte connu (null : pas encore chargé ou indisponible). Sans effet de bord. */
+export function useResume() {
+  return useTerritoire(resumeOf);
+}
+
 /** Prévision connue (null : indisponible ou en cours de chargement). Sans effet de bord. */
 export function useForecast() {
   return useTerritoire(forecastOf);
 }
 
-/** Alertes de la ville à l'heure simulée, avec les actions du visiteur. Sans effet de bord. */
+/**
+ * Alertes de la ville à l'heure simulée, avec les actions du visiteur et le résumé de la collecte
+ * (aucune alerte de la collecte tant qu'il n'est pas chargé). Sans effet de bord.
+ */
 export function useLiveAlerts(): Alert[] {
   const t = useSimNow();
   const actions = useTerritoire((s) => s.actions);
   const forecast = useForecast();
-  return allAlerts(t, actions, snowSource(forecast));
+  const resume = useResume();
+  return allAlerts(t, actions, snowSource(forecast), resume);
 }

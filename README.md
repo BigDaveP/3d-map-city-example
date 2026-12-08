@@ -7,18 +7,20 @@
 Un outil de gestion du territoire municipal, côté administration : une même scène 3D de
 Trois-Rivières où chaque service de la ville est un **environnement**. Le gestionnaire voit les
 alertes en arrivant, entre dans un environnement, fait une opération (isoler un bris, décréter une
-interdiction de stationner), puis passe à un autre environnement sans que la carte se recharge.
+interdiction de stationner, planifier le retour d'un camion de collecte), puis passe à un autre
+environnement sans que la carte se recharge.
 
 C'est surtout une démonstration de l'API expérimentale **HTML-in-Canvas** (Chrome/Edge) dans un
 vrai contexte de gestion : du vrai HTML (boutons, focus clavier, noms pour les lecteurs d'écran)
-dessiné **dans** la scène WebGL, posé au sol, masqué par les bâtiments, et présent dans les vidéos
-exportées. Sans l'API, tout reste utilisable en mode classique (étiquettes DOM plates).
+dessiné **dans** la scène WebGL, posé au sol ou accroché à un camion qui roule, masqué par les
+bâtiments, et présent dans les vidéos exportées. Sans l'API, tout reste utilisable en mode classique
+(étiquettes DOM plates).
 
 ![Déneigement à 23 h 30 : les zones A et B en vigueur, marquages posés au sol dans la scène](docs/territoire/deneigement-2330-hic.png)
 
 Bilan des possibilités, environnement par environnement : **[CAPABILITIES.md](CAPABILITIES.md)**.
-Règles d'emploi de l'API : **[RULES.md](RULES.md)**. Vidéo de la visite (14 s, accueil → Aqueduc →
-Déneigement) : [`public/territoire/visite-hic.webm`](public/territoire/visite-hic.webm).
+Règles d'emploi de l'API : **[RULES.md](RULES.md)**. Vidéo de la visite (19 s, accueil → Aqueduc →
+Déneigement → Collecte) : [`public/territoire/visite-hic.webm`](public/territoire/visite-hic.webm).
 
 ## Pages
 
@@ -27,6 +29,7 @@ Déneigement) : [`public/territoire/visite-hic.webm`](public/territoire/visite-h
 | `/` | Accueil : alertes actives, météo réelle, prochains événements, les cinq environnements |
 | `/carte/aqueduc` | Vue 3D de l'environnement Aqueduc |
 | `/carte/deneigement` | Vue 3D de l'environnement Déneigement |
+| `/carte/collecte` | Vue 3D de l'environnement Collecte |
 | `/a-propos` | Démo non officielle, sources et licences, réel et simulé, crédits |
 | `/bench` | Banc de mesures classique vs HTML-in-Canvas (lien discret depuis « À propos ») |
 
@@ -40,16 +43,19 @@ recharger la carte. Le mode se force par `?mode=classic` ou `?mode=hic`.
 |---|---|---|---|---|
 | **Aqueduc** | 1 | Pressions, qualité, âge, rinçage ; scénario guidé du bris de 14 h (coupe sous la rue, vannes à fermer) ; vue souterraine | Tracé des 24 137 conduites | Capteurs, mesures, secteurs, adresses, débits, bris |
 | **Déneigement** | 1 | Décider l'interdiction de stationner de la nuit par zone (cocher, décider) ; assigner des ressources ; suivre l'avancement | Les 3 zones de stationnement de nuit ; la prévision d'ECCC quand elle annonce de la neige | Feux d'interdiction (inspirés du système de la Ville de Québec), ressources, avancement, neige quand la prévision réelle n'en annonce pas assez |
-| **Collecte** | 2 | **À venir** | | |
-| **Zonage** | 2 | **À venir** | | |
-| **Évaluation foncière** | 2 | **À venir** | | |
+| **Collecte** | 2a | Suivre les camions de la journée sur les vraies rues, chacun avec sa fiche dans la scène ; ouvrir la fiche d'une tournée (cette semaine et les 8 précédentes) ; optimiser un parcours (heuristique dans un Web Worker) et le comparer au parcours planifié ; rejouer une tournée contre un fantôme ; planifier le retour d'un camion pour un bac oublié ; voir une tournée en retard après une panne ; carte des lenteurs ; carburant et CO₂ estimés ; collecte ralentie le matin après une nuit d'interdiction | Réseau routier (AQréseau) et adresses (RQA) de Trois-Rivières | Camions, secteurs, tournées, parcours, aléas de chaque semaine (dont de rares pannes), bacs par côté de rue (estimés à partir des adresses), bacs oubliés (signalements 311), garage et site de dépôt |
+| **Zonage** | 2b | **À venir** | | |
+| **Évaluation foncière** | 2b | **À venir** | | |
 
-Collecte, Zonage et Évaluation forment le lot 2 : ils figurent à l'accueil et dans le sélecteur,
-marqués « À venir » et inactifs (`/carte/collecte` ramène à l'accueil).
+Zonage et Évaluation forment le lot 2b : ils figurent à l'accueil et dans le sélecteur, marqués
+« À venir » et inactifs (`/carte/zonage` ramène à l'accueil).
+
+![Collecte à 10 h : les camions sur les vraies rues, chacun suivi par sa fiche HTML dans la scène](docs/territoire/collecte-1000-hic.png)
 
 **Horloge commune.** Toute la ville suit une horloge simulée, en heure de Trois-Rivières. Elle part
 de la date et de l'heure réelles, et chaque jour rejoue la même journée scénarisée : prévision de
-neige à 7 h 30, décision par défaut de la direction à 10 h si le visiteur n'a pas décidé, bris de
+neige à 7 h 30, départ de toutes les tournées de collecte à 7 h (chaque jour, fin de semaine
+comprise), décision par défaut de la direction à 10 h si le visiteur n'a pas décidé, bris de
 conduite à 14 h, heure conseillée pour décider à 15 h (plus tard, la décision reste possible, avec
 une mise en garde), interdiction en vigueur de 23 h à 6 h. La frise de 24 h permet d'aller à
 n'importe quelle heure ; les alertes et les états suivent. La date fixe du 24 novembre 2026
@@ -70,8 +76,8 @@ npm run dev
 ```
 
 Ouvrir <http://localhost:3000/> : HTML-in-Canvas si le navigateur l'active, sinon mode classique.
-Aucune base de données ni clé n'est nécessaire. Les conduites, les zones et les feux simulés sont
-versionnés dans `data/`. Le serveur appelle en direct la météo d'Environnement Canada ; le
+Aucune base de données ni clé n'est nécessaire. Les conduites, les zones, les feux simulés, les rues
+et les tournées de la collecte sont versionnés dans `data/`. Le serveur appelle en direct la météo d'Environnement Canada ; le
 navigateur charge les tuiles OpenFreeMap. Sans JavaScript, l'accueil et chaque vue 3D affichent un
 résumé rendu par le serveur.
 
@@ -85,16 +91,28 @@ en vidéo » (la vidéo de la visite) et « Comment l'activer ».
 | Conduites d'eau potable | Ville de Trois-Rivières | CC-BY 4.0 | Tracé des conduites (Aqueduc) ; emplacements des feux simulés | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/7ad4ea4e-cfc5-417b-9eb8-6e7f379a8f6e), extrait le 24 nov. 2026 : [data/aqueduc/SOURCE.md](data/aqueduc/SOURCE.md) |
 | Stationnement de nuit | Ville de Trois-Rivières | CC-BY 4.0 | Zones A, B et C (Déneigement) | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/63037f5c-f592-4538-89b2-8a850e758b97), extrait le 25 nov. 2026 : [data/territoire/SOURCE.md](data/territoire/SOURCE.md) |
 | Météo de la ville (citypageweather) | Environnement et Changement climatique Canada | [Licence du gouvernement ouvert – Canada](https://ouvert.canada.ca/fr/licence-du-gouvernement-ouvert-canada) | Conditions, prévision et neige des 36 h à venir (accueil, Déneigement) | [API GéoMet](https://api.weather.gc.ca/collections/citypageweather-realtime), appelée en direct par le serveur, **sans clé API**, cache de 30 min (un échec est gardé 90 s, les appels simultanés partagent une requête) ; en cas de panne, la dernière prévision reçue, marquée comme telle, sinon « Météo indisponible » et la neige simulée |
+| Réseau routier AQréseau (Adresses Québec) | Ministère des Ressources naturelles et des Forêts | CC-BY 4.0 | Rues, classes et noms de rue de la Collecte (6 716 arêtes) | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/adresses-quebec), extrait le 7 déc. 2026 : [data/collecte/SOURCE.md](data/collecte/SOURCE.md) |
+| Référentiel québécois des adresses (RQA) | Ministère des Ressources naturelles et des Forêts | CC-BY 4.0 | Adresses de Trois-Rivières, d'où la Collecte estime les bacs de chaque côté de rue | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/referentiel-quebecois-des-adresses), extrait le 7 déc. 2026 : [data/collecte/SOURCE.md](data/collecte/SOURCE.md) |
 | Fond de carte (style « liberty ») | OpenFreeMap, OpenMapTiles, contributeurs OpenStreetMap | ODbL (données OSM) | Rues, bâtiments 3D, noms de lieux | [openfreemap.org](https://openfreemap.org) |
 
 L'attribution est affichée partout où les données apparaissent : contrôle d'attribution de la
-carte, légende et fiche du Déneigement, carte météo, « À propos », et le bandeau de crédits des
-vidéos exportées (le contrôle de MapLibre est du DOM, absent du canvas enregistré) :
+carte, légende et fiche du Déneigement, panneau de la Collecte (en version courte), carte météo, crédit des vignettes de
+l'accueil, « À propos », et le bandeau de crédits des vidéos exportées (le contrôle de MapLibre est du
+DOM, absent du canvas enregistré) :
 
 - « Conduites : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 » ;
 - « Zones de stationnement de nuit : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 » ;
+- « Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0 » ;
+- « Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0 » ;
 - « Météo : Environnement et Changement climatique Canada (Licence du gouvernement ouvert – Canada) » ;
 - « Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap ».
+
+Dans le contrôle d'attribution de la carte, faute de place, les deux lignes de la Collecte tiennent en
+une : « Réseau routier (AQréseau) et adresses (RQA) : ministère des Ressources naturelles et des Forêts,
+CC-BY 4.0 », suivie de « Camions, tournées et bacs : simulation ». Le pied du panneau de la Collecte,
+pour laisser voir les tournées du jour, n'en garde qu'une ligne courte : « Simulation · AQréseau et RQA
+(MRNF), CC-BY 4.0 ». Les lignes complètes sont dans « À propos » et dans le bandeau de la vidéo de la
+visite.
 
 Les conditions d'OpenFreeMap autorisent l'intégration gratuite mais interdisent la collecte
 automatisée : le banc, les preuves et les vignettes chargent la carte quelques dizaines de fois,
@@ -104,7 +122,13 @@ pas plus (profil Chromium avec cache HTTP).
 vannes et le bris de conduite. Dans le Déneigement : les feux d'interdiction (Trois-Rivières n'en a
 pas à notre connaissance), leurs emplacements, les ressources, l'avancement, la décision par
 défaut de la direction et la neige de la journée scénarisée quand la prévision réelle n'en
-annonce pas. Pour toute la ville : l'horloge et le déroulé de la journée scénarisée, rejoué chaque jour.
+annonce pas. Dans la Collecte : tout sauf les rues et les adresses, c'est-à-dire les camions, les
+secteurs, les tournées et leurs parcours, les aléas de chaque semaine (rues fermées, bacs oubliés,
+ralentissements, heure de la pause prévue, pannes), les bacs par côté de rue (estimés à partir des
+adresses), les signalements de bacs oubliés, le garage et le site de dépôt ; aucun jeu ouvert de
+collecte n'a été trouvé. Les
+constantes (vitesses, temps d'arrêt, capacités, carburant, CO₂) sont dans « À propos ». Pour toute la
+ville : l'horloge et le déroulé de la journée scénarisée, rejoué chaque jour, collecte comprise.
 
 ## Commandes
 
@@ -123,8 +147,9 @@ npx next start -p 3300
 |---|---|
 | `npm run territoire:data` | Retélécharge les zones de stationnement de nuit, régénère les feux simulés et réécrit `data/territoire/` (dont `SOURCE.md`). Inutile pour lancer la démo. |
 | `npm run aqueduc:data` | Retélécharge les conduites et réécrit `data/aqueduc/trois-rivieres.json` et `SOURCE.md` (la section des seuils est conservée). Inutile pour lancer la démo. |
+| `npm run collecte:data` | Télécharge AQréseau et le RQA (80 Mo et 1 Go, gardés hors du dépôt dans `COLLECTE_CACHE`), puis réécrit `data/collecte/` : rues et bacs estimés (`rues.json`), zone de nuit de chaque rue, secteurs, parcours, historique (`tournees.json`), résumé lu par les alertes (`resume.json`) et `SOURCE.md`. Une étape seule : `npm run collecte:data -- tournees` (étapes `rues`, `zones`, `secteurs`, `tournees`). Inutile pour lancer la démo. Les navigateurs gardent ces fichiers un jour, sous une adresse marquée de leur empreinte (`?v=`, calculée au démarrage par `next.config.ts`) : après une régénération, relancez `next dev` (ou refaites `npm run build`) pour en obtenir une nouvelle. |
 | `npm run thumbs:territoire` | Régénère les cinq vignettes de l'accueil (`public/territoire/mini-*.webp`), vraies captures de la scène. |
-| `npm run proofs:territoire` | Régénère les preuves : `docs/territoire/` (accueil, Aqueduc, Déneigement à 23 h 30, fiche de zone, passage d'un environnement à l'autre, sans l'API, images de la vidéo, `proofs.json`), la vidéo de la visite `public/territoire/visite-hic.webm`, et les preuves détaillées de l'Aqueduc dans `docs/aqueduc/`. Environ 3 min ; demande `ffmpeg` et `ffprobe`. `ONLY=territoire` ou `ONLY=aqueduc` pour une seule série. `proofs:aqueduc` en est l'alias. |
+| `npm run proofs:territoire` | Régénère les preuves : `docs/territoire/` (accueil, Aqueduc, Déneigement à 23 h 30, fiche de zone, passage d'un environnement à l'autre, Collecte : camions et fiches, fiche masquée par un immeuble, optimiseur, course fantôme, bacs oubliés, carte des lenteurs ; sans l'API, images de la vidéo, `proofs.json`), la vidéo de la visite `public/territoire/visite-hic.webm`, et les preuves détaillées de l'Aqueduc dans `docs/aqueduc/`. Environ 10 min (6 min pour `ONLY=territoire`) ; demande `ffmpeg` et `ffprobe`. `ONLY=territoire` ou `ONLY=aqueduc` pour une seule série. `proofs:aqueduc` en est l'alias. |
 | `npm run bench:aqueduc` | Banc classique vs HTML-in-Canvas de l'environnement Aqueduc (20, 60, 120 étiquettes ; rotation, caméra immobile, scénario ; vue souterraine). Écrit `bench/results/aqueduc.csv` et `aqueduc-meta.json`, affichés sur `/bench`. Environ 12 min. Variables : `REPEAT`, `TAGS`, `MODES`, `SCALE`, `UNDERGROUND=0`. |
 | `npm run bench:aqueduc -- --quick` | Essai rapide du banc (une configuration par mode, phases courtes, environ 40 s) ; écrit dans le dossier temporaire du système, jamais dans `bench/results/`. |
 
@@ -146,7 +171,9 @@ npm run typecheck
 Vérification de bout en bout (Chromium de Playwright) contre un serveur de production : accueil
 avec et sans JavaScript, cloche des alertes, « À propos », changement d'environnement sans
 rechargement, Déneigement (décision, feux, fiche, nuit), panne de la météo, deux modes, vue
-souterraine, scénario, 390 px, bandeau sans l'API, repli, `/bench` :
+souterraine, scénario, Collecte (camions et fiches mobiles, fiche de tournée, optimiseur en worker,
+relecture et course fantôme, bacs oubliés et retours, carte des lenteurs, neige de la nuit), 390 px,
+bandeau sans l'API, repli, `/bench` :
 
 ```bash
 BASE_URL=http://localhost:3300 npx tsx tests/e2e/smoke.ts
@@ -197,8 +224,9 @@ docker compose up --build
 ```
 
 Image `node:22-alpine`, build standalone, utilisateur non root, `HEALTHCHECK` sur
-`/api/aqueduc/series`. Les données versionnées, les résultats du banc, les vignettes et la vidéo
-de `public/territoire/` y sont inclus. Le conteneur doit pouvoir joindre `api.weather.gc.ca` en
+`/api/aqueduc/series`. Les données versionnées (`data/aqueduc`, `data/territoire`, `data/collecte`,
+par `outputFileTracingIncludes`), les résultats du banc, les vignettes et la vidéo de
+`public/territoire/` y sont inclus. Le conteneur doit pouvoir joindre `api.weather.gc.ca` en
 HTTPS pour la météo (sinon « Météo indisponible »). Seule variable, facultative :
 `HIC_ORIGIN_TRIAL_TOKEN`. Sur Coolify : déployer le `Dockerfile` et renseigner le jeton si besoin.
 
@@ -206,18 +234,25 @@ HTTPS pour la météo (sinon « Météo indisponible »). Seule variable, facult
 
 - **Routes** (Next.js 16, App Router) : l'accueil `src/app/page.tsx` ; la scène persistante dans
   `src/app/carte/layout.tsx`, qui survit à la navigation entre `/carte/[env]` ; les API
-  `src/app/api/aqueduc/*` (réseau, série, flux SSE des capteurs) et `src/app/api/territoire/*`
-  (zones et feux, météo).
+  `src/app/api/aqueduc/*` (réseau, série, flux SSE des capteurs), `src/app/api/territoire/*`
+  (zones et feux, météo) et `src/app/api/collecte/*` (rues, tournées, résumé ; statiques).
 - **Environnements** (`src/client/territoire/modules/`) : chaque module apporte son cadrage, ses
   couches, ses surfaces HTML-in-Canvas, son panneau, sa fiche et son attribution ; il est monté à
   l'arrivée et démonté sans fuite au départ. Horloge, actions du visiteur et alertes sont communes
   (`src/client/territoire/store.ts`, `src/lib/territoire/`).
+- **Collecte** (`src/lib/collecte/`, `src/client/territoire/modules/collecte/`) : graphe des rues,
+  simulation des tournées et de leurs aléas, optimiseur (heuristique dans un Web Worker, jamais sur
+  le fil principal), relecture sur une horloge propre à la Collecte (l'horloge commune n'est jamais
+  déplacée). Les alertes et l'accueil lisent un résumé à part, sans charger les rues.
 - **HTML-in-Canvas** (`src/client/hic3d/`) : les inscriptions sont de vrais éléments React montés
   dans le canvas de MapLibre (`content="drawable"`), capturés dans le handler `paint`
   (`texElementSubImage2D`, en **restaurant l'état GL** que MapLibre garde en cache) et dessinés
   par une custom layer en `renderingMode: "3d"` qui partage le **tampon de profondeur** des
   bâtiments. `updateElementGeometry` reçoit une matrice projective 4×4 : le hit testing suit la
-  perspective ; des requêtes d'occlusion WebGL2 le complètent (voir CAPABILITIES.md).
+  perspective ; des requêtes d'occlusion WebGL2 le complètent (voir CAPABILITIES.md). Une surface
+  mobile (la fiche d'un camion) relit sa position à chaque image dessinée et ne redemande une image
+  que si elle a bougé d'au moins 0,5 px à l'écran ; son contenu n'est recapturé qu'au plus toutes
+  les 2 s, sauf à la sélection (recapture immédiate).
 - **Pièges** : dans la custom layer, la matrice à utiliser est
   `defaultProjectionData.mainMatrix` ; le worker de MapLibre 6 est servi tel quel par
   `/maplibre/[file]` (`setWorkerUrl`), Turbopack le réécrivait et relançait le rechargement à

@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { ENVS, isEnvId, LOT1_ENVS, type EnvId } from "@/lib/territoire/envs";
 import { BrandMark } from "@/client/territoire/shell/EnvIcon";
 import { AqueducSummary } from "./AqueducSummary";
+import { CollecteSummary } from "./CollecteSummary";
 
 /** Les environnements du lot 1 sont générés à la construction ; les autres répondent à la demande. */
 export function generateStaticParams() {
@@ -12,7 +13,7 @@ export function generateStaticParams() {
 
 type Params = Promise<{ env: string }>;
 
-/** Environnement de l'URL : 404 s'il n'existe pas, retour à l'accueil s'il est « À venir » (lot 2). */
+/** Environnement de l'URL : 404 s'il n'existe pas, retour à l'accueil s'il est « À venir » (lot 2b). */
 async function envOf(params: Params): Promise<EnvId> {
   const { env } = await params;
   if (!isEnvId(env)) notFound();
@@ -74,7 +75,7 @@ export default async function EnvPage({ params }: { params: Params }) {
   return (
     <>
       <SsrBar env={env} />
-      {env === "aqueduc" ? <AqueducSummary /> : <EnvSummary env={env} />}
+      {env === "aqueduc" ? <AqueducSummary /> : env === "collecte" ? <CollecteSummary /> : <EnvSummary env={env} />}
     </>
   );
 }

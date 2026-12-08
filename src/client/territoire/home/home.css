@@ -98,11 +98,12 @@ html:has(.tr-home) body {
 /* ---------------------------------------------------------------- environnements (vraies vignettes) */
 .tr-home-envs { margin-top: 40px; }
 .tr-home-envs > h2 { margin: 0 0 16px; font-size: var(--tr-text-lg); font-weight: 600; }
-/* rythme : les deux environnements ouverts en grand, ceux du lot 2 plus petits, sur une ligne */
+/* rythme : trois colonnes ; les trois environnements actifs sur la première ligne, ceux « À venir »
+   en dessous, plus discrets (image plus basse, fond atténué) */
 .tr-envcards-credit { margin: 12px 0 0; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
-.tr-envcards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
-.tr-envcard { position: relative; grid-column: span 3; display: flex; flex-direction: column; overflow: hidden; background: var(--tr-surface); border: 1px solid var(--tr-line); border-radius: var(--r-lg); box-shadow: var(--shadow-1); transition: border-color var(--tr-fast) var(--tr-ease); }
-.tr-envcard[data-soon] { grid-column: span 2; background: var(--tr-surface-2); box-shadow: none; }
+.tr-envcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.tr-envcard { position: relative; grid-column: span 1; display: flex; flex-direction: column; overflow: hidden; background: var(--tr-surface); border: 1px solid var(--tr-line); border-radius: var(--r-lg); box-shadow: var(--shadow-1); transition: border-color var(--tr-fast) var(--tr-ease); }
+.tr-envcard[data-soon] { background: var(--tr-surface-2); box-shadow: none; }
 .tr-envcard:not([data-soon]):hover { border-color: var(--tr-line-strong); }
 .tr-envcard:not([data-soon]):focus-within { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
 .tr-envcard-fig { margin: 0; }

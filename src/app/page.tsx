@@ -3,12 +3,13 @@ import { Home } from "@/client/territoire/home/Home";
 import { WeatherSummary } from "@/client/territoire/home/Weather";
 import "@/client/territoire/home/home.css";
 import { homeSnapshot, type Mode } from "@/lib/territoire/home";
+import { getCollecteData } from "@/server/collecte";
 import { getForecast } from "@/server/territoire/meteo";
 
 export const metadata: Metadata = {
   title: "Vue d'ensemble · Territoire · Trois-Rivières (démo non officielle)",
   description:
-    "Démo non officielle de gestion du territoire : alertes de la ville, environnements Aqueduc et Déneigement en 3D, météo d'Environnement Canada, données ouvertes et simulation.",
+    "Démo non officielle de gestion du territoire : alertes de la ville, environnements Aqueduc, Déneigement et Collecte en 3D, météo d'Environnement Canada, données ouvertes et simulation.",
 };
 
 /** Barre claire du navigateur, comme celle de l'accueil. */
@@ -26,7 +27,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // délai de 5 s au plus, cache de 30 min, échec gardé 90 s (pas d'attente à chaque requête) ;
   // dernière prévision reçue si ECCC ne répond plus, sinon null (neige simulée)
   const forecast = await getForecast();
-  // alertes : allAlerts(maintenant, aucune action, snowSource(prévision)), avec l'état de chaque environnement
-  const snapshot = homeSnapshot(Date.now(), [], forecast, m);
+  // alertes : allAlerts(maintenant, aucune action, snowSource(prévision), résumé de la collecte), avec
+  // l'état de chaque environnement ; le résumé (data/collecte/resume.json) est lu une fois, puis gardé
+  const snapshot = homeSnapshot(Date.now(), [], forecast, getCollecteData().resume, m);
   return <Home snapshot={snapshot} forecast={forecast} mode={m} weather={<WeatherSummary forecast={forecast} />} />;
 }

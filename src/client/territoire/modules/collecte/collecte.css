@@ -1,0 +1,207 @@
+/*
+ * Collecte : panneau (état, neige de la nuit, bacs oubliés, « Revoir la tournée », tournées du jour,
+ * tournée choisie, légende et carte des lenteurs), fiches
+ * des camions (dans la scène en HTML-in-Canvas, marqueurs en classique) et fiche d'une tournée avec son
+ * graphique des semaines. Jetons de territoire/theme.css ; rues par état comme la couche cl-streets
+ * (layers.ts) : à faire gris, en cours cobalt, faite vert ; retard en ambre (gravité « attention »).
+ */
+
+/* ---------------------------------------------------------------- panneau */
+@media (min-width: 721px) {
+  .cl-panel { width: 320px; }
+}
+.cl-panel .tr-envpanel-ops { display: grid; gap: 12px; }
+.cl-h { margin: 0 0 4px; font-size: var(--tr-text-sm); font-weight: 600; color: var(--tr-ink); }
+.cl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cl-status { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: var(--tr-text-sm); font-weight: 500; line-height: 1.4; }
+.cl-dot-s { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--state-ok); transform: translateY(-1px); }
+.cl-status[data-tone="critique"] { color: var(--sev-critique-text); }
+.cl-status[data-tone="critique"] .cl-dot-s { background: var(--sev-critique); }
+.cl-status[data-tone="attention"] { color: var(--sev-attention-text); }
+.cl-status[data-tone="attention"] .cl-dot-s { background: var(--sev-attention); }
+.cl-status[data-tone="info"] .cl-dot-s { background: var(--sev-info); }
+.cl-status[data-tone="off"] .cl-dot-s { background: var(--state-off); }
+
+/* hors des heures de collecte : la relecture, bien visible */
+.cl-review { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--tr-line); border-radius: var(--r-md); background: var(--tr-surface-2); }
+.cl-review-t { margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink-2); }
+
+/* neige de la nuit : une ligne et son détail, lien vers le Déneigement */
+.cl-snow { margin: 0; padding: 4px 8px; border-left: 3px solid var(--sev-info); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--sev-info-soft); font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink-2); }
+.cl-snow-t { font-weight: 600; color: var(--tr-ink); }
+.cl-snow a { color: var(--tr-accent); font-weight: 500; }
+.cl-snow a:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* bacs oubliés signalés : une section repliée, une rangée par bac (rue, équipe, heure ; action) */
+.cl-bins { border: 1px solid var(--tr-line); border-radius: var(--r-md); background: var(--tr-surface); }
+.cl-bins-s { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 10px; font-size: var(--tr-text-xs); font-weight: 600; color: var(--tr-ink); cursor: pointer; list-style: none; }
+.cl-bins-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-bins-n { flex: none; min-width: 20px; padding: 1px 6px; border-radius: var(--r-pill); background: var(--sev-attention-soft); color: var(--sev-attention-text); font-variant-numeric: tabular-nums; text-align: center; }
+.cl-bins-n[data-zero] { background: var(--state-ok-soft); color: var(--state-ok); font-weight: 500; }
+.cl-bins-s::-webkit-details-marker { display: none; }
+.cl-bins-s::before { content: ""; flex: none; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--tr-fast) var(--tr-ease); }
+.cl-bins[open] > .cl-bins-s::before { transform: rotate(45deg); }
+.cl-bins-s:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: -2px; border-radius: var(--r-md); }
+.cl-bins-list { max-height: 176px; margin: 0; padding: 0 10px 4px; overflow: auto; list-style: none; border-top: 1px solid var(--tr-line); }
+.cl-bin { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--tr-line); }
+.cl-bin:last-child { border-bottom: 0; }
+.cl-bin:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: -2px; }
+.cl-bin[data-focus] { margin: 0 -10px; padding: 6px 10px; background: var(--sev-attention-soft); }
+.cl-bin-where { display: grid; flex: 1; min-width: 0; }
+.cl-bin-street { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.cl-bin-m { font-size: 11px; line-height: 1.3; color: var(--tr-ink-2); font-variant-numeric: tabular-nums; }
+.cl-panel .tr-envpanel-ops .cl-bin-btn { flex: none; width: auto; min-height: 28px; padding: 0 8px; font-size: var(--tr-text-xs); }
+.cl-bin-done { flex: none; font-size: 11px; color: var(--state-ok); text-align: right; }
+
+/* tournées du jour : un tableau, une rangée par tournée, groupées par matière */
+.cl-today { padding: 8px 16px 12px; }
+.cl-table { width: 100%; border-collapse: collapse; font-size: var(--tr-text-xs); }
+.cl-table th,
+.cl-table td { height: 28px; padding: 0 4px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--tr-line); }
+.cl-table thead th { font-weight: 500; color: var(--tr-ink-2); }
+.cl-table th:first-child { padding-left: 0; text-align: left; }
+.cl-table td:last-child,
+.cl-table thead th:last-child { padding-right: 0; }
+.cl-table .aq-r { text-align: right; }
+.cl-group th { height: 28px; padding: 8px 0 0; vertical-align: bottom; font-weight: 600; color: var(--tr-ink); text-align: left; }
+.cl-group .aq-num { font-weight: 500; color: var(--tr-ink-3); }
+.cl-table tbody tr[data-selected] { background: var(--tr-accent-soft); }
+.cl-table tr[data-late] .cl-gap { font-weight: 600; color: var(--sev-attention-text); }
+.cl-row-btn { min-height: 24px; padding: 0; border: 0; background: none; font: 500 var(--tr-text-xs) var(--tr-font); color: var(--tr-accent); cursor: pointer; }
+.cl-row-btn:hover { text-decoration: underline; }
+.cl-row-btn:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* tournée choisie : semaine tracée et légende du parcours */
+.cl-tour { display: grid; gap: 8px; justify-items: start; padding: 8px 16px 12px; border-bottom: 1px solid var(--tr-line); }
+.cl-tour .cl-h { margin: 0; }
+.cl-tour-week { margin: 0; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.cl-tour-week b { font-weight: 600; color: var(--tr-ink); }
+.cl-tour .aq-btn { min-height: 28px; }
+.cl-hint { margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink-3); }
+.cl-route-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; font-size: var(--tr-text-xs); color: var(--tr-ink); }
+.cl-route-legend li { display: flex; align-items: center; gap: 6px; }
+/* mêmes traits que les couches cl-route : encre, plein en collecte, tirets à vide, chevrons de sens */
+.cl-sw-line { width: 18px; height: 3px; border-radius: 2px; background: var(--tr-ink); }
+.cl-sw-line[data-dead] { height: 0; border-top: 2px dashed var(--tr-ink); background: none; border-radius: 0; opacity: 0.75; }
+.cl-sw-arrow { width: 7px; height: 7px; margin: 0 4px; border-top: 2px solid var(--tr-ink); border-right: 2px solid var(--tr-ink); transform: rotate(45deg); }
+
+/* légende : rues et camions sur deux rangées, mention de simulation et attributions toujours visibles */
+.cl-legend { display: grid; gap: 3px; padding: 6px 16px 8px; }
+.cl-legend-row { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0; list-style: none; font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink); }
+.cl-legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cl-sw { flex: none; width: 16px; height: 3px; border-radius: 2px; }
+.cl-sw[data-state="todo"] { background: var(--state-off); }
+.cl-sw[data-state="current"] { background: var(--state-progress); }
+.cl-sw[data-state="done"] { background: var(--state-ok); }
+/* même symbole que la couche cl-trucks : point encre cerclé de blanc, d'ambre en retard */
+.cl-dot { flex: none; width: 10px; height: 10px; margin: 0 3px; border-radius: 50%; background: var(--tr-ink); box-shadow: 0 0 0 2px var(--tr-surface), 0 0 0 3px var(--tr-line-strong); }
+.cl-dot[data-late] { box-shadow: 0 0 0 2.5px var(--sev-attention); }
+/* même symbole que la couche cl-bins : point ambre cerclé de blanc */
+.cl-bin-dot { flex: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; background: var(--sev-attention); box-shadow: 0 0 0 1.5px var(--tr-surface), 0 0 0 2.5px var(--tr-line-strong); }
+/* carte des lenteurs : mêmes jetons que la couche cl-slow */
+.cl-sw[data-slow="0"] { height: 2px; background: var(--state-off); opacity: 0.6; }
+.cl-sw[data-slow="1"] { background: var(--sev-attention); }
+.cl-sw[data-slow="2"] { height: 4px; background: var(--state-active); }
+.cl-sw[data-slow="3"] { height: 5px; background: var(--sev-critique); }
+.cl-slow-toggle { margin: 0; }
+.cl-sim { font-weight: 500; color: var(--state-simulated); }
+.cl-sim-note { font-weight: 500; color: var(--state-simulated); }
+.cl-credit { margin: 0; font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink-3); }
+
+/* ---------------------------------------------------------------- fiches des camions */
+.cl-card { display: grid; grid-template-rows: auto auto auto; align-content: center; gap: 1px; margin: 0; padding: 6px 10px; border: 1.5px solid var(--tr-line-strong); border-radius: var(--r-md); background: var(--tr-surface); font-family: var(--tr-font); color: var(--tr-ink); text-align: left; white-space: nowrap; cursor: pointer; }
+.cl-card-t { overflow: hidden; font-size: 12px; font-weight: 600; line-height: 1.25; text-overflow: ellipsis; color: var(--tr-ink-2); }
+.cl-card-fig { font-size: 19px; font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; }
+.cl-card-sub { font-size: 11px; line-height: 1.25; color: var(--tr-ink-2); }
+.cl-card[data-late] { border-color: var(--sev-attention); }
+.cl-card[data-late] .cl-card-fig { color: var(--sev-attention-text); }
+.cl-card[aria-pressed="true"] { border-color: var(--tr-accent); box-shadow: inset 0 0 0 1px var(--tr-accent); }
+/* dans la scène : taille fixe, capturée telle quelle (aucune ombre hors de la surface) */
+.cl-card[drawable] { box-sizing: border-box; overflow: hidden; }
+.cl-card[drawable]:focus-visible { outline: none; border-color: var(--tr-focus); border-width: 3px; }
+/* marqueur DOM (mode classique) */
+.cl-pin { z-index: 1; }
+.cl-pin .cl-card { box-shadow: var(--shadow-1); }
+.cl-pin .cl-card:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- fiche d'une tournée */
+.cl-insp-status[data-tone="warn"] { color: var(--sev-attention-text); }
+.cl-insp-gap { margin: 0 0 12px; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.cl-insp-gap b { font-weight: 600; color: var(--tr-ink); }
+.cl-insp-gap[data-late] b { color: var(--sev-attention-text); }
+.cl-kv-h { margin: 12px 0 4px; }
+.cl-kv-sub { font-weight: 400; color: var(--tr-ink-2); font-size: var(--tr-text-xs); }
+
+/* durée par semaine : barres fines arrondies en haut, la semaine choisie à l'accent, plan en tirets */
+.cl-chart { margin: 0 0 8px; }
+.cl-chart-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.cl-chart-k { font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.cl-chart-v { font-size: var(--tr-text-lg); font-weight: 600; color: var(--tr-ink); }
+.cl-bars { position: relative; display: flex; align-items: stretch; gap: 2px; height: 88px; border-bottom: 1px solid var(--tr-line-strong); }
+.cl-bar { flex: 1; display: flex; align-items: flex-end; min-width: 0; padding: 0 3px; border: 0; background: none; cursor: pointer; }
+.cl-bar > span { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--state-off); transition: background-color var(--tr-fast) var(--tr-ease); }
+.cl-bar:hover > span { background: var(--tr-ink-3); }
+.cl-bar[aria-pressed="true"] > span { background: var(--tr-accent); }
+.cl-bar[data-projected] > span { background: repeating-linear-gradient(135deg, var(--state-off) 0 3px, color-mix(in srgb, var(--state-off) 45%, transparent) 3px 6px); }
+.cl-bar[data-projected][aria-pressed="true"] > span { background: repeating-linear-gradient(135deg, var(--tr-accent) 0 3px, color-mix(in srgb, var(--tr-accent) 45%, transparent) 3px 6px); }
+.cl-bar:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 1px; border-radius: 2px; }
+.cl-plan { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--tr-ink-2); pointer-events: none; }
+.cl-axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 11px; color: var(--tr-ink-3); }
+.cl-axis-plan { display: flex; align-items: center; gap: 4px; color: var(--tr-ink-2); }
+.cl-axis-plan::before { content: ""; width: 14px; border-top: 1px dashed var(--tr-ink-2); }
+.cl-kv > div { padding: 6px 0; }
+
+/* ---------------------------------------------------------------- relecture et course fantôme */
+.cl-replay-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cl-ghost-pick { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.cl-ghost-pick select { min-height: 28px; max-width: 168px; padding: 2px 6px; border: 1px solid var(--tr-line); border-radius: var(--r-sm); background: var(--tr-surface); font: 500 var(--tr-text-xs) var(--tr-font); color: var(--tr-ink); }
+.cl-ghost-pick select:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 1px; }
+.cl-replay { display: grid; gap: 8px; padding: 8px 16px 12px; border-bottom: 1px solid var(--tr-line); background: color-mix(in srgb, var(--tr-accent-soft) 55%, transparent); }
+.cl-replay .cl-h { margin: 0; color: var(--tr-accent); }
+.cl-replay > .aq-btn { justify-self: start; min-height: 28px; }
+.cl-replay-sub { margin: -4px 0 0; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.cl-replay-clock { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 8px; }
+.cl-replay-time { min-width: 52px; font-size: var(--tr-text-lg); font-weight: 600; color: var(--tr-ink); }
+.cl-play { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--tr-line); border-radius: 50%; background: var(--tr-surface); color: var(--tr-ink); cursor: pointer; }
+.cl-play:hover { border-color: var(--tr-line-strong); }
+.cl-play:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
+.cl-replay-range { width: 100%; min-width: 0; margin: 0; accent-color: var(--tr-accent); }
+.cl-replay-range:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
+.cl-replay-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cl-replay-opts .aq-seg button { padding: 2px 8px; font-size: var(--tr-text-xs); }
+.cl-replay-gap { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink); }
+.cl-replay-gap b { font-weight: 600; }
+.cl-replay-dur { color: var(--tr-ink-3); }
+.cl-ghost-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: color-mix(in srgb, var(--tr-accent) 45%, transparent); box-shadow: 0 0 0 1.5px var(--tr-surface); transform: translateY(1px); }
+/* mêmes symboles que la couche cl-replay */
+.cl-dot[data-replay] { box-shadow: 0 0 0 2.5px var(--tr-accent); }
+.cl-dot[data-ghost] { background: color-mix(in srgb, var(--tr-accent) 45%, transparent); box-shadow: 0 0 0 2px var(--tr-surface), 0 0 0 3px var(--tr-line); }
+/* fiche du camion rejoué : liseré d'accent */
+.cl-card[data-replay] { border-color: var(--tr-accent); }
+/* frise : étendue de la tournée rejouée et son curseur (la frise garde le curseur de l'horloge commune) */
+.cl-tl-replay { color: var(--tr-accent); }
+.cl-tl-band { position: absolute; top: 34%; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--tr-accent) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tr-accent) 45%, transparent); pointer-events: none; }
+.cl-tl-cursor { position: absolute; top: -5px; bottom: -5px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--tr-accent); }
+
+/* ---------------------------------------------------------------- optimiseur */
+.cl-opt { display: grid; gap: 8px; padding: 8px 16px 12px; border-bottom: 1px solid var(--tr-line); }
+.cl-opt .cl-h { margin: 0; }
+.cl-opt-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.cl-opt-row .aq-btn { min-height: 28px; }
+.cl-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tr-text-xs); color: var(--tr-ink); cursor: pointer; }
+.cl-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--tr-accent); }
+.cl-opt-status { margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink-2); }
+.cl-opt-status:empty { display: none; }
+.cl-opt-status[data-state="running"]::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--state-progress); animation: cl-pulse 1.2s ease-in-out infinite; }
+@keyframes cl-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .cl-opt-status[data-state="running"]::before { animation: none; } }
+.cl-cmp { width: 100%; border-collapse: collapse; font-size: var(--tr-text-xs); }
+.cl-cmp th,
+.cl-cmp td { padding: 4px 0 4px 6px; text-align: right; vertical-align: top; white-space: nowrap; border-bottom: 1px solid var(--tr-line); }
+.cl-cmp thead th { font-weight: 500; color: var(--tr-ink-2); }
+.cl-cmp tbody th { padding-left: 0; font-weight: 500; text-align: left; color: var(--tr-ink); white-space: normal; }
+.cl-cmp-opt { font-weight: 600; }
+.cl-cmp-d { display: block; font-size: 11px; font-weight: 500; color: var(--tr-ink-3); }
+.cl-cmp-d[data-sign="-"] { color: var(--state-ok); }
+.cl-cmp-d[data-sign="+"] { color: var(--sev-attention-text); }
+.cl-sw-line[data-opt] { height: 5px; background: var(--tr-accent); opacity: 0.6; }

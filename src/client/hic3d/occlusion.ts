@@ -8,7 +8,10 @@
  *    et on lance une requête d'occlusion WebGL limitée à ce pixel (scissor 1×1) ;
  *  - le verdict règle `pointer-events` de la surface : `none` si elle est masquée à cet endroit, le
  *    clic tombe alors sur la carte ;
- *  - au pointerdown, sans verdict récent et proche, l'évènement est bloqué (échec fermé).
+ *  - au pointerdown, sans verdict récent et proche, l'évènement est bloqué (échec fermé) ;
+ *  - surface qui bouge seule (`moving`) : le hit testing suit son placement courant (celui de la
+ *    dernière image) ; son verdict expire après VERDICT_MS et, tant que le pointeur reste sur elle,
+ *    il est renouvelé à chaque image passée la moitié de ce délai (un clic n'attend pas un verdict).
  * Focus : une surface masquée reste dans l'ordre de tabulation (lecteurs d'écran) ; quand elle
  * reçoit le focus, la caméra se recentre sur elle et elle est dessinée au travers des bâtiments
  * (rayons X).
@@ -117,6 +120,15 @@ export function useOcclusionHitTesting(canvas: HTMLCanvasElement, map: MlMap, la
       e.stopImmediatePropagation();
       ask(key, x, y);
     };
+    // surface mobile sous un pointeur immobile : verdict renouvelé avant qu'il n'expire (seulement
+    // quand une surface bouge ; une scène fixe n'est pas concernée)
+    const onRender = () => {
+      if (!pointer || inflight || !layerRef.current?.moving()) return;
+      const key = panelAt(pointer.x, pointer.y);
+      if (!key || !hooks.current.moving(key)) return;
+      if (verdict && verdict.key === key && verdict.scene === scene && Math.hypot(verdict.x - pointer.x, verdict.y - pointer.y) < VERDICT_PX / 2 && performance.now() - verdict.at < VERDICT_MS / 2) return;
+      ask(key, pointer.x, pointer.y);
+    };
     // focus clavier : recentrer la caméra si la surface n'est pas visible
     const onFocus = (e: FocusEvent) => {
       const key = (e.target as Element).closest?.<HTMLElement>("[data-panel]")?.dataset.panel;
@@ -131,12 +143,14 @@ export function useOcclusionHitTesting(canvas: HTMLCanvasElement, map: MlMap, la
     };
     const onBlur = () => map.triggerRepaint();
     map.on("move", onCamera);
+    map.on("render", onRender);
     window.addEventListener("pointermove", onMove, true);
     window.addEventListener("pointerdown", onDown, true);
     canvas.addEventListener("focusin", onFocus);
     canvas.addEventListener("focusout", onBlur);
     return () => {
       map.off("move", onCamera);
+      map.off("render", onRender);
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerdown", onDown, true);
       canvas.removeEventListener("focusin", onFocus);

@@ -5,7 +5,8 @@ import { actionsUpTo, atHour, dayStartOf } from "../src/lib/territoire/day";
 import { aqueducStore, currentIncident, isolatedAt } from "../src/client/aqueduc/store";
 import { closeValves, exploreFreely, startScenario } from "../src/client/aqueduc/scenarioController";
 import { attachScenario, syncIncident } from "../src/client/aqueduc/scenarioSync";
-import { act, backToNow, FORECAST_RETRY_MS, FORECAST_TTL_MS, forecastOf, loadForecast, offerForecast, seek, setFocus, setSpeed, simNow, territoireStore, undoLast } from "../src/client/territoire/store";
+import { act, backToNow, FORECAST_RETRY_MS, FORECAST_TTL_MS, forecastOf, loadForecast, loadResume, offerForecast, resumeOf, seek, setFocus, setSpeed, simNow, territoireStore, undoLast } from "../src/client/territoire/store";
+import type { ResumeData } from "../src/lib/collecte/run";
 import type { Forecast } from "../src/lib/territoire/meteo";
 
 /** 3 décembre 2026, minuit heure de l'Est : une autre journée que celle des tests de l'aqueduc. */
@@ -25,6 +26,7 @@ test("au départ : « maintenant », mode classique, aucune action ni sélection
   assert.deepEqual(s.actions, []);
   assert.equal(s.env, null);
   assert.equal(s.forecast, "chargement");
+  assert.equal(s.resume, "chargement");
   assert.equal(s.focus, null);
 });
 
@@ -239,4 +241,36 @@ test("offerForecast (accueil) : la prévision du serveur remplace une plus ancie
   offerForecast(null, 9);
   assert.equal(forecastOf(territoireStore.getState())?.issuedAt, "2026-12-03T13:00:00Z");
   assert.equal(territoireStore.getState().forecastAt, 7);
+});
+
+test("loadResume : résumé de la collecte demandé une fois, gardé ; un échec laisse null, nouvel essai après 30 s ; une requête à la fois", async () => {
+  const resume: ResumeData = { version: 2, daySets: [] };
+  const calls: string[] = [];
+  const replies: (ResumeData | "500")[] = ["500", resume];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    calls.push(String(url));
+    const r = replies.shift();
+    return r === "500" || r === undefined ? new Response("erreur", { status: 500 }) : Response.json(r);
+  }) as typeof fetch;
+  try {
+    territoireStore.setState({ resume: "chargement" });
+    assert.equal(resumeOf(territoireStore.getState()), null);
+    const T = 2_000_000_000_000;
+    const a = loadResume(T);
+    assert.equal(loadResume(T), a, "une seule requête à la fois");
+    await a;
+    assert.deepEqual(calls, ["/api/collecte/resume"]);
+    assert.equal(territoireStore.getState().resume, null);
+    await loadResume(T + FORECAST_RETRY_MS - 1);
+    assert.equal(calls.length, 1, "pas de nouvel essai avant 30 s");
+    await loadResume(T + FORECAST_RETRY_MS);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(resumeOf(territoireStore.getState()), resume);
+    // obtenu : plus jamais redemandé
+    await loadResume(T + 10 * FORECAST_RETRY_MS);
+    assert.equal(calls.length, 2);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

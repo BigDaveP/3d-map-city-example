@@ -9,7 +9,10 @@
  *   référence (secteurs et étiquettes de capteurs dessinés dans la scène).
  * - Déneigement : 23:30, décision par défaut (les trois zones en vigueur), feux allumés, capturés dans
  *   la phase haute du clignotement.
- * - Collecte, Zonage, Évaluation (lot 2) : le fond de carte de leur secteur, sans couche ni marquage,
+ * - Collecte : 10:00 de la journée de référence en mode HTML-in-Canvas, au cadrage des secteurs du jour :
+ *   rues du jour par état, camions en tournée et leurs fiches dans la scène (fiches capturées). La carte
+ *   se redessine sans cesse (fiches mobiles) : on attend un délai fixe plutôt que l'événement `idle`.
+ * - Zonage, Évaluation (« À venir ») : le fond de carte de leur secteur, sans couche ni marquage,
  *   désaturé. La mention « À venir » est dans la carte de l'accueil, pas dans l'image.
  *
  * L'horloge est épinglée par `window.__territoire.store` ; la barre, le panneau, le sélecteur, la frise
@@ -37,10 +40,8 @@ const HIDE_SHELL = `
 
 type Camera = { center: [number, number]; zoom: number; pitch: number; bearing: number };
 
-/** Secteurs du lot 2 : une partie de la ville chacun (fond de carte seul). */
-const BASE_CAMERAS: Record<"collecte" | "zonage" | "evaluation", Camera> = {
-  // quartiers résidentiels de Trois-Rivières-Ouest
-  collecte: { center: [-72.596, 46.336], zoom: 14.6, pitch: 50, bearing: -20 },
+/** Secteurs « À venir » : une partie de la ville chacun (fond de carte seul). */
+const BASE_CAMERAS: Record<"zonage" | "evaluation", Camera> = {
   // centre-ville, vue plus haute que celle de l'aqueduc
   zonage: { center: [-72.5436, 46.3446], zoom: 14.4, pitch: 45, bearing: -25 },
   // Cap-de-la-Madeleine, lots et bâtiments
@@ -155,6 +156,29 @@ async function deneigement(b: Browser) {
   await ctx.close();
 }
 
+async function collecte(b: Browser) {
+  const { ctx, p } = await open(b, "/carte/collecte?mode=hic");
+  await p.waitForFunction(() => (window as any).__territoire?.collecte, null, { timeout: 45_000 });
+  await setClock(p, atHour(SCENARIO_DAY, "10:00"));
+  await p.evaluate(() => {
+    const w = window as any;
+    w.__territoire.map.jumpTo(w.__territoire.collecte.camera());
+  });
+  const ok = await p
+    .waitForFunction(() => {
+      const w = window as any;
+      const keys = [...document.querySelectorAll<HTMLElement>('[data-panel^="truck:"]')].map((e) => e.dataset.panel!);
+      return w.__territoire.store.getState().api === "active" && keys.length > 0 && keys.every((k) => w.__territoire.hic.captures(k) >= 1);
+    }, null, { timeout: 30_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!ok) throw new Error("collecte : HTML-in-Canvas inactif ou fiches des camions non capturées");
+  // tuiles et fiches : la carte ne passe jamais au repos tant que des fiches bougent
+  await p.waitForTimeout(6000);
+  await save("collecte", await encode(b, await p.screenshot(), false));
+  await ctx.close();
+}
+
 async function lot2(b: Browser) {
   const { ctx, p } = await open(b, "/carte/deneigement?mode=classic");
   await p.waitForFunction(() => (window as any).__territoire?.snow, null, { timeout: 45_000 });
@@ -163,7 +187,7 @@ async function lot2(b: Browser) {
     const map = (window as any).__territoire.map;
     for (const l of map.getStyle().layers) if (l.id.startsWith("dn-") || l.id.startsWith("aq-")) map.setLayoutProperty(l.id, "visibility", "none");
   });
-  for (const env of ["collecte", "zonage", "evaluation"] as const) {
+  for (const env of ["zonage", "evaluation"] as const) {
     await p.evaluate((cam) => (window as any).__territoire.map.jumpTo(cam), BASE_CAMERAS[env]);
     await idle(p);
     await p.waitForTimeout(1500);
@@ -177,6 +201,7 @@ const b = await chromium.launch();
 try {
   await aqueduc(b);
   await deneigement(b);
+  await collecte(b);
   await lot2(b);
 } finally {
   await b.close();

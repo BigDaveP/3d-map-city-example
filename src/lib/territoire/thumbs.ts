@@ -1,9 +1,11 @@
 /**
  * Vignettes des environnements : captures de la scène 3D (accueil et sélecteur), produites par
- * `npm run thumbs:territoire` (scripts/territoire-thumbs.ts) dans public/territoire. Lot 1 : la vue
- * de l'environnement dans un état réel de la journée ; lot 2 : le fond de carte de son secteur,
- * désaturé (la mention « À venir » est dans la carte, pas dans l'image). Module pur.
+ * `npm run thumbs:territoire` (scripts/territoire-thumbs.ts) dans public/territoire. Environnements
+ * actifs : la vue de l'environnement dans un état réel de la journée, avec une légende d'un chiffre ;
+ * « À venir » : le fond de carte de son secteur, désaturé (la mention est dans la carte, pas dans
+ * l'image). Module pur.
  */
+import { COSTS } from "../collecte/costs";
 import type { EnvId } from "./envs";
 
 export interface Thumb {
@@ -39,7 +41,13 @@ export const THUMBS: Record<EnvId, Thumb> = {
     alt: "Vue 3D de la ville à 23 h 30 : les trois zones de stationnement de nuit en vigueur, feux d'interdiction allumés",
     caption: `${nf(LIGHTS_TOTAL)} feux allumés à 23 h 30 (simulé)`,
   },
-  collecte: { src: "/territoire/mini-collecte.webp", width: W, height: H, alt: "Fond de carte de la ville, en gris", caption: null },
+  collecte: {
+    src: "/territoire/mini-collecte.webp",
+    width: W,
+    height: H,
+    alt: "Vue 3D de quartiers de Trois-Rivières à 10 h : rues du jour colorées selon l'avancement de la collecte, camions simulés et leurs fiches dans la scène",
+    caption: `${COSTS.fleet.ordures + COSTS.fleet.recyclage} camions en tournée à 10 h (simulé)`,
+  },
   zonage: { src: "/territoire/mini-zonage.webp", width: W, height: H, alt: "Fond de carte du centre-ville, en gris", caption: null },
   evaluation: { src: "/territoire/mini-evaluation.webp", width: W, height: H, alt: "Fond de carte d'un quartier résidentiel, en gris", caption: null },
 };

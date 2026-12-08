@@ -4,6 +4,8 @@
  * Module pur : la page, l'accueil et les tests le lisent.
  */
 import { CITY, SIM_CREDIT } from "../aqueduc/city";
+import { COSTS, HAZARDS } from "../collecte/costs";
+import { ROTATION } from "../collecte/resume";
 import { DAY_TIMES } from "./day";
 import type { EnvId } from "./envs";
 import { METEO_ATTRIBUTION, SNOW_THRESHOLD_CM } from "./meteo";
@@ -16,26 +18,49 @@ export const ZONES_ATTRIBUTION = "Zones de stationnement de nuit : Ville de Troi
 export const BASEMAP_ATTRIBUTION = "Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap";
 
 /**
- * Crédits des vignettes de l'accueil : ce sont de vraies captures du fond de carte, des conduites et
- * des zones de stationnement de nuit, donc leurs attributions s'affichent sous les cartes.
+ * Crédits des vignettes de l'accueil : ce sont de vraies captures du fond de carte, des conduites, des
+ * zones de stationnement de nuit et des rues de la collecte (avec ses camions simulés), donc leurs
+ * attributions s'affichent sous les cartes.
  */
-export const THUMBS_CREDIT = `Vignettes : ${BASEMAP_ATTRIBUTION} · Conduites et zones : Ville de Trois-Rivières, Données Québec, CC-BY 4.0`;
+export const THUMBS_CREDIT = `Vignettes : ${BASEMAP_ATTRIBUTION} · Conduites et zones : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 · Rues et adresses de la collecte : AQréseau et RQA, MRNF, CC-BY 4.0 ; camions simulés`;
 
 /** Les quatre lignes d'attribution affichées là où les données apparaissent. */
 export const ATTRIBUTIONS = [CITY.attribution.split(" · ")[0], ZONES_ATTRIBUTION, METEO_ATTRIBUTION, BASEMAP_ATTRIBUTION] as const;
+
+/** Réseau routier et adresses de la Collecte (MRNF, CC-BY 4.0), affichés avec ses données. */
+export const ROADS_ATTRIBUTION = "Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0";
+export const ADDRESSES_ATTRIBUTION = "Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0";
+/** Les attributions de la Collecte, en plus du fond de carte (lignes de « À propos » et du contrôle de la carte). */
+export const COLLECTE_ATTRIBUTIONS = [ROADS_ATTRIBUTION, ADDRESSES_ATTRIBUTION] as const;
+/** Ligne courte du pied du panneau de la Collecte (la complète : attribution de la carte, « À propos »). */
+export const COLLECTE_SHORT_ATTRIBUTION = "AQréseau et RQA (MRNF), CC-BY 4.0";
+/**
+ * Les deux attributions de la Collecte en une ligne, pour le contrôle d'attribution de la carte : en
+ * entier, elles débordent sur deux lignes à 1440 px et passent sous le sélecteur d'environnement. Les
+ * lignes complètes restent dans « À propos » et dans le bandeau de la vidéo de la visite ; le pied du
+ * panneau de la Collecte n'en garde que la ligne courte (`COLLECTE_SHORT_ATTRIBUTION`).
+ */
+export const COLLECTE_MAP_ATTRIBUTION = "Réseau routier (AQréseau) et adresses (RQA) : ministère des Ressources naturelles et des Forêts, CC-BY 4.0";
+/** Mention des données simulées de la collecte, courte, pour le contrôle d'attribution de la carte. */
+export const COLLECTE_MAP_SIM_CREDIT = "Camions, tournées et bacs : simulation";
+/** Mention des données simulées de la collecte. */
+export const COLLECTE_SIM_CREDIT = "Camions, tournées, aléas et bacs par côté de rue : simulation";
 
 /** Mention des données simulées du déneigement (contrôle d'attribution, vidéo de la visite). */
 export const SNOW_SIM_CREDIT = "Feux, ressources et avancement : simulation";
 
 /**
- * Crédits de la vidéo de la visite (accueil, Aqueduc, Déneigement) : l'union des attributions
- * affichées pendant la visite, puis les deux mentions de simulation. Bandeau sous l'image et légende
- * de la vidéo du visiteur sans l'API.
+ * Crédits de la vidéo de la visite (accueil, Aqueduc, Déneigement, Collecte) : l'union des
+ * attributions affichées pendant la visite (réseau routier et adresses de la Collecte en entier),
+ * puis les trois mentions de simulation. Bandeau sous l'image et légende de la vidéo du visiteur sans
+ * l'API.
  */
 export const VISIT_CREDITS = [
   `${ATTRIBUTIONS[0]} · ${ZONES_ATTRIBUTION}`,
   `${METEO_ATTRIBUTION} · ${BASEMAP_ATTRIBUTION}`,
-  `${SIM_CREDIT} · ${SNOW_SIM_CREDIT}`,
+  ROADS_ATTRIBUTION,
+  ADDRESSES_ATTRIBUTION,
+  `${SIM_CREDIT} · ${SNOW_SIM_CREDIT} · ${COLLECTE_MAP_SIM_CREDIT}`,
 ] as const;
 
 export interface Source {
@@ -79,6 +104,24 @@ export const SOURCES: Source[] = [
     use: "Conditions actuelles, prévision et neige des prochaines 36 h (accueil, Déneigement)",
   },
   {
+    dataset: "Réseau routier AQréseau (Adresses Québec)",
+    publisher: "Ministère des Ressources naturelles et des Forêts",
+    licence: "CC-BY 4.0",
+    licenceHref: CC_BY,
+    href: "https://www.donneesquebec.ca/recherche/dataset/adresses-quebec",
+    linkLabel: "Données Québec",
+    use: "Rues, classes de rue et noms de rue de l'environnement Collecte",
+  },
+  {
+    dataset: "Référentiel québécois des adresses (RQA)",
+    publisher: "Ministère des Ressources naturelles et des Forêts",
+    licence: "CC-BY 4.0",
+    licenceHref: CC_BY,
+    href: "https://www.donneesquebec.ca/recherche/dataset/referentiel-quebecois-des-adresses",
+    linkLabel: "Données Québec",
+    use: "Adresses de Trois-Rivières, d'où la Collecte estime le nombre de bacs de chaque côté de rue",
+  },
+  {
     dataset: "Fond de carte (style « liberty »)",
     publisher: "OpenFreeMap, OpenMapTiles, contributeurs OpenStreetMap",
     licence: "ODbL (données OpenStreetMap)",
@@ -99,14 +142,19 @@ export const REALITY: Record<EnvId, { real: string; simulated: string }> = {
     real: "Les trois zones de stationnement de nuit ; la prévision d'Environnement Canada quand elle annonce de la neige.",
     simulated: "Feux d'interdiction (inspirés du système de la Ville de Québec), ressources, avancement, neige quand la prévision réelle n'en annonce pas assez.",
   },
-  collecte: { real: "Rien : aucun jeu ouvert de collecte n'a été trouvé.", simulated: "Secteurs et horaires (lot 2, à venir)." },
-  zonage: { real: "Les 1 666 zones du règlement de zonage (lot 2, à venir).", simulated: "Rien : consultation seulement." },
-  evaluation: { real: "Le rôle d'évaluation foncière 2026, caviardé (lot 2, à venir).", simulated: "Rien : consultation seulement, aucune réidentification." },
+  collecte: {
+    real: "Le réseau routier (AQréseau) et les adresses (RQA) de Trois-Rivières. Aucun jeu ouvert de collecte n'a été trouvé : rien d'autre n'est réel.",
+    simulated:
+      "Camions, secteurs, tournées et parcours ; aléas de chaque semaine (rues fermées, bacs oubliés, ralentissements, heure de la pause prévue, panne rare) ; bacs par côté de rue, estimés à partir des adresses ; sites du garage et de dépôt ; rotation des aléas sur 8 semaines ; la collecte a lieu chaque jour dans la démo.",
+  },
+  zonage: { real: "Les 1 666 zones du règlement de zonage (lot 2b, à venir).", simulated: "Rien : consultation seulement." },
+  evaluation: { real: "Le rôle d'évaluation foncière 2026, caviardé (lot 2b, à venir).", simulated: "Rien : consultation seulement, aucune réidentification." },
 };
 
 /** Constantes de la journée de démo, documentées (spec 5.2) ; heures locales de Trois-Rivières. */
 export const DEMO_CONSTANTS: { label: string; value: string }[] = [
   { label: "Levée automatique de l'interdiction de la nuit", value: DAY_TIMES.banEnd },
+  { label: "Début de la collecte : départ de toutes les tournées du jour", value: DAY_TIMES.collecteStart },
   { label: "Prévision de neige et alerte « décider l'interdiction »", value: DAY_TIMES.forecastAt },
   { label: "Décision par défaut de la direction (simulé), si le visiteur n'a pas décidé", value: DAY_TIMES.defaultDecisionAt },
   { label: "Bris de conduite au centre-ville (scénario de l'aqueduc)", value: DAY_TIMES.breakAt },
@@ -123,4 +171,43 @@ export const TRY_IT = [
   "Dans l'Aqueduc, lancer le scénario de bris et fermer les vannes dans la coupe sous la rue.",
   "Passer de l'Aqueduc au Déneigement avec le sélecteur : la carte ne se recharge pas.",
   "Déplacer le curseur de la frise de 24 h : alertes et états suivent l'heure simulée.",
+  "Dans la Collecte, à 10 h : cliquer la fiche d'un camion dans la scène, lancer l'optimiseur, puis rejouer la tournée contre le fantôme du parcours optimisé.",
+];
+
+const nf = (n: number) => n.toLocaleString("fr-CA");
+const pct = (x: number) => `${Math.round(x * 100)} %`;
+
+/**
+ * Ce que la Collecte simule, en phrases (spec 5.8) : chaque phrase porte « Simulation ».
+ */
+export const COLLECTE_SIMULATED = [
+  "Simulation : la collecte a lieu chaque jour dans la démo, de 7 h à la fin des tournées. Les secteurs suivent cinq jeux, de lundi à vendredi ; samedi reprend lundi et dimanche reprend mardi.",
+  "Simulation : les camions, les secteurs et les parcours de la Ville. Le parcours planifié est une heuristique de proche en proche, raisonnable mais pas optimale. L'optimiseur (heuristique, sans garantie d'optimum) part aussi de l'ordre des rues de ce parcours, roulé au plus court en temps : sans « éviter les virages à gauche », son résultat ne dure jamais plus longtemps que le parcours planifié ; les sites du garage et de dépôt sont placés dans des zones industrielles plausibles, pas aux emplacements réels.",
+  "Simulation : les bacs par côté de rue sont estimés à partir des adresses du RQA (numéros civiques distincts du côté, divisés par 1,6).",
+  `Simulation : les aléas de chaque semaine, tirés d'une graine par tournée : de 0 à ${HAZARDS.maxBlocked} rues fermées pendant ${HAZARDS.closureSeconds / 3600} h, de 0 à ${HAZARDS.maxForgotten} bacs oubliés, ${pct(HAZARDS.slowShare[0])} à ${pct(HAZARDS.slowShare[1])} des rues ralenties de ${pct(HAZARDS.slowFactor[0])} à ${pct(HAZARDS.slowFactor[1])}, et rarement une panne (bris mécanique) : une chance de ${pct(HAZARDS.breakdown.chance)} par tournée et par semaine (30 des 600 cases de la rotation), le camion s'arrête de ${HAZARDS.breakdown.minutes[0]} à ${HAZARDS.breakdown.minutes[1]} min à un moment de sa tournée (« Panne — arrêt 47 min » sur sa fiche). Le tirage de la panne est salé pour que la matinée de démo de référence, le mardi 24 novembre 2026, en ait une (data/collecte/SOURCE.md). La pause de ${COSTS.pause.seconds / 60} min de l'équipe n'est pas un aléa : elle est prévue au plan à ${COSTS.pause.plannedAfterH} h 00 de tournée, et l'équipe la prend entre 2 h 45 et 3 h 15 selon la semaine. Les graines tournent sur ${ROTATION} semaines : on compte les semaines sans interruption depuis le lundi 1er janvier 2024, et la case est ce compte modulo ${ROTATION} (un numéro de semaine ISO ferait se suivre deux semaines de même case au passage d'une année de 53 semaines) ; « il y a ${ROTATION} semaines » tombe sur la case de cette semaine et en reprend les aléas ; la fiche le montre dans l'historique, la course fantôme ne le propose pas.`,
+  "Simulation : la relecture et la course fantôme ont leur propre horloge (1 min/s, 10 min/s ou 1 h/s de tournée par seconde) et ne déplacent jamais l'horloge commune. Pour cette semaine, la relecture s'arrête à l'heure actuelle : la suite n'a pas encore eu lieu. Le fantôme est la même tournée une autre semaine (même matière, même secteur ; le recyclage à deux semaines d'écart), ou le parcours optimisé roulé sous les aléas de la semaine rejouée : mêmes rues ralenties, même pause, mêmes bacs oubliés et mêmes rues fermées pendant la même fenêtre. L'écart se mesure en minutes, à avancement égal : au même temps écoulé depuis le départ, la part du travail prévu (roulage, collecte, vidages et pause, à leur durée nominale ; rien pendant un contournement, un retour ou une panne) que chaque camion a accomplie, comptée en minutes du plan du camion rejoué. Il varie au plus d'environ une minute par minute et vaut l'écart des fins une fois les deux camions rentrés.",
+  "Simulation : les bacs oubliés sont des signalements citoyens simulés (311), datés du passage du camion sur leur côté de rue. « Planifier un retour » n'est possible qu'après ce passage : le camion y retourne en chemin, ce qui allonge sa tournée.",
+  "Simulation : la carte des lenteurs additionne, rue par rue, le temps perdu sur les 8 semaines simulées de chaque tournée du jour (4 passages en recyclage), par rapport au passage le plus rapide de la même rue dans le même sens et du même côté. L'historique est rejoué sans neige : seuls les ralentissements tirés pour chaque semaine y comptent. Ni un bac oublié, ni un contournement, ni les arrêts (pauses des équipes, vidages) n'y comptent : la carte montre des rues lentes, pas des équipes. Écart voulu à la conception, qui parlait d'arrêts longs : aucun classement des équipes.",
+  `Simulation : les retards. Une tournée est en retard quand sa fin projetée (aléas et retours planifiés compris) dépasse de plus de ${COSTS.lateAlertMinutes} min la fin de son plan nominal : le parcours sans aléa, avec la pause de ${COSTS.pause.seconds / 60} min prévue à ${COSTS.pause.plannedAfterH} h 00 de tournée et la neige de la nuit connue à 7 h. La pause étant prévue, les aléas d'une semaine seuls restent sous ce seuil, sauf une panne : une tournée en panne passe en retard au début de la panne (avant, personne ne la connaît), soit 5 % des cases de la rotation. Des retours planifiés sur des bacs oubliés peuvent aussi le faire passer. Les exécutions restent plausibles (décision C5) : écart au plan nominal médian de 8 min, jamais plus de 60 min sans panne, aucune au-delà de 9 h ; une panne peut ajouter jusqu'à ${HAZARDS.breakdown.minutes[1]} min à cet écart (74 min au plus dans l'historique).`,
+] as const;
+
+/** Constantes de la collecte (spec 5.1, 5.8, décisions C3 à C6 et C12), lues dans `COSTS` (source unique). */
+export const COLLECTE_CONSTANTS: { label: string; value: string }[] = [
+  { label: "Vitesse de roulage : rue locale, collectrice, artère", value: `${COSTS.driveKmh.local}, ${COSTS.driveKmh.collectrice} et ${COSTS.driveKmh.artere} km/h` },
+  { label: "Vitesse d'un arrêt à l'autre, sur les passages qui ramassent", value: `${COSTS.serviceKmh} km/h` },
+  { label: "Arrêt par bac : bras automatisé (recyclage), chargement arrière (ordures)", value: `${COSTS.stopSeconds.bras} s et ${COSTS.stopSeconds.arriere} s` },
+  { label: "Virage à gauche ; demi-tour (seulement au bout d'un cul-de-sac, ou dans un virage en épingle de plus de 165° à un nœud sans autre sortie)", value: `+${COSTS.leftTurnSeconds} s ; +${COSTS.uTurnSeconds} s` },
+  { label: "Capacité d'un camion : ordures, recyclage", value: `${nf(COSTS.capacity.ordures)} et ${nf(COSTS.capacity.recyclage)} bacs` },
+  { label: "Vidage : aller et retour au site de dépôt par le réseau, plus le temps sur place", value: `${COSTS.unloadOnSiteSeconds / 60} min sur place` },
+  { label: "Camions par jour : ordures (chargement arrière), recyclage (bras automatisé)", value: `${COSTS.fleet.ordures} et ${COSTS.fleet.recyclage}` },
+  { label: "Recyclage aux deux semaines : un jeu pour les semaines paires du compte depuis le 1er janvier 2024, un pour les impaires", value: `${COSTS.recyclageParities} jeux par jour` },
+  { label: "Rotation des aléas", value: `${ROTATION} semaines` },
+  { label: "Pause de l'équipe, prévue au plan (pas un aléa)", value: `${COSTS.pause.seconds / 60} min à ${COSTS.pause.plannedAfterH} h 00 de tournée` },
+  { label: "Alerte de retard : au-delà du plan nominal, pause prévue et neige de la nuit comprises", value: `+${COSTS.lateAlertMinutes} min` },
+  {
+    label: `Neige de la nuit, dans les zones dont l'interdiction était en vigueur, jusqu'à ${COSTS.snow.untilHour} h`,
+    value: `vitesses × ${String(COSTS.snow.speedFactor).replace(".", ",")}, arrêts × ${String(COSTS.snow.stopFactor).replace(".", ",")}`,
+  },
+  { label: "Carburant (estimation) : par km roulé, par heure de collecte ou au ralenti", value: `${String(COSTS.fuel.litresPerKm).replace(".", ",")} L/km ; ${String(COSTS.fuel.litresPerHour.toFixed(1)).replace(".", ",")} L/h` },
+  { label: "CO₂ (estimation) par litre de diesel", value: `${String(COSTS.co2KgPerLitre).replace(".", ",")} kg` },
 ];

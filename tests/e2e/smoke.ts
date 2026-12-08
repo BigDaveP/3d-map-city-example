@@ -12,7 +12,11 @@
  *   (HTML-in-Canvas) à 10:30, à 23:30 avec les zones A et B en vigueur (feux allumés en phase haute,
  *   puis basse du clignotement), puis la fiche de la zone A ;
  *   SHOT_DN_METEO_OFF / SHOT_DN_SNOW=chemin.png : Déneigement (classique) à 23:30, météo en panne,
- *   puis jour de neige réel avec avertissement.
+ *   puis jour de neige réel avec avertissement ;
+ *   SHOT_CL_OPT / SHOT_CL_OPTROUTE / SHOT_CL_GHOST=chemin.png : Collecte à 10:00, comparaison après
+ *   l'optimiseur, parcours optimisé tracé, relecture avec le fantôme de la semaine dernière ;
+ *   SHOT_CL_BINS / SHOT_CL_SLOW / SHOT_CL_SNOW=chemin.png : Collecte à 10:30, bacs oubliés avec
+ *   « Planifier un retour », carte des lenteurs, puis la note de neige à 08:00.
  * Chaque page de l'application a son horloge épinglée à 12:00 de la journée de référence
  * (`pin`) : les vérifications ne dépendent pas de l'heure du lancement.
  * Sortie : une ligne OK/ÉCHEC par point de contrôle ; code de sortie 1 si un échec.
@@ -21,7 +25,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { chromium, type Browser, type Page } from "playwright";
 import { SCENARIO_DAY } from "../../src/lib/aqueduc/scenario";
-import { atHour } from "../../src/lib/territoire/day";
+import { atHour, dayStartOf } from "../../src/lib/territoire/day";
 import { parseCityPage } from "../../src/lib/territoire/meteo";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -116,19 +120,56 @@ async function ssrWithoutJs(b: Browser) {
   const dn = await p.goto(`${BASE}/carte/deneigement`);
   const dnText = await p.locator("body").innerText();
   check("/carte/deneigement sans JavaScript : 200, titre et résumé", dn?.status() === 200 && (await p.locator("h1").innerText()).includes("Déneigement") && /Zones de stationnement de nuit/.test(dnText), String(dn?.status()));
+  const cl = await p.goto(`${BASE}/carte/collecte`);
+  const clText = await p.locator("body").innerText();
+  const clRows = await p.locator(".aq-table tbody tr").count();
+  check(
+    "/carte/collecte sans JavaScript : 200, titre, 15 tournées du jour, « Simulation », attributions AQréseau et RQA",
+    cl?.status() === 200 &&
+      (await p.locator("h1").innerText()).includes("Collecte") &&
+      clRows === 15 &&
+      clText.includes("Simulation") &&
+      clText.includes("Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0") &&
+      clText.includes("Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0") &&
+      (await p.locator('nav a[href="/carte/collecte"]').count()) === 1,
+    `${cl?.status()} ${clRows} tournées`,
+  );
+  // bacs oubliés du résumé : les comptes de l'alerte du jour de l'accueil (rendus par le serveur à la
+  // même heure ; un second essai si une minute a basculé entre les deux pages)
+  const forgottenSame = async () => {
+    const row = ((await p.locator("[data-testid=cl-forgotten]").innerText().catch(() => "")) || "").trim();
+    const home = await (await fetch(`${BASE}/`)).text();
+    const title = /\d+ (?:bac oublié signalé|bacs oubliés signalés) dans \d+ tournées? \(simulé\)/.exec(home)?.[0] ?? "Aucun";
+    return { row, title, ok: row === title };
+  };
+  let fg = await forgottenSame();
+  if (!fg.ok) {
+    await p.reload();
+    fg = await forgottenSame();
+  }
+  check("/carte/collecte sans JavaScript : bacs oubliés signalés = comptes de l'alerte du jour de l'accueil (bacs et tournées, pas le nombre d'alertes)", fg.ok, `résumé « ${fg.row} », accueil « ${fg.title} »`);
   await ctx.close();
 }
 
-/** Routes : `/` est l'accueil (?mode transmis aux liens des vues 3D), un environnement inconnu répond 404, un environnement du lot 2 renvoie à `/`. */
+/** Routes : `/` est l'accueil (?mode transmis aux liens des vues 3D), un environnement inconnu répond 404, un environnement « À venir » renvoie à `/`. */
 async function routes() {
   console.log("\n== routes");
   const root = await fetch(`${BASE}/?mode=hic`, { redirect: "manual" });
   const html = await root.text();
-  check("/ → 200 (accueil), ?mode=hic transmis aux liens des vues 3D", root.status === 200 && html.includes('href="/carte/aqueduc?mode=hic"') && html.includes('href="/carte/deneigement?mode=hic"'), String(root.status));
+  check(
+    "/ → 200 (accueil), ?mode=hic transmis aux liens des vues 3D (Aqueduc, Déneigement, Collecte)",
+    root.status === 200 && html.includes('href="/carte/aqueduc?mode=hic"') && html.includes('href="/carte/deneigement?mode=hic"') && html.includes('href="/carte/collecte?mode=hic"'),
+    String(root.status),
+  );
   const unknown = await fetch(`${BASE}/carte/inconnu`, { redirect: "manual" });
   check("/carte/inconnu → 404", unknown.status === 404, String(unknown.status));
-  const soon = await fetch(`${BASE}/carte/collecte`, { redirect: "manual" });
-  check("/carte/collecte (lot 2, « À venir ») → redirection vers /", soon.status === 307 && soon.headers.get("location") === "/", `${soon.status} ${soon.headers.get("location")}`);
+  const collecte = await fetch(`${BASE}/carte/collecte`, { redirect: "manual" });
+  check("/carte/collecte (environnement actif) → 200", collecte.status === 200, String(collecte.status));
+  const soon = await fetch(`${BASE}/carte/zonage`, { redirect: "manual" });
+  check("/carte/zonage (« À venir ») → redirection vers /", soon.status === 307 && soon.headers.get("location") === "/", `${soon.status} ${soon.headers.get("location")}`);
+  const resume = await fetch(`${BASE}/api/collecte/resume`);
+  const body = (await resume.json().catch(() => null)) as { daySets?: unknown[] } | null;
+  check("/api/collecte/resume → 200, résumé des 15 jeux de secteurs", resume.status === 200 && body?.daySets?.length === 15, `${resume.status} ${body?.daySets?.length}`);
 }
 
 async function narrow(b: Browser, js: boolean) {
@@ -268,15 +309,15 @@ async function envSwitch(b: Browser) {
   const before = await sceneState(p);
   check("aqueduc monté : couches aq-pipes et surfaces dans le canvas", before.pipes && before.hicLayer && before.surfaces > 0 && before.aqueducApi, `${before.aqLayers.length} couches, ${before.surfaces} surfaces`);
 
-  // sélecteur : fenêtre des 5 environnements, lot 2 « À venir » et inactif ; clavier
+  // sélecteur : fenêtre des 5 environnements, Zonage et Évaluation « À venir » et inactifs ; clavier
   const opener = p.locator(".tr-switcher-btn");
   await opener.click();
   const dlg = p.getByRole("dialog", { name: "Changer d'environnement" });
   await dlg.waitFor({ timeout: 5_000 }).catch(() => {});
   const items = await dlg.locator(".tr-env").evaluateAll((els) => els.map((e) => ({ t: e.querySelector("b")?.textContent ?? "", off: e.getAttribute("aria-disabled") === "true", soon: e.textContent?.includes("À venir") ?? false, cur: e.getAttribute("aria-current") })));
   check(
-    "sélecteur : 5 environnements, Aqueduc courant, Collecte, Zonage et Évaluation « À venir » et inactifs",
-    items.length === 5 && items[0].cur === "page" && items.filter((i) => i.off && i.soon).length === 3 && !items[1].off,
+    "sélecteur : 5 environnements, Aqueduc courant, Collecte active, Zonage et Évaluation « À venir » et inactifs",
+    items.length === 5 && items[0].cur === "page" && items.filter((i) => i.off && i.soon).map((i) => i.t).join(" ") === "Zonage Évaluation foncière" && !items[1].off && !items[2].off && !items[2].soon,
     JSON.stringify(items),
   );
   if (process.env.SHOT_SWITCHER) {
@@ -291,8 +332,8 @@ async function envSwitch(b: Browser) {
   check("Échap : fenêtre refermée, focus rendu au bouton", (await dlg.count()) === 0 && (await p.evaluate(() => !!document.activeElement?.classList.contains("tr-switcher-btn"))));
   // un environnement « À venir » ne mène nulle part
   await opener.click();
-  await dlg.getByRole("button", { name: /Collecte/ }).click({ force: true });
-  check("clic sur « Collecte » (À venir) : l'URL ne change pas", new URL(p.url()).pathname === AQ, p.url());
+  await dlg.getByRole("button", { name: /Zonage/ }).click({ force: true });
+  check("clic sur « Zonage » (À venir) : l'URL ne change pas", new URL(p.url()).pathname === AQ, p.url());
 
   // vers le déneigement, au clic
   if ((await dlg.count()) === 0) await opener.click();
@@ -1043,11 +1084,11 @@ async function homeWithoutJs(b: Browser) {
   check("au moins une alerte, ou « Aucune alerte »", alerts > 0 || text.includes("Aucune alerte"), `${alerts} alerte(s)`);
   const cards = await p.locator(".tr-envcard").evaluateAll((els) => els.map((e) => ({ env: e.getAttribute("data-env"), href: e.querySelector("a")?.getAttribute("href") ?? null })));
   check(
-    "5 environnements dans l'ordre ; seuls Aqueduc et Déneigement mènent à leur vue",
+    "5 environnements dans l'ordre ; Aqueduc, Déneigement et Collecte mènent à leur vue",
     JSON.stringify(cards) === JSON.stringify([
       { env: "aqueduc", href: "/carte/aqueduc" },
       { env: "deneigement", href: "/carte/deneigement" },
-      { env: "collecte", href: null },
+      { env: "collecte", href: "/carte/collecte" },
       { env: "zonage", href: null },
       { env: "evaluation", href: null },
     ]),
@@ -1057,10 +1098,12 @@ async function homeWithoutJs(b: Browser) {
   const creditBox = await p.locator(".tr-envcards-credit").boundingBox();
   const lastCard = await p.locator(".tr-envcard").last().boundingBox();
   check(
-    "vignettes : crédit visible sous les cartes (fond de carte OpenFreeMap / OpenMapTiles / OpenStreetMap ; conduites et zones, Ville de Trois-Rivières, CC-BY 4.0)",
-    credit.includes("Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap") && credit.includes("Conduites et zones : Ville de Trois-Rivières, Données Québec, CC-BY 4.0") && !!creditBox && creditBox.height > 0 && !!lastCard && creditBox.y >= lastCard.y + lastCard.height,
+    "vignettes : crédit visible sous les cartes (fond de carte OpenFreeMap / OpenMapTiles / OpenStreetMap ; conduites et zones, Ville de Trois-Rivières, CC-BY 4.0 ; rues de la collecte, AQréseau)",
+    credit.includes("Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap") && credit.includes("Conduites et zones : Ville de Trois-Rivières, Données Québec, CC-BY 4.0") && credit.includes("AQréseau") && !!creditBox && creditBox.height > 0 && !!lastCard && creditBox.y >= lastCard.y + lastCard.height,
     credit,
   );
+  const clStatus = await p.locator('.tr-envcard[data-env="collecte"] .tr-status').innerText().catch(() => "");
+  check("carte de la Collecte : état du jour rendu par le serveur, « (simulé) »", /(tournées? prévues?|camions? en tournée|Tournées (du jour )?terminées|Aucune tournée)/.test(clStatus) && clStatus.includes("(simulé)"), clStatus);
   check("« À venir » : 3 prochains événements", (await p.locator(".tr-next-list li").count()) === 3);
   check("météo (ou « Météo indisponible ») avec son attribution", /Météo : Environnement et Changement climatique Canada/.test(text) && (/°C/.test(text) || text.includes("Météo indisponible")));
   check("pied : « Démo non officielle · données ouvertes CC-BY 4.0 · À propos »", (await p.locator(".tr-home-foot").innerText()).includes("Démo non officielle · données ouvertes CC-BY 4.0 · À propos") && (await p.locator('.tr-home-foot a[href="/a-propos"]').count()) === 1);
@@ -1218,8 +1261,18 @@ async function aboutPage(b: Browser) {
     "Météo : Environnement et Changement climatique Canada (Licence du gouvernement ouvert – Canada)",
     "Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap",
   ];
-  check("les quatre lignes de licence", lines.every((l) => text.includes(l)), lines.filter((l) => !text.includes(l)).join(" | "));
-  check("tableau des sources : 4 jeux, éditeur, licence et lien", (await p.locator(".tr-table").first().locator("tbody tr").count()) === 4 && (await p.locator('a[href^="https://www.donneesquebec.ca/"]').count()) === 2);
+  lines.push(
+    "Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
+    "Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
+  );
+  check("les six lignes de licence (dont AQréseau et RQA de la Collecte)", lines.every((l) => text.includes(l)), lines.filter((l) => !text.includes(l)).join(" | "));
+  check("tableau des sources : 6 jeux, éditeur, licence et lien", (await p.locator(".tr-table").first().locator("tbody tr").count()) === 6 && (await p.locator('a[href^="https://www.donneesquebec.ca/"]').count()) === 4);
+  const consts = await p.locator("[data-testid=collecte-constants] tbody tr").count();
+  check(
+    "collecte : simulations (« la collecte a lieu chaque jour dans la démo », 8 semaines) et constantes (+20 min, 15 km/h, 12 min)",
+    text.includes("Simulation : la collecte a lieu chaque jour dans la démo") && /8 semaines/.test(text) && consts >= 10 && text.includes("+20 min") && text.includes("15 km/h") && text.includes("12 min sur place"),
+    `${consts} constantes`,
+  );
   check("réel et simulé pour les 5 environnements ; constantes 10 h 00 et 15 h 00", (await p.locator("tr[data-env]").count()) === 5 && text.includes("10 h 00") && text.includes("15 h 00"));
   check("lien vers le banc (/bench) et retour à l'accueil", (await p.locator('main a[href="/bench"]').count()) === 1 && (await p.locator('a[href="/"]').count()) >= 1);
   if (process.env.SHOT_ABOUT) {
@@ -1332,8 +1385,8 @@ async function deneigement(b: Browser, mode: "hic" | "classic") {
   check("légende : « Simulation : feux inspirés du système de la Ville de Québec » et attribution des zones", panel.includes("Simulation : feux inspirés du système de la Ville de Québec") && panel.includes("Zones de stationnement de nuit : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"));
   const ticks = await p.locator(".tr-tl-ticks li").evaluateAll((els) => els.map((e) => ({ env: e.getAttribute("data-env"), label: e.querySelector("button")?.getAttribute("aria-label") ?? "", tip: e.querySelector(".tr-tip b")?.textContent ?? "" })));
   check(
-    "frise : 7 repères du lot 1 (pas de collecte), heures au format « 15 h 00 » dans les bulles et les noms accessibles",
-    ticks.length === 7 && ticks.every((x) => x.env !== "collecte" && /^\d{1,2} h \d{2}$/.test(x.tip) && /aller à \d{1,2} h \d{2}$/.test(x.label)) && ticks.some((x) => x.tip === "15 h 00"),
+    "frise : 8 repères des environnements actifs (dont le début de la collecte à 7 h 00), heures au format « 15 h 00 » dans les bulles et les noms accessibles",
+    ticks.length === 8 && ticks.every((x) => /^\d{1,2} h \d{2}$/.test(x.tip) && /aller à \d{1,2} h \d{2}$/.test(x.label)) && ticks.some((x) => x.tip === "15 h 00") && ticks.some((x) => x.env === "collecte" && x.tip === "7 h 00"),
     JSON.stringify(ticks.slice(0, 3)),
   );
   const leg1030 = await legendVisible(p);
@@ -1613,6 +1666,986 @@ async function snowDay(b: Browser) {
   await ctx.close();
 }
 
+/**
+ * Collecte (environnement actif) : l'accueil à 10:00 montre l'état des tournées et les alertes de la
+ * collecte, lues dans le résumé chargé par le navigateur ; depuis le déneigement, la cloche liste la
+ * tournée en panne de la matinée de démo (C14), en retard, y mène sans rechargement (même carte), le
+ * focus est consommé et ouvre la fiche de la tournée, à l'arrêt (« Panne — arrêt 47 min ») ; le
+ * panneau et les attributions de la collecte s'affichent ; une rangée d'« Aujourd'hui » amène son camion au centre de la zone libre ;
+ * le retour au déneigement la démonte.
+ */
+async function collecte(b: Browser) {
+  console.log("\n== Collecte : accueil à 10:00, cloche → /carte/collecte, panneau, attributions, retour");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}/?mode=classic`);
+  await setClock(p, atHour(SCENARIO_DAY, "10:00"));
+  const snow = await p.locator(".tr-alert", { hasText: "Neige de la nuit : collecte ralentie" }).waitFor({ timeout: 10_000 }).then(() => true).catch(() => false);
+  const status = await p.locator('.tr-envcard[data-env="collecte"] .tr-status').innerText().catch(() => "");
+  check("accueil à 10:00 : alerte « Neige de la nuit : collecte ralentie », carte « N camions en tournée · … (simulé) »", snow && /^\d+ camions en tournée · (\d+ en retard|aucun en retard) \(simulé\)$/.test(status), status);
+  const late = await p.locator(".tr-alert", { hasText: /Tournée [a-z]+-[a-z-]+\d+ en retard de \d+ min/ }).allInnerTexts();
+  // C12 : la pause est au plan nominal ; C14 : la panne de la matinée de démo (mar-ord-3, 9 h 20) est
+  // la seule tournée en retard, depuis le début de la panne
+  check(
+    "accueil à 10:00 : une tournée en retard, mar-ord-3, en panne depuis 9 h 20 (C6, C12, C14) ; carte « 1 en retard »",
+    late.length === 1 && /Tournée mar-ord-3 en retard de \d+ min/.test(late[0]) && late[0].includes("panne de 47 min à 9 h 20") && late[0].includes("depuis 9 h 20") && /· 1 en retard \(simulé\)$/.test(status),
+    late.join(" | ").replace(/\n/g, " ") + ` / ${status}`,
+  );
+  // C8 : une seule alerte de bacs oubliés pour la journée, « N bacs oubliés signalés dans N tournées (simulé) »
+  const binTitles = await p.locator(".tr-alert", { hasText: /oubliés? signalés? dans/ }).evaluateAll((els) => els.map((e) => e.querySelector(".tr-alert-t")?.textContent ?? ""));
+  check(
+    "accueil à 10:00 : une seule alerte de bacs oubliés pour la journée, « N bacs oubliés signalés dans N tournées (simulé) »",
+    binTitles.length === 1 && /\d+ (bac oublié signalé|bacs oubliés signalés) dans \d+ tournées? \(simulé\)$/.test(binTitles[0]),
+    binTitles.join(" | "),
+  );
+
+  await p.goto(`${BASE}/carte/deneigement?mode=classic`);
+  await p.locator(".tr-envpanel h2", { hasText: "Déneigement" }).waitFor({ timeout: 45_000 }).catch(() => {});
+  await setClock(p, atHour(SCENARIO_DAY, "10:00"));
+  await p.evaluate(() => {
+    const w = window as any;
+    w.__mapRef = w.__territoire.map;
+    w.__noReload = true;
+  });
+  await p.waitForFunction(() => typeof (window as any).__territoire.store.getState().resume === "object", null, { timeout: 10_000 }).catch(() => {});
+  await p.locator(".tr-bell-btn").click();
+  const item = p.locator(".tr-bell-item", { hasText: /Tournée mar-ord-3 en retard de \d+ min/ }).first();
+  const listed = await item.waitFor({ timeout: 5_000 }).then(() => true).catch(() => false);
+  const snowListed = await p.locator(".tr-bell-item", { hasText: /Neige de la nuit : collecte ralentie/ }).count();
+  check("cloche du déneigement à 10:00 : la tournée en retard et « Neige de la nuit : collecte ralentie » (alertes de la collecte)", listed && snowListed === 1, `${listed} ${snowListed}`);
+  await item.click();
+  const moved = await p.waitForURL("**/carte/collecte?mode=classic", { timeout: 10_000 }).then(() => true).catch(() => false);
+  const panel = p.locator(".tr-envpanel h2", { hasText: "Collecte" });
+  await panel.waitFor({ timeout: 10_000 }).catch(() => {});
+  await p.waitForTimeout(500);
+  const st = await p.evaluate(() => {
+    const w = window as any;
+    return { env: w.__territoire.env, focus: w.__territoire.store.getState().focus, same: w.__territoire.map === w.__mapRef, noReload: w.__noReload === true, dn: w.__territoire.map.getStyle().layers.filter((l: { id: string }) => l.id.startsWith("dn-")).length };
+  });
+  check("→ /carte/collecte sans rechargement, même carte, focus consommé, déneigement démonté", moved && st.env === "collecte" && st.same && st.noReload && st.focus === null && st.dn === 0, JSON.stringify(st));
+  const focused = await p.locator('[data-testid="inspector"]').innerText({ timeout: 5_000 }).catch(() => "");
+  check(
+    "focus de la cloche : la fiche de la tournée en retard s'ouvre, « Panne — arrêt 47 min »",
+    focused.startsWith("Équipe 3 · ordures") && focused.includes("Panne — arrêt 47 min, reprise vers 10 h 07") && focused.includes("panne de 47 min à 9 h 20"),
+    focused.split("\n").slice(0, 4).join(" | "),
+  );
+  const card = await p.locator('.cl-card[aria-label^="Équipe 3 · ordures"]').first().innerText().catch(() => "");
+  check("fiche du camion en panne (marqueur classique) : « Panne — arrêt 47 min »", card.includes("Panne — arrêt 47 min"), card.replace(/\n/g, " | "));
+  const text = await p.locator(".cl-panel").innerText().catch(() => "");
+  check(
+    "panneau « Collecte » : état des tournées (simulé), une ligne « Simulation · AQréseau et RQA » ; « simulé » visible sur la carte des lenteurs",
+    /camions? en tournée/.test(text) && text.includes("(simulé)") && text.includes("Simulation · AQréseau et RQA (MRNF), CC-BY 4.0") && text.includes("Carte des lenteurs (8 semaines) · simulé"),
+    text.slice(0, 160).replace(/\n/g, " | "),
+  );
+  // une rangée d'« Aujourd'hui » : la caméra amène le camion au centre de la zone libre, mesurée une
+  // fois la fiche de la tournée ouverte
+  await p.locator(".cl-today .cl-row-btn").nth(1).click();
+  await p.waitForTimeout(2200);
+  const centred = await p.evaluate((js) => {
+    const w = window as any;
+    const f = (0, eval)(js) as [number, number, number, number];
+    const sel = document.querySelector('.cl-today tr[data-selected] .cl-row-btn')?.getAttribute("aria-label") ?? "";
+    const tour = /tournée (\S+)$/.exec(sel)?.[1];
+    const truck = (w.__territoire.collecte.trucks() as { id: string; at: [number, number] }[]).find((x) => x.id === tour);
+    if (!truck) return { ok: false, detail: sel };
+    const q = w.__territoire.map.project(truck.at);
+    const d = Math.hypot(q.x - (f[0] + f[2]) / 2, q.y - (f[1] + f[3]) / 2);
+    return { ok: d < 40, detail: `${tour} à ${Math.round(d)} px du centre de la zone libre ${f.map(Math.round).join(",")}` };
+  }, FREE_AREA_JS);
+  check("rangée « Aujourd'hui » : le camion au centre de la zone libre (fiche ouverte comprise)", centred.ok, centred.detail);
+  const attrib = (await p.locator(".maplibregl-ctrl-attrib").textContent().catch(() => "")) ?? "";
+  check("attribution de la carte : AQréseau et RQA (MRNF, CC-BY 4.0) et fond de carte", /AQréseau/.test(attrib) && /RQA/.test(attrib) && /ministère des Ressources naturelles et des Forêts, CC-BY 4\.0/.test(attrib) && /OpenFreeMap/.test(attrib), attrib.slice(0, 160));
+  await attributionClear(p, "collecte");
+  const ticks = await p.locator('.tr-tl-ticks li[data-env="collecte"]').count();
+  check("frise : repère « Début de la collecte » à 7 h", ticks === 1, String(ticks));
+
+  // retour au déneigement par le sélecteur : la collecte ne laisse rien
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Déneigement/ }).click();
+  await p.waitForURL("**/carte/deneigement**", { timeout: 10_000 }).catch(() => {});
+  await p.locator(".tr-envpanel h2", { hasText: "Déneigement" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  await p.waitForTimeout(300);
+  const back = await p.evaluate(() => ({ cl: document.querySelectorAll(".cl-panel").length, attrib: document.querySelector(".maplibregl-ctrl-attrib")?.textContent ?? "", same: (window as any).__territoire.map === (window as any).__mapRef }));
+  check("retour au déneigement : panneau et attributions de la collecte retirés, même carte", back.cl === 0 && !/AQréseau/.test(back.attrib) && back.same, JSON.stringify({ cl: back.cl, same: back.same }));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
+/**
+ * Surface qui suit un objet en mouvement (spec 5.8, préalable aux cartes des camions) : la surface
+ * de test de `/carte/collecte?hicTest=moving` (`MovingFixture`, montée seulement avec ce drapeau)
+ * parcourt 200 m en 4 s, en aller-retour ; son texte change toutes les 250 ms.
+ */
+async function movingHic(b: Browser) {
+  console.log("\n== /carte/collecte?mode=hic&hicTest=moving (surface HTML-in-Canvas qui suit un objet en mouvement)");
+  const KEY = "test:moving:0";
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}/carte/collecte?mode=hic&hicTest=moving`);
+  await setClock(p, NOON);
+  const ready = await p
+    .waitForFunction((k) => {
+      const w = window as any;
+      return w.__territoire?.hic?.placementOf(k) && w.__territoire.hic.captures(k) >= 1 && w.__hicMap?.stats().verified >= 1;
+    }, KEY, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("surface mobile montée, placée et capturée (API active)", ready, JSON.stringify(await p.evaluate(() => (window as any).__hicMap?.stats() ?? null)));
+  // compteur des demandes de redessin de la carte (MapLibre compris)
+  await p.evaluate(() => {
+    const map = (window as any).__territoire.map;
+    const orig = map.triggerRepaint;
+    (window as any).__repaints = 0;
+    map.triggerRepaint = function (...a: unknown[]) {
+      (window as any).__repaints++;
+      return orig.apply(this, a);
+    };
+  });
+
+  // 4 s d'échantillons (toutes les 200 ms) : placement à l'écran, captures, texte de la surface
+  const sample = () =>
+    p.evaluate((k) => {
+      const w = window as any;
+      return { q: w.__territoire.hic.placementOf(k) as { x: number; y: number } | null, captures: w.__territoire.hic.captures(k) as number, text: document.querySelector(`[data-panel="${k}"]`)?.textContent ?? "", repaints: w.__repaints as number };
+    }, KEY);
+  const samples = [await sample()];
+  const t0 = Date.now();
+  while (Date.now() - t0 < 4000) {
+    await p.waitForTimeout(200);
+    samples.push(await sample());
+  }
+  const [s0, sN] = [samples[0], samples[samples.length - 1]];
+  let moves = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const [a, c] = [samples[i - 1].q, samples[i].q];
+    if (a && c && Math.hypot(c.x - a.x, c.y - a.y) > 0.25) moves++;
+  }
+  const span = Math.max(...samples.map((x) => (x.q && s0.q ? Math.hypot(x.q.x - s0.q.x, x.q.y - s0.q.y) : 0)));
+  const run = { moves, frames: samples.length, span, captures: sN.captures - s0.captures, texts: new Set(samples.map((x) => x.text)).size, repaints: sN.repaints - s0.repaints };
+  check("4 s : le placement à l'écran change sur au moins 3 images échantillonnées", run.moves >= 3, `${run.moves} changements sur ${run.frames} échantillons, ${run.span.toFixed(1)} px au plus du départ`);
+  // une image par redessin : au moins 5 par seconde, même sans GPU (les captures, 3 au plus, n'y suffisent pas)
+  check("4 s : la carte est redessinée tant que la surface se déplace à l'écran (dès 0,5 px)", run.repaints >= 20, `${run.repaints} triggerRepaint`);
+  check("4 s : au plus 3 captures alors que le texte change toutes les 250 ms (une capture par élément toutes les 2 s)", run.texts >= 8 && run.captures <= 3, `${run.captures} captures, ${run.texts} textes vus`);
+
+  // clic sur la surface à sa position courante (hit testing avec occlusion sur le placement courant)
+  const at = async () =>
+    p.evaluate((k) => {
+      const w = window as any;
+      const q = w.__territoire.hic.placementOf(k);
+      const r = w.__territoire.map.getCanvas().getBoundingClientRect();
+      return q ? { x: r.left + q.x, y: r.top + q.y } : null;
+    }, KEY);
+  const before = await p.evaluate(() => ({ clicks: (window as any).__hicTest?.clicks ?? 0, occ: { ...(window as any).__occlusion } }));
+  // le pointeur suit la surface (comme un visiteur) : posé sur elle, puis sur sa position courante,
+  // et clic sans bouger ; la surface s'est déplacée de quelques px entre-temps (au plus la moitié
+  // de sa largeur : le point est encore sur elle)
+  const p0 = await at();
+  let drift = Infinity;
+  if (p0) {
+    await p.mouse.move(p0.x, p0.y);
+    // requête d'occlusion : une à deux images (lentes sans GPU), renouvelée tant que la surface bouge
+    await p.waitForTimeout(800);
+    const p1 = await at();
+    if (p1) {
+      await p.mouse.move(p1.x, p1.y);
+      await p.waitForTimeout(300);
+      await p.mouse.down();
+      const p2 = await at();
+      await p.mouse.up();
+      if (p2) drift = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    }
+    await p.waitForTimeout(300);
+  }
+  const after = await p.evaluate(() => ({ clicks: (window as any).__hicTest?.clicks ?? 0, occ: { ...(window as any).__occlusion }, drift: 0 }));
+  after.drift = Math.round(drift * 10) / 10;
+  // reçu sur un verdict d'occlusion frais (renouvelé tant que le pointeur est sur la surface qui bouge) :
+  // ni bloqué (échec fermé), ni transmis à la carte
+  check(
+    "clic à la position courante de la surface mobile : reçu par la surface, verdict d'occlusion frais",
+    !!p0 && drift > 0 && drift < 40 && after.clicks === before.clicks + 1 && after.occ.blocked === before.occ.blocked && after.occ.passThrough === before.occ.passThrough,
+    `${JSON.stringify(before)} → ${JSON.stringify(after)}`,
+  );
+  // pointeur immobile 1 s (plus que l'expiration du verdict, 400 ms) pendant que la surface glisse
+  // dessous, puis clic sur place : le verdict a été renouvelé, le premier clic n'est pas bloqué
+  let still = Infinity;
+  const p3 = await at();
+  if (p3) {
+    await p.mouse.move(p3.x, p3.y);
+    await p.waitForTimeout(1000);
+    await p.mouse.down();
+    const p4 = await at();
+    await p.mouse.up();
+    if (p4) still = Math.round(Math.hypot(p4.x - p3.x, p4.y - p3.y) * 10) / 10;
+    await p.waitForTimeout(300);
+  }
+  const rest = await p.evaluate(() => ({ clicks: (window as any).__hicTest?.clicks ?? 0, occ: { ...(window as any).__occlusion } }));
+  check(
+    "pointeur immobile 1 s sur la surface qui glisse, puis clic sur place : reçu sans blocage (verdict renouvelé)",
+    still > 0 && still < 40 && rest.clicks === after.clicks + 1 && rest.occ.blocked === after.occ.blocked && rest.occ.passThrough === after.occ.passThrough,
+    `glissement ${still} px · ${JSON.stringify(rest)}`,
+  );
+
+  // démontage (passage en mode classique) : plus de couche ni de boucle de redessin
+  await p.mouse.move(5, 5);
+  await p.evaluate(() => (window as any).__territoire.store.setState({ mode: "classic" }));
+  await p.waitForTimeout(1500);
+  const idle = await p.evaluate(
+    () =>
+      new Promise<{ repaints: number; layer: boolean; hic: boolean; placement: unknown }>((resolve) => {
+        const w = window as any;
+        const r0 = w.__repaints;
+        setTimeout(() => resolve({ repaints: w.__repaints - r0, layer: !!w.__territoire.map.getLayer("hic-panels"), hic: !!w.__hicMap, placement: w.__territoire.hic.placementOf("test:moving:0") }), 1000);
+      }),
+  );
+  check("après démontage : aucune demande de redessin en 1 s, couche et pilotage retirés", idle.repaints === 0 && !idle.layer && !idle.hic && idle.placement === null, JSON.stringify(idle));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
+/**
+ * Zone de la carte que l'interface ne couvre pas, mesurée sur la page indépendamment du module (px du
+ * canvas) : à droite du panneau, à gauche de la fiche, au-dessus de la frise, de l'attribution et du
+ * sélecteur. Script en texte : tsx ajouterait `__name` aux fonctions nommées, inconnu dans la page.
+ */
+const FREE_AREA_JS = `(() => {
+  const c = window.__territoire.map.getContainer().getBoundingClientRect();
+  const rect = (sel) => { const e = document.querySelector(sel); const r = e && e.getBoundingClientRect(); return r && r.width && r.height ? r : null; };
+  let x0 = 0, y0 = 0, x1 = c.width, y1 = c.height;
+  const panel = rect(".tr-envpanel"); if (panel) x0 = Math.max(x0, panel.right - c.left);
+  const card = rect(".aq-inspector"); if (card) x1 = Math.min(x1, card.left - c.left);
+  for (const sel of [".aq-timeline", ".maplibregl-ctrl-attrib"]) { const r = rect(sel); if (r && r.right - c.left > x0 && r.left - c.left < x1) y1 = Math.min(y1, r.top - c.top); }
+  return [x0, y0, x1, y1];
+})()`;
+
+/** Fiches de camion dont la surface (centre et demi-taille, à 10 px près) sort de la zone libre. */
+async function cardsOutside(p: Page) {
+  const free = (await p.evaluate(FREE_AREA_JS)) as [number, number, number, number];
+  const out = await p.evaluate((f) => {
+    const w = window as any;
+    return [...document.querySelectorAll<HTMLElement>('[data-panel^="truck:"]')]
+      .map((e) => ({ k: e.dataset.panel!, q: w.__territoire.hic.placementOf(e.dataset.panel!) as { x: number; y: number } | null }))
+      .filter(({ q }) => !q || q.x - 84 < f[0] - 10 || q.x + 84 > f[2] + 10 || q.y - 33 < f[1] - 10 || q.y + 33 > f[3] + 10)
+      .map(({ k, q }) => `${k}@${q ? `${Math.round(q.x)},${Math.round(q.y)}` : "absente"}`);
+  }, free);
+  return { free: free.map(Math.round), out };
+}
+
+/** Camions de la Collecte à l'heure épinglée : états, fiches montées, points sur la carte. */
+async function trucksState(p: Page) {
+  return p.evaluate(async () => {
+    const w = window as any;
+    const trucks = (w.__territoire.collecte?.trucks() ?? []) as { id: string; state: string }[];
+    const src = w.__territoire.map.getSource("cl-trucks");
+    const dots = src ? ((await src.getData()) as { features: unknown[] }).features.length : -1;
+    return {
+      onDuty: trucks.filter((x) => x.state !== "avant" && x.state !== "fini").length,
+      notBefore: trucks.filter((x) => x.state !== "avant").length,
+      total: trucks.length,
+      cards: [...document.querySelectorAll<HTMLElement>('[data-panel^="truck:"]')].map((e) => e.dataset.panel!),
+      pins: document.querySelectorAll(".cl-pin .cl-card").length,
+      dots,
+    };
+  });
+}
+
+/** Ouvre la Collecte au cadrage des secteurs du jour, horloge épinglée à `hour` de la journée de référence. */
+async function openCollecte(p: Page, mode: "hic" | "classic", hour: string) {
+  await p.goto(`${BASE}/carte/collecte?mode=${mode}`);
+  await p.waitForFunction(() => (window as any).__territoire?.collecte, null, { timeout: 45_000 });
+  await setClock(p, atHour(SCENARIO_DAY, hour));
+  await p.evaluate(() => {
+    const w = window as any;
+    w.__territoire.map.jumpTo(w.__territoire.collecte.camera());
+  });
+}
+
+/**
+ * Collecte en direct (spec 5.3, 5.4, 5.8) : camions sur les rues à 10:00, fiches HTML-in-Canvas qui les
+ * suivent (8 au plus), fiche d'une tournée ouverte d'un clic sur une fiche, choix d'une semaine qui
+ * retrace le parcours ; à 20:00, aucun camion et « Revoir la tournée » ; marqueurs DOM en classique ;
+ * passage à l'Aqueduc sans rien laisser.
+ */
+async function collecteLive(b: Browser) {
+  console.log("\n== /carte/collecte?mode=hic à 10:00 (camions en direct, fiches mobiles, fiche de tournée)");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await openCollecte(p, "hic", "10:00");
+  const ready = await p
+    .waitForFunction(() => {
+      const w = window as any;
+      const keys = [...document.querySelectorAll<HTMLElement>('[data-panel^="truck:"]')].map((e) => e.dataset.panel!);
+      return keys.length > 0 && keys.every((k) => w.__territoire.hic.captures(k) >= 1) && w.__territoire.store.getState().api === "active";
+    }, null, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  const s10 = await trucksState(p);
+  check("10:00 : au moins 8 camions partis (état ≠ « avant »), en service sur la carte", ready && s10.notBefore >= 8 && s10.onDuty >= 8 && s10.dots === s10.onDuty, JSON.stringify({ ...s10, cards: s10.cards.length }));
+  check("fiches des camions : 8 au plus, dans la scène (HTML-in-Canvas), titres « Équipe N · matière »", s10.cards.length >= 1 && s10.cards.length <= 8, `${s10.cards.length} fiches`);
+  const titles = await p.locator('[data-panel^="truck:"] .cl-card-t').allInnerTexts();
+  check("titre de fiche : « Équipe N · ordures » ou « Équipe N · recyclage »", titles.length > 0 && titles.every((x) => /^Équipe \d+ · (ordures|recyclage)$/.test(x)), titles.slice(0, 3).join(" | "));
+  const placed = await cardsOutside(p);
+  check("toutes les fiches dans la zone libre : ni sous la frise, le panneau ou l'attribution, ni hors champ", placed.out.length === 0, `zone ${placed.free.join(",")} ; hors zone : ${placed.out.join(" ") || "aucune"}`);
+
+  // 3 s d'échantillons : au moins une fiche suit son camion ; captures au plus toutes les 2 s
+  const sample = () =>
+    p.evaluate((keys) => {
+      const w = window as any;
+      return keys.map((k) => ({ k, q: w.__territoire.hic.placementOf(k) as { x: number; y: number } | null, c: w.__territoire.hic.captures(k) as number }));
+    }, s10.cards);
+  const a = await sample();
+  await p.waitForTimeout(3000);
+  const z = await sample();
+  const moved = a.map((x, i) => (x.q && z[i].q ? Math.hypot(z[i].q!.x - x.q.x, z[i].q!.y - x.q.y) : 0));
+  const maxCaps = Math.max(...a.map((x, i) => z[i].c - x.c));
+  check("3 s : le placement d'au moins une fiche change (elle suit son camion)", moved.some((d) => d > 0.25), moved.map((d) => d.toFixed(2)).join(" "));
+  check("3 s : au plus 2 captures par fiche (une capture par élément toutes les 2 s)", maxCaps <= 2, `${maxCaps} au plus`);
+  const attrib = (await p.locator(".maplibregl-ctrl-attrib").textContent().catch(() => "")) ?? "";
+  check("attribution de la carte : mention de simulation des camions, AQréseau et RQA", /Camions, tournées et bacs : simulation/.test(attrib) && /AQréseau/.test(attrib) && /RQA/.test(attrib), attrib.slice(0, 120));
+  await attributionClear(p, "collecte en direct");
+
+  // clic sur une fiche à sa position courante (la première qui n'est pas cachée par un bâtiment)
+  let opened = "";
+  // captures de la fiche cliquée avant le clic, 600 ms après, puis 600 ms après sa désélection
+  // (« Fermer la fiche », moins de 2 s après la capture du clic) : focus et sélection (version)
+  // passent avant la cadence de 2 s des surfaces mobiles (RULES.md, règle 5)
+  let recapture: { before: number; after: number; deselected: number } | null = null;
+  for (const key of s10.cards) {
+    const free = (await p.evaluate(FREE_AREA_JS)) as [number, number, number, number];
+    const at = await p.evaluate(
+      ([k, f]) => {
+        const w = window as any;
+        const q = w.__territoire.hic.placementOf(k);
+        const r = w.__territoire.map.getCanvas().getBoundingClientRect();
+        // dans la zone libre seulement (jamais sous la frise, le panneau ni l'attribution)
+        return q && q.x > f[0] && q.x < f[2] && q.y > f[1] && q.y < f[3] ? { x: r.left + q.x, y: r.top + q.y } : null;
+      },
+      [key, free] as const,
+    );
+    if (!at) continue;
+    await p.mouse.move(at.x, at.y);
+    await p.waitForTimeout(700);
+    const at2 = await p.evaluate((k) => {
+      const w = window as any;
+      const q = w.__territoire.hic.placementOf(k);
+      const r = w.__territoire.map.getCanvas().getBoundingClientRect();
+      return q ? { x: r.left + q.x, y: r.top + q.y } : null;
+    }, key);
+    const before = await p.evaluate((k) => (window as any).__territoire.hic.captures(k) as number, key);
+    if (at2) await p.mouse.click(at2.x, at2.y);
+    await p.waitForTimeout(600);
+    const after = await p.evaluate((k) => (window as any).__territoire.hic.captures(k) as number, key);
+    opened = await p.locator('[data-testid="inspector"]').innerText({ timeout: 1500 }).catch(() => "");
+    if (opened) {
+      opened = `${key} → ${opened.split("\n")[0]}`;
+      await p.getByRole("button", { name: "Fermer la fiche" }).click();
+      await p.waitForTimeout(600);
+      const deselected = await p.evaluate((k) => (window as any).__territoire.hic.captures(k) as number, key);
+      recapture = { before, after, deselected };
+      // la fiche de nouveau ouverte pour la suite
+      const again = await p.evaluate((k) => {
+        const w = window as any;
+        const q = w.__territoire.hic.placementOf(k);
+        const r = w.__territoire.map.getCanvas().getBoundingClientRect();
+        return q ? { x: r.left + q.x, y: r.top + q.y } : null;
+      }, key);
+      if (again && !(await p.locator('[data-testid="inspector"]').count())) await p.mouse.click(again.x, again.y);
+      await p.locator('[data-testid="inspector"]').waitFor({ timeout: 3000 }).catch(() => {});
+      break;
+    }
+  }
+  check("clic sur une fiche de camion : la fiche de sa tournée s'ouvre (« Équipe »)", /truck:.+ → Équipe \d+ · (ordures|recyclage)/.test(opened), opened);
+  check(
+    "fiche cliquée (focus, sélectionnée), puis désélectionnée (« Fermer la fiche ») : recapturée chaque fois dans les 600 ms, sans attendre les 2 s d'une surface mobile",
+    !!recapture && recapture.after > recapture.before && recapture.deselected > recapture.after,
+    JSON.stringify(recapture),
+  );
+  await p.waitForTimeout(1500);
+  const besideCard = await cardsOutside(p);
+  check("fiche de tournée ouverte : aucune fiche de camion dessous (zone libre réduite à gauche de la fiche)", besideCard.out.length === 0 && besideCard.free[2] < 1440 - 300, `zone ${besideCard.free.join(",")} ; hors zone : ${besideCard.out.join(" ") || "aucune"}`);
+  const chart = await p.locator(".cl-bar").count();
+  check("fiche de tournée : durée de cette semaine et des semaines précédentes (9 barres, ou 5 en recyclage)", chart === 9 || chart === 5, `${chart} barres`);
+  const kv = await p.locator(".cl-inspector").innerText().catch(() => "");
+  const kvHead = await p.locator(".cl-kv-h").innerText().catch(() => "");
+  const running = /Fin prévue/.test(kv) && !/Tournée terminée/.test(kv);
+  check("fiche de tournée : chiffres du jour titrés « Prévision de la journée » tant que la tournée roule, « Bilan » sinon", running ? /^Prévision de la journée/.test(kvHead) : /^Bilan/.test(kvHead), `${running ? "en cours" : "terminée ou à venir"} : ${kvHead}`);
+  check("fiche de tournée : km, km à vide, vidages, bacs, retours, carburant et CO₂ (estimation)", ["Distance", "Dont à vide", "Vidages", "Bacs ramassés", "Retours", "Carburant (estimation)", "CO₂ (estimation)"].every((k) => kv.includes(k)) && /Simulation/.test(kv), kv.replace(/\n/g, " | ").slice(0, 200));
+  // choisir une autre semaine retrace le parcours (contournements et retours propres à chaque semaine)
+  const route0 = await p.evaluate(() => (window as any).__territoire.collecte.route());
+  let changed: { week: number; features: number } | null = null;
+  const bars = await p.locator(".cl-bar").count();
+  for (let i = 0; i < bars - 1 && !changed; i++) {
+    await p.locator(".cl-bar").nth(i).click();
+    await p.waitForTimeout(150);
+    const r = await p.evaluate(() => (window as any).__territoire.collecte.route());
+    if (r && r.week !== 0 && r.features !== route0?.features) changed = r;
+  }
+  const pressed = await p.locator('.cl-bar[aria-pressed="true"]').count();
+  check("choisir une semaine dans la fiche : le parcours tracé change (nombre de tracés différent)", !!route0 && route0.week === 0 && route0.features > 0 && !!changed && pressed === 1, `${JSON.stringify(route0)} → ${JSON.stringify(changed)}`);
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(300);
+  const closed = await p.evaluate(() => ({ insp: document.querySelectorAll('[data-testid="inspector"]').length, route: (window as any).__territoire.collecte.route() }));
+  check("Échap : fiche refermée, parcours effacé", closed.insp === 0 && closed.route === null, JSON.stringify(closed));
+
+  // 20:00 : toutes les tournées rentrées
+  console.log("\n== /carte/collecte?mode=hic à 20:00 (hors des heures de collecte)");
+  await setClock(p, atHour(SCENARIO_DAY, "20:00"));
+  await p.waitForTimeout(1500);
+  const s20 = await trucksState(p);
+  check("20:00 : aucun camion sur la carte ni de fiche", s20.onDuty === 0 && s20.dots === 0 && s20.cards.length === 0 && s20.total >= 8, JSON.stringify(s20));
+  const review = p.getByRole("button", { name: "Revoir la tournée" });
+  const visible = await review.isVisible().catch(() => false);
+  check("20:00 : « Revoir la tournée » visible dans le panneau", visible);
+  if (visible) await review.click();
+  await p.waitForTimeout(800);
+  const rv = await p.evaluate(() => ({ route: (window as any).__territoire.collecte.route(), insp: document.querySelector('[data-testid="inspector"]')?.textContent?.slice(0, 40) ?? "" }));
+  check("« Revoir la tournée » : fiche de la tournée ouverte, parcours d'aujourd'hui tracé", !!rv.route && rv.route.week === 0 && rv.route.features > 0 && rv.insp.startsWith("Équipe"), JSON.stringify(rv));
+  if (process.env.SHOT_CL_2000) await p.screenshot({ path: process.env.SHOT_CL_2000 });
+
+  // passage à l'Aqueduc depuis 10:00 (fiches mobiles montées) : rien ne reste
+  console.log("\n== Collecte (10:00, fiches mobiles) → Aqueduc par le sélecteur");
+  await p.keyboard.press("Escape");
+  await setClock(p, atHour(SCENARIO_DAY, "10:00"));
+  await p.waitForFunction(() => document.querySelectorAll('[data-panel^="truck:"]').length > 0, null, { timeout: 10_000 }).catch(() => {});
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Aqueduc/ }).click();
+  await p.waitForURL("**/carte/aqueduc**", { timeout: 10_000 }).catch(() => {});
+  await p.waitForFunction(() => (window as any).__aqueduc && (window as any).__hicMap?.layer, null, { timeout: 30_000 }).catch(() => {});
+  await p.waitForTimeout(800);
+  const left = await p.evaluate(() => {
+    const w = window as any;
+    const map = w.__territoire.map;
+    const layer = w.__hicMap?.layer;
+    return {
+      layers: map.getStyle().layers.filter((l: { id: string }) => l.id.startsWith("cl-")).length,
+      sources: Object.keys(map.getStyle().sources).filter((id) => id.startsWith("cl-")).length,
+      trucks: layer ? [...layer.panels.keys()].filter((k: string) => k.startsWith("truck:")).length : 0,
+      moving: layer ? layer.moving() : false,
+      hook: !!w.__territoire.collecte,
+      panel: document.querySelectorAll(".cl-panel").length,
+    };
+  });
+  check("→ Aqueduc : aucune couche ni source cl-*, aucune fiche de camion, aucune surface mobile (pas de redessin continu)", left.layers === 0 && left.sources === 0 && left.trucks === 0 && !left.moving && !left.hook && left.panel === 0, JSON.stringify(left));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+
+  // mode classique : marqueurs DOM, mêmes camions
+  console.log("\n== /carte/collecte?mode=classic à 10:00 (marqueurs DOM)");
+  const ctx2 = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const q = await ctx2.newPage();
+  const errors2 = collectErrors(q);
+  await openCollecte(q, "classic", "10:00");
+  await q.waitForFunction(() => document.querySelectorAll(".cl-pin .cl-card").length > 0, null, { timeout: 15_000 }).catch(() => {});
+  await q.waitForTimeout(1500);
+  const c10 = await trucksState(q);
+  check("classique : marqueurs DOM des camions (8 au plus), aucune surface HTML-in-Canvas", c10.pins >= 1 && c10.pins <= 8 && c10.cards.length === 0, JSON.stringify({ pins: c10.pins, cards: c10.cards.length }));
+  check("classique : les mêmes camions en service qu'en HTML-in-Canvas, tous sur la carte", c10.onDuty === s10.onDuty && c10.dots === c10.onDuty, `${c10.onDuty} / ${s10.onDuty}, ${c10.dots} points`);
+  const freeC = (await q.evaluate(FREE_AREA_JS)) as [number, number, number, number];
+  const pinsOut = await q.evaluate((f) => {
+    const c = (window as any).__territoire.map.getContainer().getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>(".cl-pin .cl-card")]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.left - c.left < f[0] - 10 || r.right - c.left > f[2] + 10 || r.top - c.top < f[1] - 10 || r.bottom - c.top > f[3] + 10).length;
+  }, freeC);
+  check("classique : tous les marqueurs dans la zone libre (ni sous la frise ni sous le panneau)", pinsOut === 0, `${pinsOut} hors zone ${freeC.map(Math.round).join(",")}`);
+  const pinAt = () => q.evaluate(() => [...document.querySelectorAll<HTMLElement>(".cl-pin")].map((e) => e.style.transform).join("|"));
+  const t0 = await pinAt();
+  await q.waitForTimeout(2000);
+  check("classique : les marqueurs suivent leurs camions", (await pinAt()) !== t0);
+  // un marqueur dans la zone libre (pas sous le panneau, la frise ni la barre)
+  const free = await q.evaluate(() => {
+    const i = [...document.querySelectorAll<HTMLElement>(".cl-pin .cl-card")].findIndex((e) => {
+      const r = e.getBoundingClientRect();
+      return r.left > 340 && r.right < innerWidth - 20 && r.top > 70 && r.bottom < innerHeight - 160;
+    });
+    return i;
+  });
+  await q.locator(".cl-pin .cl-card").nth(Math.max(0, free)).click({ timeout: 5000 }).catch(() => {});
+  const insp = await q.locator('[data-testid="inspector"]').innerText({ timeout: 3000 }).catch(() => "");
+  check("classique : clic sur un marqueur → fiche de la tournée", /^Équipe \d+ · (ordures|recyclage)/.test(insp), insp.split("\n")[0]);
+  check("aucune erreur console", errors2.length === 0, errors2.join(" | "));
+  await ctx2.close();
+}
+
+/** Tournée la plus longue du mardi de référence (149 arcs) : la recherche dure assez pour qu'on change d'environnement pendant. */
+const OPT_TOUR = "mar-ord-7";
+
+/** État de l'optimiseur côté page : workers créés et terminés, messages reçus (même ignorés). */
+const optLog = (p: Page) =>
+  p.evaluate(() => structuredClone((window as any).__collecteOpt ?? { created: 0, terminated: 0, terminatedAt: [], messages: [] }) as { created: number; terminated: number; terminatedAt: number[]; messages: { type: string; id: number; at: number }[] });
+
+/** Nombre de points d'une source GeoJSON de la carte (-1 : source absente). */
+const featureCount = (p: Page, source: string) =>
+  p.evaluate(async (id) => {
+    const src = (window as any).__territoire.map.getSource(id);
+    return src ? ((await src.getData()) as { features: unknown[] }).features.length : -1;
+  }, source);
+
+/**
+ * Optimiseur en Web Worker, comparaison, relecture et course fantôme (spec 5.2, 5.6, 5.8) : un premier
+ * résultat en moins de 1 s, le final en moins de 6 s, la page répond pendant la recherche (la cloche
+ * s'ouvre en moins de 300 ms) ; « Annuler » termine le worker ; relecture avec le fantôme de la semaine
+ * dernière (deux camions, écart en minutes, horloge commune intacte), « Revenir au direct » ; changer
+ * d'environnement pendant une recherche termine le worker (aucun « done » ensuite).
+ */
+async function collecteOptim(b: Browser) {
+  console.log(`\n== /carte/collecte?mode=hic à 10:00 (optimiseur en worker sur ${OPT_TOUR}, comparaison, relecture, course fantôme)`);
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await openCollecte(p, "hic", "10:00");
+  await p.getByRole("button", { name: new RegExp(`tournée ${OPT_TOUR}$`) }).click();
+  await p.locator('[data-testid="optimizer"]').waitFor({ timeout: 5000 });
+  // le worker est créé à la sélection et lit les rues aussitôt (hors du fil principal)
+  await p.waitForFunction(() => (window as any).__collecteOpt?.created >= 1, null, { timeout: 5000 }).catch(() => {});
+  await p.waitForTimeout(1500);
+  const clock0 = await p.evaluate(() => structuredClone((window as any).__territoire.store.getState().clock));
+
+  // clic sur « Optimiser » ; dans la page : premier résultat, cloche ouverte pendant la recherche, résultat final
+  const run = await p.evaluate(
+    () =>
+      new Promise<{ partial: number; done: number; bell: number; bellDuring: boolean; state: string }>((resolve) => {
+        // (pas de fonction nommée ici : la page ne connaît pas l'assistant `__name` de tsx)
+        const go = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="optimizer"] button')].find((x) => x.textContent === "Optimiser")!;
+        const t0 = performance.now();
+        go.click();
+        let partial = -1;
+        let bell = -1;
+        let bellAt = -1;
+        let bellDuring = false;
+        const id = setInterval(() => {
+          const s = document.querySelector<HTMLElement>('[data-testid="opt-status"]');
+          const now = performance.now();
+          if (partial < 0 && s?.dataset.partial !== undefined) {
+            partial = now - t0;
+            bellDuring = s.dataset.state === "running";
+            bellAt = now;
+            document.querySelector<HTMLButtonElement>(".tr-bell-btn")!.click();
+          }
+          if (bellAt >= 0 && bell < 0 && document.querySelector(".tr-bell-pop")) {
+            bell = now - bellAt;
+            document.querySelector<HTMLButtonElement>(".tr-bell-btn")!.click();
+          }
+          if (s?.dataset.state === "done" || s?.dataset.state === "error" || now - t0 > 8000) {
+            clearInterval(id);
+            resolve({ partial, done: now - t0, bell, bellDuring, state: s?.dataset.state ?? "" });
+          }
+        }, 4);
+      }),
+  );
+  check("optimiseur : premier résultat (partiel) en moins de 1 s", run.partial >= 0 && run.partial < 1000, `${Math.round(run.partial)} ms`);
+  check("optimiseur : résultat final en moins de 6 s", run.state === "done" && run.done < 6000, `${run.state} en ${Math.round(run.done)} ms`);
+  check("pendant la recherche, la page répond : la cloche s'ouvre en moins de 300 ms", run.bellDuring && run.bell >= 0 && run.bell < 300, `${Math.round(run.bell)} ms, recherche en cours : ${run.bellDuring}`);
+  const cmp = await p.evaluate(() => {
+    const t = document.querySelector('[data-testid="opt-compare"]');
+    const rows = [...(t?.querySelectorAll("tbody tr") ?? [])].map((r) => ({ key: (r as HTMLElement).dataset.key, cells: [...r.querySelectorAll("td")].map((c) => c.textContent ?? "") }));
+    return { cols: [...(t?.querySelectorAll("thead th") ?? [])].map((x) => x.textContent), rows, text: document.querySelector('[data-testid="optimizer"]')?.textContent ?? "" };
+  });
+  const minutes = (x: string) => {
+    const m = /(\d+) h (\d+)/.exec(x);
+    return m ? +m[1] * 60 + +m[2] : NaN;
+  };
+  const dur = cmp.rows.find((r) => r.key === "seconds")?.cells ?? [];
+  check(
+    "comparaison : réel (cette semaine), planifié, optimisé ; km, km à vide, durée, vidages, virages à gauche, carburant et CO₂ (estimation, facteurs donnés) ; « heuristique » et « Simulation »",
+    cmp.cols.join("|").replace(/\*/g, "") === "Réel|Planifié|Optimisé" &&
+      cmp.rows.map((r) => r.key).join() === "km,deadKm,seconds,dumps,leftTurns,litres,co2" &&
+      /Carburant \(estimation\)/.test(cmp.text) &&
+      /CO₂ \(estimation\)/.test(cmp.text) &&
+      /0,55 L\/km/.test(cmp.text) &&
+      /2,68 kg de CO₂ par litre/.test(cmp.text) &&
+      /heuristique/i.test(cmp.text) &&
+      /Simulation/.test(cmp.text),
+    `${cmp.cols.join("|")} ; ${cmp.rows.map((r) => r.key).join()}`,
+  );
+  check("comparaison : des écarts (optimisé − planifié), pas une note ; l'optimisé ne dure pas plus que le planifié", cmp.rows.every((r) => /[−+=]/.test(r.cells[2])) && minutes(dur[2]) <= minutes(dur[1]) && !/score|note/i.test(cmp.text), dur.join(" | "));
+  const traced = await p.evaluate(() => (window as any).__territoire.collecte.optimised());
+  check("carte : parcours optimisé tracé pour la tournée sélectionnée (cl-opt)", traced?.tour === OPT_TOUR && traced.features > 0, JSON.stringify(traced));
+  if (process.env.SHOT_CL_OPT) {
+    await p.locator('[data-testid="opt-compare"]').scrollIntoViewIfNeeded();
+    await p.screenshot({ path: process.env.SHOT_CL_OPT });
+  }
+  if (process.env.SHOT_CL_OPTROUTE) {
+    // le secteur servi du parcours optimisé, de près : réel (encre) et optimisé (accent) côte à côte
+    await p.evaluate(async () => {
+      const map = (window as any).__territoire.map;
+      const fc = (await map.getSource("cl-opt").getData()) as { features: { geometry: { coordinates: [number, number][] }; properties: { serving: boolean } }[] };
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (const f of fc.features) if (f.properties.serving) for (const [x, y] of f.geometry.coordinates) xs.push(x), ys.push(y);
+      map.fitBounds([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], { padding: { left: 360, right: 380, top: 70, bottom: 190 }, duration: 0 });
+    });
+    await p.waitForTimeout(2500);
+    await p.screenshot({ path: process.env.SHOT_CL_OPTROUTE });
+  }
+
+  const optOption = await p.evaluate(() => {
+    const o = document.querySelector<HTMLOptionElement>('.cl-replay-start select option[value="opt"]');
+    return o ? { disabled: o.disabled, text: o.textContent ?? "" } : null;
+  });
+  check("fantôme « optimisé » proposé une fois la recherche terminée, roulé sous les mêmes aléas que la semaine", !!optOption && !optOption.disabled && /mêmes aléas/.test(optOption.text), JSON.stringify(optOption));
+
+  // « Annuler » : la recherche s'arrête, le worker est terminé, aucun résultat n'arrive ensuite
+  const before = await optLog(p);
+  await p.getByRole("button", { name: "Relancer" }).click();
+  await p.getByRole("button", { name: "Annuler" }).click();
+  const cancelAt = await p.evaluate(() => Date.now());
+  const st = await p.locator('[data-testid="opt-status"]').getAttribute("data-state");
+  await p.waitForTimeout(2500);
+  const after = await optLog(p);
+  const late = after.messages.filter((x) => x.at > cancelAt);
+  check(
+    "« Annuler » : recherche arrêtée (état « idle »), worker terminé, aucun message après, tracé retiré",
+    st === "idle" && after.terminated === before.terminated + 1 && late.length === 0 && (await p.evaluate(() => (window as any).__territoire.collecte.optimised())) === null,
+    JSON.stringify({ st, terminated: [before.terminated, after.terminated], late: late.map((x) => x.type) }),
+  );
+
+  // relecture avec le fantôme de la semaine dernière
+  await p.locator(".cl-tour").scrollIntoViewIfNeeded();
+  await p.locator(".cl-replay-start select").selectOption("w1");
+  await p.getByRole("button", { name: "Rejouer la tournée" }).click();
+  await p.locator('[data-testid="replay"]').waitFor({ timeout: 5000 });
+  await p.waitForTimeout(400);
+  const live0 = await featureCount(p, "cl-trucks");
+  const rp = await p.evaluate(() => (window as any).__territoire.collecte.replay());
+  const cutAt = await p.evaluate(() => ({
+    until: document.querySelector('[data-testid="replay-until"]')?.textContent ?? "",
+    max: Number(document.querySelector<HTMLInputElement>(".cl-replay-range")?.max),
+    frise: document.querySelector(".aq-timeline .aq-tl-sub")?.textContent ?? "",
+    paused: !!document.querySelector('[data-testid="opt-paused"]'),
+    searchButtons: [...document.querySelectorAll<HTMLButtonElement>('[data-testid="optimizer"] button')].map((x) => x.textContent),
+  }));
+  check(
+    "relecture de cette semaine à 10:00 : elle s'arrête à 10 h 00 (la suite n'a pas eu lieu), dans le panneau et sur la frise",
+    // curseur en minutes depuis 7 h : 180, ou 181 (l'horloge commune a avancé de quelques secondes)
+    cutAt.until === "jusqu'à 10 h 00" && (cutAt.max === 180 || cutAt.max === 181) && /jusqu'à 10 h 00/.test(cutAt.frise),
+    JSON.stringify({ until: cutAt.until, max: cutAt.max, frise: cutAt.frise }),
+  );
+  check("pendant la relecture, les commandes de recherche de l'optimiseur sont retirées", cutAt.paused && cutAt.searchButtons.length === 0, JSON.stringify({ paused: cutAt.paused, buttons: cutAt.searchButtons }));
+  check("relecture : deux camions (rejoué et fantôme de la semaine dernière), camions en direct cachés", rp.active && rp.dots === 2 && rp.ghost?.week === 1 && (await featureCount(p, "cl-replay")) === 2 && live0 === 0, JSON.stringify({ ...rp, live: live0 }));
+  // au milieu de la tournée, en pause : un écart en minutes, dans le panneau et sur la fiche du camion rejoué
+  await p.getByRole("button", { name: "Mettre la relecture en pause" }).click();
+  const [lo, hi] = await p.evaluate(() => {
+    const r = document.querySelector<HTMLInputElement>(".cl-replay-range")!;
+    return [+r.min, +r.max];
+  });
+  await p.locator(".cl-replay-range").fill(String(Math.round(lo + (hi - lo) * 0.55)));
+  await p.waitForTimeout(2600);
+  const gap = await p.evaluate(() => ({
+    panel: document.querySelector('[data-testid="replay-gap"]')?.textContent ?? "",
+    n: Number(document.querySelector<HTMLElement>('[data-testid="replay-gap"]')?.dataset.gap),
+    time: document.querySelector('[data-testid="replay-time"]')?.textContent ?? "",
+    head: document.querySelector("#cl-replay-h")?.textContent ?? "",
+    card: document.querySelector('[data-panel="truck:relecture"] .cl-card-fig')?.textContent ?? null,
+    cards: document.querySelectorAll('[data-panel^="truck:"]').length,
+    frise: document.querySelector(".aq-timeline .cl-tl-replay")?.textContent ?? "",
+    hook: (window as any).__territoire.collecte.replay(),
+  }));
+  check(
+    "écart au fantôme en minutes « à avancement égal » dans le panneau ; pas de durées totales (la tournée n'est pas finie)",
+    Number.isFinite(gap.n) &&
+      (gap.n === 0 ? /À égalité/.test(gap.panel) : new RegExp(`en (avance|retard) de ${Math.abs(gap.n)} min à avancement égal`).test(gap.panel)) &&
+      !/durées/.test(gap.panel) &&
+      Math.abs(Math.round(gap.hook.gapMin) - gap.n) <= 1,
+    gap.panel,
+  );
+  check("fiche du camion rejoué : seule fiche dans la scène, écart en minutes mis en avant", gap.cards === 1 && !!gap.card && /^([+−]\d+ min|à égalité)$/.test(gap.card), `${gap.cards} fiche(s), « ${gap.card} »`);
+  check("heure de la relecture : une heure du jour (« 9 h 42 ») et la semaine, jamais une date ; frise « Relecture · … »", /^\d{1,2} h \d{2}$/.test(gap.time) && gap.head === "Relecture · cette semaine" && gap.frise === "Relecture · cette semaine", `${gap.time} · ${gap.head} · frise « ${gap.frise} »`);
+  // clavier : lecture au clavier, vitesse
+  await p.getByRole("button", { name: "Reprendre la relecture" }).focus();
+  await p.keyboard.press("Space");
+  await p.getByRole("group", { name: "Vitesse de la relecture" }).getByRole("button", { name: "1 h/s" }).click();
+  await p.waitForTimeout(500);
+  const kb = await p.evaluate(() => (window as any).__territoire.collecte.replay());
+  check("commandes au clavier : Espace relance la lecture, vitesse 1 h/s", kb.playing === true && kb.speed === 60, JSON.stringify({ playing: kb.playing, speed: kb.speed }));
+  if (process.env.SHOT_CL_GHOST) {
+    // à 1 h/s la relecture peut finir entre deux commandes : 10 min/s, puis pause si elle joue encore
+    await p.getByRole("group", { name: "Vitesse de la relecture" }).getByRole("button", { name: "10 min/s" }).click();
+    if (await p.evaluate(() => (window as any).__territoire.collecte.replay().playing)) await p.locator(".cl-play").click();
+    // même instant que la capture précédente : 9 h 54 (174 min après le départ de 7 h)
+    await p.locator(".cl-replay-range").fill("174");
+    // la fiche dans la scène se recapture au plus toutes les 2 s : on attend qu'elle ait rattrapé le panneau
+    await p.waitForTimeout(4500);
+    await p.screenshot({ path: process.env.SHOT_CL_GHOST });
+  }
+  const clock1 = await p.evaluate(() => structuredClone((window as any).__territoire.store.getState().clock));
+  check("la relecture ne déplace pas l'horloge commune (égalité profonde)", JSON.stringify(clock1) === JSON.stringify(clock0), `${JSON.stringify(clock0)} → ${JSON.stringify(clock1)}`);
+  await p.getByRole("button", { name: "Revenir au direct" }).click();
+  await p.waitForTimeout(800);
+  const back = await trucksState(p);
+  const rp2 = await p.evaluate(() => (window as any).__territoire.collecte.replay());
+  check("« Revenir au direct » : relecture effacée, camions en direct rendus (points et fiches)", !rp2.active && (await featureCount(p, "cl-replay")) === 0 && back.dots === back.onDuty && back.onDuty >= 8 && !back.cards.includes("truck:relecture"), JSON.stringify({ ...back, cards: back.cards.length }));
+
+  // changement d'environnement pendant une recherche : le worker est terminé au changement d'URL (le
+  // module démonté disparaît dans le même rendu), aucun « done » n'arrive ensuite
+  await p.locator(".tr-switcher-btn").click();
+  const dialog = p.getByRole("dialog", { name: "Changer d'environnement" });
+  await dialog.waitFor({ timeout: 5000 });
+  await p.evaluate(() => {
+    const w = window as any;
+    // dans la page : instant du changement d'URL, et l'état de la recherche juste avant
+    w.__clSwitch = { navAt: 0, stateBefore: "" };
+    const id = setInterval(() => {
+      if (location.pathname.startsWith("/carte/aqueduc")) {
+        w.__clSwitch.navAt = Date.now();
+        clearInterval(id);
+      } else w.__clSwitch.stateBefore = document.querySelector<HTMLElement>('[data-testid="opt-status"]')?.dataset.state ?? "";
+    }, 2);
+    [...document.querySelectorAll<HTMLButtonElement>('[data-testid="optimizer"] button')].find((x) => x.textContent === "Relancer" || x.textContent === "Optimiser")!.click();
+  });
+  await p.waitForFunction(() => document.querySelector<HTMLElement>('[data-testid="opt-status"]')?.dataset.partial !== undefined, null, { timeout: 3000 }).catch(() => {});
+  await dialog.getByRole("button", { name: /Aqueduc/ }).click();
+  await p.waitForURL("**/carte/aqueduc**", { timeout: 10_000 }).catch(() => {});
+  await p.waitForTimeout(6000);
+  const sw = await optLog(p);
+  const nav = await p.evaluate(() => (window as any).__clSwitch as { navAt: number; stateBefore: string });
+  const doneAfter = sw.messages.filter((x) => x.type === "done" && x.at > nav.navAt);
+  const lastStop = Math.max(...sw.terminatedAt);
+  check(
+    "changement d'environnement pendant la recherche : worker terminé au changement d'URL, aucun « done » ensuite",
+    nav.navAt > 0 && nav.stateBefore === "running" && sw.created === sw.terminated && lastStop - nav.navAt < 200 && doneAfter.length === 0,
+    JSON.stringify({ stateBefore: nav.stateBefore, created: sw.created, terminated: sw.terminated, stopMsAfterNav: lastStop - nav.navAt, doneAfter: doneAfter.length }),
+  );
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+
+  // mode classique : la fiche du camion rejouée en marqueur DOM, replacée à chaque image
+  console.log("\n== /carte/collecte?mode=classic à 10:00 (relecture en marqueur DOM)");
+  const ctx2 = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const q = await ctx2.newPage();
+  const errors2 = collectErrors(q);
+  await openCollecte(q, "classic", "10:00");
+  await q.getByRole("button", { name: new RegExp(`tournée ${OPT_TOUR}$`) }).click();
+  await q.getByRole("button", { name: "Rejouer la tournée" }).click();
+  await q.locator('[data-testid="replay"]').waitFor({ timeout: 5000 });
+  await q.waitForTimeout(1200);
+  const pin = () => q.evaluate(() => ({ replay: document.querySelectorAll(".cl-pin .cl-card[data-replay]").length, all: document.querySelectorAll(".cl-pin").length, at: document.querySelector<HTMLElement>(".cl-pin")?.style.transform ?? "" }));
+  const p1 = await pin();
+  await q.waitForTimeout(600);
+  const p2 = await pin();
+  check("classique : relecture en marqueur DOM (le seul), qui avance à chaque image", p1.replay === 1 && p1.all === 1 && p2.at !== p1.at, JSON.stringify({ p1: { ...p1, at: undefined }, moved: p2.at !== p1.at }));
+  await q.getByRole("button", { name: "Revenir au direct" }).click();
+  await q.waitForTimeout(1500);
+  const p3 = await pin();
+  check("classique : « Revenir au direct » rend les marqueurs des camions en direct", p3.replay === 0 && p3.all >= 1 && p3.all <= 8, JSON.stringify({ ...p3, at: undefined }));
+  check("aucune erreur console", errors2.length === 0, errors2.join(" | "));
+  await ctx2.close();
+}
+
+/** Titres des alertes de bacs oubliés dans la cloche (ouverte puis refermée). */
+async function binAlerts(p: Page) {
+  const text = await bellText(p);
+  return text.split("\n").filter((l) => /oubliés? signalés? dans/.test(l));
+}
+
+/**
+ * Bacs oubliés, retours, carte des lenteurs et neige (spec 5.6, points 2 à 5 ; C8) : à 10:30, des bacs
+ * oubliés marqués sur la carte ; l'alerte du jour de la cloche déplie leur liste dans le panneau ;
+ * « Planifier un retour » ajoute un pas à l'exécution du camion, fait baisser puis disparaître l'alerte ;
+ * à 09:00 (avant les décisions), l'alerte revient. La carte des lenteurs remplace l'état des rues. À
+ * 08:00, après une nuit d'interdiction dans les zones A et B, la note de neige mène au Déneigement.
+ */
+async function collecteBins(b: Browser) {
+  console.log("\n== /carte/collecte?mode=classic à 10:30 (bacs oubliés, retours, carte des lenteurs)");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await openCollecte(p, "classic", "10:30");
+  await p.waitForFunction(() => typeof (window as any).__territoire.store.getState().resume === "object" && (window as any).__territoire.collecte.bins().length > 0, null, { timeout: 15_000 }).catch(() => {});
+  const marks = await p.evaluate(() => (window as any).__territoire.collecte.bins() as { id: string; label: string }[]);
+  const dots = await featureCount(p, "cl-bins");
+  check("10:30 : bacs oubliés signalés marqués sur la carte (un point chacun, un seul chiffre : l'heure « 9 h 42 »)", marks.length >= 1 && dots === marks.length && marks.every((x) => /^\d{1,2} h \d{2}$/.test(x.label)), `${marks.length} bacs, ${dots} points`);
+  const before = await binAlerts(p);
+  check("cloche : une seule alerte « N bacs oubliés signalés dans N tournées (simulé) »", before.length === 1 && /^\d+ bacs? oubliés? signalés? dans \d+ tournées? \(simulé\)$/.test(before[0]), before.join(" | "));
+  const closed = await p.locator('[data-testid="bins"]').evaluate((e) => (e as HTMLDetailsElement).open).catch(() => null);
+  // matin de neige avec des bacs oubliés, 1440 × 860 : le pied compact laisse « Aujourd'hui » lisible
+  const today = await p.evaluate(() => {
+    const body = document.querySelector<HTMLElement>(".cl-today")!.closest<HTMLElement>(".tr-envpanel-body") ?? document.querySelector<HTMLElement>(".cl-panel")!;
+    const r = body.getBoundingClientRect();
+    const rows = [...document.querySelectorAll<HTMLElement>(".cl-today tbody tr:not(.cl-group)")];
+    return { visible: rows.filter((e) => { const q = e.getBoundingClientRect(); return q.top >= r.top - 0.5 && q.bottom <= r.bottom + 0.5; }).length, snow: !!document.querySelector('[data-testid="snow-note"]') };
+  });
+  check("10:30, neige de la nuit et bacs oubliés, 1440 × 860 : « Aujourd'hui » montre au moins 4 tournées sans défiler", today.snow && today.visible >= 4, JSON.stringify(today));
+  // l'alerte du jour (focus C8 { collecte, report, bacs }) déplie la liste dans le panneau
+  await p.locator(".tr-bell-btn").click();
+  await p.locator(".tr-bell-item", { hasText: /oubliés? signalés? dans/ }).click();
+  await p.waitForTimeout(600);
+  const opened = await p.evaluate(() => ({
+    open: document.querySelector<HTMLDetailsElement>('[data-testid="bins"]')?.open ?? false,
+    rows: document.querySelectorAll('[data-testid="bins"] .cl-bin').length,
+    buttons: [...document.querySelectorAll<HTMLButtonElement>('[data-testid="bins"] .cl-bin-btn')].map((x) => x.textContent),
+    focus: (window as any).__territoire.store.getState().focus,
+    summary: document.querySelector('[data-testid="bins"] summary')?.getAttribute("aria-label") ?? "",
+    count: document.querySelector('[data-testid="bins"] .cl-bins-n')?.textContent ?? "",
+  }));
+  check(
+    "alerte du jour → liste des bacs dépliée dans le panneau (repliée avant), un « Planifier un retour » par bac sans retour, focus consommé",
+    closed === false && opened.open && opened.rows === marks.length && opened.buttons.length === marks.length && opened.buttons.every((x) => x === "Planifier un retour") && opened.focus === null && /^\d+ bacs? oubliés? signalés? dans \d+ tournées? \(simulé\)$/.test(opened.summary) && opened.count === String(marks.length),
+    JSON.stringify({ closed, ...opened, buttons: opened.buttons.length }),
+  );
+  const leg = await legendVisibleCl(p);
+  check("liste dépliée, 1440 × 860 : légende, mention de simulation et attributions visibles dans le pied du panneau", leg.ok, leg.detail);
+  // la caméra sur le premier bac (rangée de la liste) : point et heure lisibles sur la carte
+  const first = await p.locator('[data-testid="bins"] .cl-bin').first().getAttribute("data-bin");
+  await p.locator('[data-testid="bins"] .cl-bin-street').first().click();
+  await p.waitForTimeout(2500);
+  if (process.env.SHOT_CL_BINS) await p.screenshot({ path: process.env.SHOT_CL_BINS });
+  const tour = first!.split(":")[0];
+  const run0 = await p.evaluate((id) => (window as any).__territoire.collecte.run(id), tour);
+  await p.locator(`[data-bin="${first}"] .cl-bin-btn`).click();
+  await p.waitForTimeout(400);
+  const run1 = await p.evaluate((id) => (window as any).__territoire.collecte.run(id), tour);
+  const row = await p.locator(`[data-bin="${first}"]`).innerText().catch(() => "");
+  check(
+    "« Planifier un retour » : un pas de plus à l'exécution du camion, un bac de plus ramassé, fin plus tardive ; rangée « Retour planifié »",
+    !!run0 && run1.legs > run0.legs && run1.bins === run0.bins + 1 && run1.end > run0.end && /Retour planifié \d{1,2} h \d{2}/.test(row),
+    JSON.stringify({ run0, run1, row: row.replace(/\n/g, " ") }),
+  );
+  const fewer = await p.evaluate(() => (window as any).__territoire.collecte.bins().length);
+  check("le bac retourné quitte la carte", fewer === marks.length - 1, `${marks.length} → ${fewer}`);
+  const focusAt = () =>
+    p.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      return { tag: a?.tagName ?? "", btn: !!a?.classList.contains("cl-bin-btn"), row: !!a?.classList.contains("cl-bin"), bin: a?.closest<HTMLElement>("[data-bin]")?.dataset.bin ?? null };
+    });
+  const kf = await focusAt();
+  check("après « Planifier un retour », le focus clavier passe au bouton du bac suivant (pas à la page)", kf.btn && !!kf.bin && kf.bin !== first, JSON.stringify(kf));
+  // tous les autres : l'alerte du jour disparaît
+  for (let i = 0; i < 30; i++) {
+    const btn = p.locator('[data-testid="bins"] .cl-bin-btn').first();
+    if (!(await btn.count())) break;
+    await btn.click();
+    await p.waitForTimeout(150);
+  }
+  await p.waitForTimeout(400);
+  const lastFocus = await focusAt();
+  check("dernier retour planifié : le focus reste sur sa rangée", lastFocus.row && !!lastFocus.bin, JSON.stringify(lastFocus));
+  const after = await binAlerts(p);
+  const none = await p.evaluate(() => ({ bins: (window as any).__territoire.collecte.bins().length, summary: document.querySelector('[data-testid="bins"] summary')?.getAttribute("aria-label") ?? "" }));
+  check("tous les retours planifiés : l'alerte des bacs oubliés disparaît de la cloche, plus aucun point", after.length === 0 && none.bins === 0 && /tous les retours sont planifiés/.test(none.summary), JSON.stringify({ after, ...none }));
+  // 09:00, avant les décisions : l'alerte et les boutons reviennent (les actions restent, à leur heure)
+  await setClock(p, atHour(SCENARIO_DAY, "09:00"));
+  await p.waitForTimeout(1500);
+  const back = await binAlerts(p);
+  const back9 = await p.evaluate(() => ({ bins: (window as any).__territoire.collecte.bins().length, buttons: document.querySelectorAll('[data-testid="bins"] .cl-bin-btn').length }));
+  check("09:00 (avant les décisions) : l'alerte revient, avec les bacs déjà signalés à 9 h et leurs boutons", back.length === 1 && back9.bins >= 1 && back9.buttons === back9.bins && back9.bins < marks.length, JSON.stringify({ back, ...back9 }));
+  // (les décisions sont datées de quelques secondes après 10:30 : on revient à 10:32)
+  await setClock(p, atHour(SCENARIO_DAY, "10:32"));
+  await p.waitForTimeout(1500);
+  check("retour à 10:32 : les retours planifiés comptent de nouveau, aucune alerte de bacs", (await binAlerts(p)).length === 0);
+
+  // carte des lenteurs : elle remplace l'état des rues, jamais les deux à la fois
+  await p.evaluate(() => {
+    const w = window as any;
+    w.__territoire.map.jumpTo(w.__territoire.collecte.camera());
+  });
+  await p.getByLabel("Carte des lenteurs (8 semaines)").check();
+  await p.waitForFunction(() => (window as any).__territoire.collecte.slow().on, null, { timeout: 10_000 }).catch(() => {});
+  const slow = await p.evaluate(() => (window as any).__territoire.collecte.slow());
+  const legend = await p.locator(".cl-legend").innerText().catch(() => "");
+  check(
+    "carte des lenteurs (8 semaines) : rues tracées, des rues lentes, état des rues caché ; légende « < 30 s » (gris), « ≥ 30 s … » au lieu de « À faire »",
+    slow.on && slow.edges > 100 && slow.slow > 10 && slow.streets === "none" && /< 30 s/.test(legend) && /≥ 30 s/.test(legend) && !/À faire/.test(legend),
+    JSON.stringify({ ...slow, legend: legend.split("\n").slice(0, 4).join(" | ") }),
+  );
+  await p.waitForTimeout(2000);
+  if (process.env.SHOT_CL_SLOW) await p.screenshot({ path: process.env.SHOT_CL_SLOW });
+  await p.getByLabel("Carte des lenteurs (8 semaines)").uncheck();
+  await p.waitForTimeout(300);
+  const off = await p.evaluate(() => (window as any).__territoire.collecte.slow());
+  check("carte des lenteurs éteinte : l'état des rues revient", !off.on && off.streets === "visible", JSON.stringify(off));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+
+  // HTML-in-Canvas : mêmes couches et même panneau ; les bacs et la carte des lenteurs n'ajoutent
+  // aucune surface (les fiches des camions restent 8 au plus)
+  console.log("\n== /carte/collecte?mode=hic à 10:30 (bacs oubliés, focus de l'alerte, carte des lenteurs)");
+  const ctxH = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const h = await ctxH.newPage();
+  const errorsH = collectErrors(h);
+  await openCollecte(h, "hic", "10:30");
+  const hicReady = await h
+    .waitForFunction(() => {
+      const w = window as any;
+      const keys = [...document.querySelectorAll<HTMLElement>("[data-panel]")].map((e) => e.dataset.panel!);
+      return keys.length > 0 && keys.every((k) => w.__territoire.hic.captures(k) >= 1) && w.__territoire.store.getState().api === "active" && w.__territoire.collecte.bins().length > 0;
+    }, null, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  const surfaces = () => h.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-panel]")].map((e) => e.dataset.panel!));
+  const s0 = await surfaces();
+  const hBins = await h.evaluate(() => (window as any).__territoire.collecte.bins().length as number);
+  const hDots = await featureCount(h, "cl-bins");
+  check("HTML-in-Canvas 10:30 : bacs oubliés marqués (cl-bins = bins()), seulement des fiches de camion dans la scène (8 au plus)", hicReady && hBins >= 1 && hDots === hBins && s0.length >= 1 && s0.length <= 8 && s0.every((k) => k.startsWith("truck:")), JSON.stringify({ hicReady, hBins, hDots, surfaces: s0.length }));
+  await h.locator(".tr-bell-btn").click();
+  await h.locator(".tr-bell-item", { hasText: /oubliés? signalés? dans/ }).click();
+  await h.waitForTimeout(800);
+  const hOpen = await h.evaluate(() => ({ open: document.querySelector<HTMLDetailsElement>('[data-testid="bins"]')?.open ?? false, focus: (window as any).__territoire.store.getState().focus, rows: document.querySelectorAll('[data-testid="bins"] .cl-bin').length }));
+  const s1 = await surfaces();
+  check(
+    "HTML-in-Canvas : l'alerte du jour déplie la liste des bacs, focus consommé ; autant de surfaces qu'avant (fiches de camion seulement, 8 au plus)",
+    hOpen.open && hOpen.focus === null && hOpen.rows === hBins && s1.length === s0.length && s1.length <= 8 && s1.every((k) => k.startsWith("truck:")),
+    JSON.stringify({ ...hOpen, surfaces: [s0.length, s1.length] }),
+  );
+  const vis = () => h.evaluate(() => {
+    const map = (window as any).__territoire.map;
+    return { slow: map.getLayoutProperty("cl-slow", "visibility") ?? "visible", streets: map.getLayoutProperty("cl-streets", "visibility") ?? "visible" };
+  });
+  await h.getByLabel("Carte des lenteurs (8 semaines)").check();
+  await h.waitForFunction(() => (window as any).__territoire.collecte.slow().on, null, { timeout: 10_000 }).catch(() => {});
+  const von = await vis();
+  const s2 = await surfaces();
+  check("HTML-in-Canvas : carte des lenteurs allumée, cl-slow visible et état des rues caché ; aucune surface ajoutée", von.slow === "visible" && von.streets === "none" && s2.length <= 8 && s2.every((k) => k.startsWith("truck:")), JSON.stringify({ ...von, surfaces: s2.length }));
+  await h.getByLabel("Carte des lenteurs (8 semaines)").uncheck();
+  await h.waitForTimeout(300);
+  const voff = await vis();
+  check("HTML-in-Canvas : carte des lenteurs éteinte, cl-slow caché et état des rues rendu", voff.slow === "none" && voff.streets === "visible", JSON.stringify(voff));
+  check("aucune erreur console", errorsH.length === 0, errorsH.join(" | "));
+  await ctxH.close();
+
+  console.log("\n== /carte/collecte?mode=classic à 08:00 après une nuit d'interdiction (zones A et B)");
+  const ctx2 = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const q = await ctx2.newPage();
+  const errors2 = collectErrors(q);
+  await openCollecte(q, "classic", "08:00");
+  // la veille à 8 h : interdiction pour les zones A et B (décision du visiteur, en vigueur la nuit)
+  const eve = atHour(dayStartOf(SCENARIO_DAY - 12 * 3_600_000), "08:00");
+  await q.evaluate((at) => (window as any).__territoire.store.setState({ actions: [{ at, kind: "ban", zones: ["A", "B"] }] }), eve);
+  const note = q.locator('[data-testid="snow-note"]');
+  await note.waitFor({ timeout: 5_000 }).catch(() => {});
+  const snow = await note.innerText().catch(() => "");
+  const href = await note.locator("a").getAttribute("href").catch(() => null);
+  check("08:00 : « Neige de la nuit : collecte ralentie (zones A, B) », (simulé), lien vers le Déneigement", snow.startsWith("Neige de la nuit : collecte ralentie (zones A, B)") && /\(simulé\)/.test(snow) && href === "/carte/deneigement?mode=classic", `${snow.replace(/\n/g, " | ")} → ${href}`);
+  if (process.env.SHOT_CL_SNOW) await q.screenshot({ path: process.env.SHOT_CL_SNOW });
+  await setClock(q, atHour(SCENARIO_DAY, "11:30"));
+  await q.waitForTimeout(1500);
+  check("11:30 : plus de note de neige (le ralentissement s'arrête à 11 h)", (await note.count()) === 0);
+  await setClock(q, atHour(SCENARIO_DAY, "08:00"));
+  await note.locator("a").click();
+  const moved = await q.waitForURL("**/carte/deneigement?mode=classic", { timeout: 10_000 }).then(() => true).catch(() => false);
+  check("« Voir le Déneigement » : l'environnement Déneigement s'ouvre", moved);
+  check("aucune erreur console", errors2.length === 0, errors2.join(" | "));
+  await ctx2.close();
+}
+
+/** Comme `legendVisible`, pour le panneau de la Collecte : légende et attributions dans le pied fixe, visibles. */
+async function legendVisibleCl(p: Page) {
+  return p.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>(".cl-panel");
+    const items = [document.querySelector<HTMLElement>(".cl-sim-note"), ...document.querySelectorAll<HTMLElement>(".cl-legend .cl-credit"), document.querySelector<HTMLElement>(".cl-slow-toggle")];
+    if (!panel || items.some((e) => !e)) return { ok: false, detail: "absent" };
+    const r = panel.getBoundingClientRect();
+    const ok = items.map((e) => {
+      const q = e!.getBoundingClientRect();
+      const top = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+      return q.height > 0 && q.top >= r.top && q.bottom <= r.bottom + 0.5 && !!top && e!.contains(top) && !!e!.closest(".tr-envpanel-foot");
+    });
+    return { ok: ok.every(Boolean), detail: `panneau ${Math.round(r.top)}–${Math.round(r.bottom)} · ${items.map((e) => { const q = e!.getBoundingClientRect(); return `${Math.round(q.top)}–${Math.round(q.bottom)}`; }).join(" ")}` };
+  });
+}
+
 const b = await chromium.launch();
 try {
   await homeWithoutJs(b);
@@ -1621,6 +2654,11 @@ try {
   await ssrWithoutJs(b);
   await routes();
   await bellInScene(b);
+  await collecte(b);
+  await collecteLive(b);
+  await collecteOptim(b);
+  await collecteBins(b);
+  await movingHic(b);
   await deneigement(b, "hic");
   await deneigement(b, "classic");
   await meteoDown(b);

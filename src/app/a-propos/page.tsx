@@ -2,12 +2,13 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import "@/client/territoire/home/home.css";
 import { BrandMark, EnvIcon, UiIcon } from "@/client/territoire/shell/EnvIcon";
-import { ATTRIBUTIONS, DEMO_CONSTANTS, NON_OFFICIAL, REALITY, SOURCES, TRY_IT } from "@/lib/territoire/about";
+import { ATTRIBUTIONS, COLLECTE_ATTRIBUTIONS, COLLECTE_CONSTANTS, COLLECTE_SIMULATED, DEMO_CONSTANTS, NON_OFFICIAL, REALITY, SOURCES, TRY_IT } from "@/lib/territoire/about";
 import { ENVS, type EnvId } from "@/lib/territoire/envs";
 
 export const metadata: Metadata = {
   title: "À propos · Territoire · Trois-Rivières (démo non officielle)",
-  description: "Démo non officielle : sources et licences des données ouvertes, ce qui est réel et ce qui est simulé, constantes de la journée de démo.",
+  description:
+    "Démo non officielle : sources et licences des données ouvertes, ce qui est réel et ce qui est simulé, constantes de la journée de démo et de la collecte.",
 };
 
 export const viewport: Viewport = { themeColor: "#ffffff" };
@@ -81,7 +82,7 @@ export default function AboutPage() {
           </div>
           <h3>Attributions affichées dans la démo</h3>
           <ul className="tr-attrib-list">
-            {ATTRIBUTIONS.map((a) => (
+            {[...ATTRIBUTIONS, ...COLLECTE_ATTRIBUTIONS].map((a) => (
               <li key={a}>{a}</li>
             ))}
           </ul>
@@ -145,12 +146,46 @@ export default function AboutPage() {
           </p>
         </section>
 
+        <section aria-labelledby="collecte">
+          <h2 id="collecte">La collecte simulée</h2>
+          <p>
+            Les rues et les adresses sont réelles ; tout le reste de la Collecte est simulé, avec des constantes documentées ici. Les durées,
+            les retards et les estimations de carburant ne décrivent pas les vraies tournées de la Ville.
+          </p>
+          <ul>
+            {COLLECTE_SIMULATED.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+          <h3 id="collecte-consts">Constantes de la collecte (Simulation)</h3>
+          <div className="tr-table-wrap">
+            <table className="tr-table" data-testid="collecte-constants" aria-labelledby="collecte-consts">
+              <thead>
+                <tr>
+                  <th scope="col">Constante</th>
+                  <th scope="col">Valeur</th>
+                </tr>
+              </thead>
+              <tbody>
+                {COLLECTE_CONSTANTS.map((c) => (
+                  <tr key={c.label}>
+                    <th scope="row">{c.label}</th>
+                    <td>{c.value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <section aria-labelledby="hic">
           <h2 id="hic">Ce que montre HTML-in-Canvas</h2>
           <p>
-            HTML-in-Canvas dessine de vrais éléments HTML (étiquettes de capteurs, marquages de secteurs, coupe sous la rue) dans la scène
-            WebGL : ils suivent la perspective, passent derrière les bâtiments et restent cliquables et accessibles. Sans l&apos;API, la démo
-            passe en mode classique (marqueurs DOM au-dessus de la carte) et propose une vidéo de la version HTML-in-Canvas.
+            HTML-in-Canvas dessine de vrais éléments HTML (étiquettes de capteurs, marquages de secteurs et de zones, coupe sous la rue,
+            fiches des camions de la collecte) dans la scène WebGL : ils suivent la perspective, passent derrière les bâtiments et restent
+            cliquables et accessibles. La fiche d&apos;un camion le suit pendant qu&apos;il roule : sa position est relue à chaque image, son
+            contenu recapturé au plus toutes les 2 secondes. Sans l&apos;API, la démo passe en mode classique (marqueurs DOM au-dessus de la
+            carte) et propose une vidéo de la version HTML-in-Canvas.
           </p>
           <p>
             Les mesures comparées des deux modes (images par seconde, temps JavaScript, captures) sont sur le{" "}

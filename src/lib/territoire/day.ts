@@ -26,7 +26,9 @@ export const DAY_TIMES = {
 export type EnvAction =
   | { at: number; kind: "ban"; zones: ZoneId[] }
   | { at: number; kind: "assign"; resource: string; zone: ZoneId | null }
-  | { at: number; kind: "isolate" };
+  | { at: number; kind: "isolate" }
+  /** « Planifier un retour » sur un bac oublié (`bin` : « tournée:arête:côté ») de la tournée `tour` */
+  | { at: number; kind: "retour"; tour: string; bin: string };
 
 const fields = new Intl.DateTimeFormat("en-CA", {
   timeZone: TZ,
@@ -108,8 +110,8 @@ export interface DayEvent {
 }
 
 /**
- * Événement d'un environnement disponible au lot 1 : ceux du lot 2 (collecte de 7 h) restent dans le
- * modèle, mais ni l'accueil ni la frise ne les montrent tant que leur environnement est « À venir ».
+ * Événement d'un environnement actif (lot 1 : Aqueduc, Déneigement, Collecte) : ceux d'un
+ * environnement « À venir » resteraient dans le modèle, sans que l'accueil ni la frise les montrent.
  */
 export const isLot1Event = (e: Pick<DayEvent, "env">): boolean => ENVS[e.env].lot === 1;
 

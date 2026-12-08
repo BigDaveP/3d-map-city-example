@@ -6,6 +6,8 @@
  * (pas des noms de jours ou de mois d'Intl), donc serveur et navigateur écrivent la même chose.
  */
 import { dayIncident } from "../aqueduc/scenario";
+import { lateAt, toursOn } from "../collecte/alerts";
+import { snowSlowZones, type ResumeData } from "../collecte/resume";
 import { allAlerts, deneigementAlerts, summarize, type Alert, type Severity } from "./alerts";
 import { actionsUpTo, atHour, dayEndOf, dayStartOf, DAY_TIMES, isLot1Event, nextEvents, TZ, type DayEvent, type EnvAction } from "./day";
 import { ENVS, type EnvFocus, type EnvId } from "./envs";
@@ -13,7 +15,7 @@ import type { Forecast } from "./meteo";
 import { banDecision, operationDayOf, snowPlan, snowSource, type SnowSource } from "./neige";
 
 export type Mode = "classic" | "hic";
-/** Ton d'une ligne d'état : les trois gravités, plus « normal » et « inactif » (lot 2). */
+/** Ton d'une ligne d'état : les trois gravités, plus « normal » et « inactif » (lot 2b). */
 export type Tone = Severity | "ok" | "off";
 export interface EnvStatus {
   tone: Tone;
@@ -99,11 +101,33 @@ export function deneigementStatus(t: number, actions: readonly EnvAction[], sour
   return { tone: "ok", text: "Aucune interdiction ce soir (simulé)" };
 }
 
+/**
+ * État de la collecte en une ligne : tournées prévues (avant 7 h), camions en tournée et en retard,
+ * puis tournées terminées, avec les bacs oubliés restés sans retour. `resume` « chargement » : demandé,
+ * pas encore là ; null : le chargement a échoué (indisponible).
+ */
+export function collecteStatus(t: number, actions: readonly EnvAction[], resume: ResumeData | null | "chargement"): EnvStatus {
+  if (resume === "chargement") return { tone: "off", text: "Tournées du jour en chargement (simulé)" };
+  if (!resume) return { tone: "off", text: "Tournées du jour indisponibles (simulé)" };
+  const tours = toursOn(t, actions, resume, snowSlowZones(t, actions));
+  if (tours.length === 0) return { tone: "ok", text: "Aucune tournée aujourd'hui (simulé)" };
+  const start = Math.min(...tours.map((x) => x.start));
+  if (t < start) return { tone: "ok", text: `${plural(tours.length, "tournée prévue", "tournées prévues")} dès ${hourLabel(start)} (simulé)` };
+  const running = tours.filter((x) => t < x.end);
+  if (running.length > 0) {
+    const late = running.filter((x) => lateAt(x, t)).length;
+    return { tone: late > 0 ? "attention" : "ok", text: `${plural(running.length, "camion en tournée", "camions en tournée")} · ${late > 0 ? `${late} en retard` : "aucun en retard"} (simulé)` };
+  }
+  const left = tours.flatMap((x) => x.bins).filter((b) => b.returnAt === null && t >= b.pass).length;
+  if (left > 0) return { tone: "attention", text: `Tournées terminées · ${plural(left, "bac oublié sans retour", "bacs oubliés sans retour")} (simulé)` };
+  return { tone: "ok", text: "Tournées du jour terminées (simulé)" };
+}
+
 /** Ce qui est réel et ce qui est simulé, en une ligne, pour la carte de l'accueil. */
 export const ENV_REALITY: Record<EnvId, string> = {
   aqueduc: "Conduites réelles · capteurs et bris simulés",
   deneigement: "Zones réelles · feux, ressources et neige simulés",
-  collecte: "Entièrement simulé (aucun jeu ouvert)",
+  collecte: "Rues et adresses réelles · camions, tournées et bacs simulés",
   zonage: "Zonage réel de la Ville",
   evaluation: "Rôle d'évaluation 2026 réel, caviardé",
 };
@@ -113,18 +137,22 @@ export interface HomeEnv {
   title: string;
   blurb: string;
   reality: string;
-  /** null : environnement « À venir » (lot 2), pas de lien */
+  /** null : environnement « À venir » (lot 2b), pas de lien */
   href: string | null;
   status: EnvStatus;
 }
 
-/** Les cinq environnements, dans l'ordre de `ENVS` ; seuls ceux du lot 1 ont un lien et un état. */
-export function homeEnvs(t: number, actions: readonly EnvAction[], source: SnowSource, mode: Mode | null = null): HomeEnv[] {
+/**
+ * Les cinq environnements, dans l'ordre de `ENVS` ; seuls ceux du lot 1 ont un lien et un état.
+ * `resume` : résumé de la collecte, « chargement » tant qu'il est attendu, null si son chargement a échoué.
+ */
+export function homeEnvs(t: number, actions: readonly EnvAction[], source: SnowSource, resume: ResumeData | null | "chargement", mode: Mode | null = null): HomeEnv[] {
   return (Object.keys(ENVS) as EnvId[]).map((id) => {
     const e = ENVS[id];
     const status: EnvStatus =
       id === "aqueduc" ? aqueducStatus(t, actions)
       : id === "deneigement" ? deneigementStatus(t, actions, source)
+      : id === "collecte" ? collecteStatus(t, actions, resume)
       : { tone: "off", text: "À venir" };
     return { id, title: e.title, blurb: e.blurb, reality: ENV_REALITY[id], href: e.lot === 1 ? envHref(id, mode) : null, status };
   });
@@ -151,7 +179,7 @@ export interface HomeSnapshot {
 const bare = (label: string) => label.replace(/\s*\([^)]*\)$/, "");
 
 /**
- * Événements à montrer dans « À venir » à l'heure t : ceux du lot 1 seulement, et pas « Heure
+ * Événements à montrer dans « À venir » à l'heure t : ceux des environnements actifs, et pas « Heure
  * conseillée pour décider l'interdiction » quand une décision est déjà en vigueur pour ce soir.
  */
 export function upcomingFilter(t: number, actions: readonly EnvAction[]): (e: DayEvent) => boolean {
@@ -162,11 +190,12 @@ export function upcomingFilter(t: number, actions: readonly EnvAction[]): (e: Da
 
 /**
  * État de l'accueil à l'heure t : alertes triées (gravité, puis la plus récente), résumé par gravité,
- * trois prochains événements, une ligne par environnement. `forecast` null : neige simulée.
+ * trois prochains événements, une ligne par environnement. `forecast` null : neige simulée ; `resume`
+ * null : résumé de la collecte indisponible (aucune alerte de la collecte, état « indisponibles »).
  */
-export function homeSnapshot(t: number, actions: readonly EnvAction[], forecast: Forecast | null, mode: Mode | null = null): HomeSnapshot {
+export function homeSnapshot(t: number, actions: readonly EnvAction[], forecast: Forecast | null, resume: ResumeData | null, mode: Mode | null = null): HomeSnapshot {
   const snow = snowSource(forecast);
-  const alerts = allAlerts(t, actions, snow);
+  const alerts = allAlerts(t, actions, snow, resume);
   const tomorrow = dayEndOf(t);
   return {
     t,
@@ -174,7 +203,7 @@ export function homeSnapshot(t: number, actions: readonly EnvAction[], forecast:
     alerts: alerts.map((a) => ({ ...a, time: hourLabel(a.at), href: envHref(a.env, mode) })),
     summary: summarize(alerts),
     next: nextEvents(t, 3, upcomingFilter(t, actions)).map((e) => ({ at: e.at, env: e.env, time: hourLabel(e.at), label: bare(e.label), tomorrow: e.at >= tomorrow })),
-    envs: homeEnvs(t, actions, snow, mode),
+    envs: homeEnvs(t, actions, snow, resume, mode),
     snow,
   };
 }
