@@ -43,7 +43,7 @@ recharger la carte. Le mode se force par `?mode=classic` ou `?mode=hic`.
 |---|---|---|---|---|
 | **Aqueduc** | 1 | Pressions, qualité, âge, rinçage ; scénario guidé du bris de 14 h (coupe sous la rue, vannes à fermer) ; vue souterraine | Tracé des 24 137 conduites | Capteurs, mesures, secteurs, adresses, débits, bris |
 | **Déneigement** | 1 | Décider l'interdiction de stationner de la nuit par zone (cocher, décider) ; assigner des ressources ; suivre l'avancement | Les 3 zones de stationnement de nuit ; la prévision d'ECCC quand elle annonce de la neige | Feux d'interdiction (inspirés du système de la Ville de Québec), ressources, avancement, neige quand la prévision réelle n'en annonce pas assez |
-| **Collecte** | 2a | Suivre les camions de la journée sur les vraies rues, chacun avec sa fiche dans la scène ; ouvrir la fiche d'une tournée (cette semaine et les 8 précédentes) ; optimiser un parcours (heuristique dans un Web Worker) et le comparer au parcours planifié ; rejouer une tournée contre un fantôme ; planifier le retour d'un camion pour un bac oublié ; carte des lenteurs ; carburant et CO₂ estimés ; collecte ralentie le matin après une nuit d'interdiction | Réseau routier (AQréseau) et adresses (RQA) de Trois-Rivières | Camions, secteurs, tournées, parcours, aléas de chaque semaine, bacs par côté de rue (estimés à partir des adresses), bacs oubliés (signalements 311), garage et site de dépôt |
+| **Collecte** | 2a | Suivre les camions de la journée sur les vraies rues, chacun avec sa fiche dans la scène ; ouvrir la fiche d'une tournée (cette semaine et les 8 précédentes) ; optimiser un parcours (heuristique dans un Web Worker) et le comparer au parcours planifié ; rejouer une tournée contre un fantôme ; planifier le retour d'un camion pour un bac oublié ; voir une tournée en retard après une panne ; carte des lenteurs ; carburant et CO₂ estimés ; collecte ralentie le matin après une nuit d'interdiction | Réseau routier (AQréseau) et adresses (RQA) de Trois-Rivières | Camions, secteurs, tournées, parcours, aléas de chaque semaine (dont de rares pannes), bacs par côté de rue (estimés à partir des adresses), bacs oubliés (signalements 311), garage et site de dépôt |
 | **Zonage** | 2b | **À venir** | | |
 | **Évaluation foncière** | 2b | **À venir** | | |
 
@@ -124,7 +124,7 @@ pas à notre connaissance), leurs emplacements, les ressources, l'avancement, la
 défaut de la direction et la neige de la journée scénarisée quand la prévision réelle n'en
 annonce pas. Dans la Collecte : tout sauf les rues et les adresses, c'est-à-dire les camions, les
 secteurs, les tournées et leurs parcours, les aléas de chaque semaine (rues fermées, bacs oubliés,
-ralentissements, heure de la pause prévue), les bacs par côté de rue (estimés à partir des
+ralentissements, heure de la pause prévue, pannes), les bacs par côté de rue (estimés à partir des
 adresses), les signalements de bacs oubliés, le garage et le site de dépôt ; aucun jeu ouvert de
 collecte n'a été trouvé. Les
 constantes (vitesses, temps d'arrêt, capacités, carburant, CO₂) sont dans « À propos ». Pour toute la
