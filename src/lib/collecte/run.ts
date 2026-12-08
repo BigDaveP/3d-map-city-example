@@ -67,6 +67,14 @@ export interface Leg {
   fill0: number;
   fill1: number;
   halt?: "vidage" | "pause";
+  /**
+   * Travail prévu accompli pendant ce tronçon (s) : la durée nominale de son pas du parcours (sans aléa
+   * ni neige, virage compris, tous ses bacs), d'un vidage (12 min) ou de la pause (15 min) ; un pas
+   * contourné répartit la sienne sur son contournement ; un retour sur un bac oublié n'en accomplit
+   * aucun. La somme sur une exécution vaut la durée du plan nominal (C12), quels que soient les aléas :
+   * c'est l'avancement que compare la course fantôme (`gapMinutes`).
+   */
+  work: number;
 }
 
 export interface RunTotals {
@@ -273,11 +281,20 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
   let afterDump = false;
   let paused = false;
 
+  const dumps = new Set(route.dumpAt);
+  /** Durée nominale du pas i (s) : sans aléa ni neige, tous ses bacs, virage depuis le pas précédent du parcours. */
+  const nominalStep = (i: number) => {
+    const s = steps[i];
+    const e = g.edges[s.de.e];
+    const turn = i > 0 && !dumps.has(i) ? turnPenalty(steps[i - 1].de, s.de) : 0;
+    return (s.serve ? collectDriveSeconds(e.lenM) + serviceSeconds(sideBins(g, s.de.e, s.serve), truck) : driveSeconds(e.cls, e.lenM)) + turn;
+  };
+
   /**
    * Un pas : à vide (binsHere null), ou en collecte du côté `side` ; un seul bac d'un retour (`single`)
-   * se roule à la vitesse de la rue.
+   * se roule à la vitesse de la rue. `work` : travail prévu accompli (voir `Leg.work`).
    */
-  const move = (de: DirEdge, binsHere: number | null, side?: Side, single = false) => {
+  const move = (de: DirEdge, binsHere: number | null, side?: Side, single = false, work = 0) => {
     const e = g.edges[de.e];
     const snowy = e.zone != null && slow.has(e.zone) && clock < snowEnd;
     const drive = snowy ? COSTS.snow.driveSlow : 1;
@@ -286,7 +303,7 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     const base = roll + (binsHere === null ? 0 : serviceSeconds(binsHere, truck, snowy ? COSTS.snow.stopFactor : 1));
     const seconds = (base + turn) * slowOf(de.e);
     const fill1 = fill + (binsHere ?? 0) / capacity;
-    legs.push(binsHere === null ? { t0: clock, t1: clock + seconds * 1000, de, serving: false, fill0: fill, fill1 } : { t0: clock, t1: clock + seconds * 1000, de, serving: true, side, fill0: fill, fill1 });
+    legs.push(binsHere === null ? { t0: clock, t1: clock + seconds * 1000, de, serving: false, fill0: fill, fill1, work } : { t0: clock, t1: clock + seconds * 1000, de, serving: true, side, fill0: fill, fill1, work });
     clock += seconds * 1000;
     fill = fill1;
     bins += binsHere ?? 0;
@@ -297,7 +314,7 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     // au départ (aucun pas encore), le camion se tient au début du premier pas
     const de = prev ?? { e: steps[0].de.e, dir: (-steps[0].de.dir) as 1 | -1 };
     const fill1 = kind === "vidage" ? 0 : fill;
-    legs.push({ t0: clock, t1: clock + seconds * 1000, de, serving: false, fill0: fill, fill1, halt: kind });
+    legs.push({ t0: clock, t1: clock + seconds * 1000, de, serving: false, fill0: fill, fill1, halt: kind, work: seconds });
     clock += seconds * 1000;
     fill = fill1;
     if (kind === "vidage") afterDump = true;
@@ -338,7 +355,6 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     return best;
   };
 
-  const dumps = new Set(route.dumpAt);
   let nextReturn = 0;
   const planned: { bin: { de: DirEdge; side: "L" | "R" }; at: number }[] = [];
   for (let i = 0; i <= steps.length; i++) {
@@ -361,17 +377,23 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
       const d = detourOf(s.de);
       // imposée sans contournement possible (impasse) : la rue est roulée
       if (d.length || !imposed) {
+        // le travail prévu du pas, réparti sur son contournement au prorata du temps
+        const first = legs.length;
         for (const x of d) move(x, null);
+        const span = clock - legs[first]?.t0;
+        for (let k = first; k < legs.length; k++) legs[k].work = span > 0 ? (nominalStep(i) * (legs[k].t1 - legs[k].t0)) / span : nominalStep(i) / (legs.length - first);
+        // contournement vide (boucle sur un même nœud) : le travail du pas va au tronçon précédent
+        if (legs.length === first && first > 0) legs[first - 1].work += nominalStep(i);
         continue;
       }
     }
     if (!s.serve) {
-      move(s.de, null);
+      move(s.de, null, undefined, false, nominalStep(i));
       continue;
     }
     let n = sideBins(g, s.de.e, s.serve);
     for (const side of s.serve === "LR" ? ["L", "R"] : [s.serve]) if (forgotten.has(`${s.de.e}:${side}`)) n--;
-    move(s.de, n, s.serve);
+    move(s.de, n, s.serve, false, nominalStep(i));
   }
   // retours décidés après la fin de la tournée : le camion repart du garage à l'heure de la décision
   for (; nextReturn < returns.length; nextReturn++) {

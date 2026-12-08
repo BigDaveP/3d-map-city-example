@@ -191,20 +191,16 @@ test("ghostWeeks : semaines −1 à −7 en ordures (−8 reprend la case de cet
   assert.deepEqual(ghostWeeks(model, "mar-rec-p-1", NOW, 0).map((w) => w.weeksAgo), [2, 4, 6]);
 });
 
-// --- écart au fantôme
+// --- écart au fantôme : au même avancement du travail prévu
 /**
- * Exécution factice à partir de tronçons [début, fin] (min après 7 h) : `serve` ramasse une part
- * `share` des bacs, `pause` s'arrête, sinon roulage à vide.
+ * Exécution factice à partir de tronçons [début, fin] (min après 7 h) : chaque tronçon accomplit
+ * `work` minutes de travail prévu (par défaut, sa durée : sans aléa) ; `pause` s'arrête.
  */
-function runOf(parts: { from: number; to: number; serve?: number; pause?: boolean }[]): Run {
+function runOf(parts: { from: number; to: number; work?: number; pause?: boolean }[]): Run {
   const s = at("07:00");
   const de = { e: 0, dir: 1 as const };
-  let fill = 0;
   const legs: Leg[] = parts.map((x) => {
-    const f0 = fill;
-    fill += x.serve ?? 0;
-    const leg: Leg = { t0: s + x.from * MIN, t1: s + x.to * MIN, de, serving: x.serve !== undefined, fill0: f0, fill1: fill };
-    if (x.serve !== undefined) leg.side = "R";
+    const leg: Leg = { t0: s + x.from * MIN, t1: s + x.to * MIN, de, serving: false, fill0: 0, fill1: 0, work: (x.work ?? x.to - x.from) * 60 };
     if (x.pause) leg.halt = "pause";
     return leg;
   });
@@ -212,70 +208,108 @@ function runOf(parts: { from: number; to: number; serve?: number; pause?: boolea
   return { tourId: "x", start: s, end: s + end * MIN, legs, forgotten: [], blocked: [], closure: null, totals: { km: 0, deadKm: 0, seconds: end * 60, dumps: 0, bins: 0, litres: 0, co2: 0 } };
 }
 
-/** Un seul pas de service de `serveFrom` à `serveTo` (min après 7 h), trajets à vide avant et après. */
-const fakeRun = (serveFrom: number, serveTo: number, end = serveTo + 10) =>
-  runOf([
-    { from: 0, to: serveFrom },
-    { from: serveFrom, to: serveTo, serve: 0.5 },
-    { from: serveTo, to: end },
-  ]);
+/** Une exécution décalée de `min` minutes : le même parcours, parti plus tard (ou attendu au départ). */
+const delayed = (r: Run, min: number): Run => ({ ...r, end: r.end + min * MIN, legs: [{ ...r.legs[0], t0: r.start, t1: r.start + min * MIN, work: 0 }, ...r.legs.map((l) => ({ ...l, t0: l.t0 + min * MIN, t1: l.t1 + min * MIN }))] });
 
-test("gapMinutes : au même nombre de bacs, à la position du moins avancé ; > 0 : le fantôme est en avance", () => {
-  const main = fakeRun(10, 110); // sert de 7 h 10 à 8 h 50
-  const ghost = fakeRun(10, 90); // plus rapide : de 7 h 10 à 8 h 30
-  assert.equal(gapMinutes(main, ghost, at("07:05")), 0, "personne n'a encore ramassé : à égalité");
-  // à 8 h 00 : le camion (le moins avancé) a fait 50 % en 60 min ; le fantôme avait atteint 50 % à 7 h 50
-  assert.ok(Math.abs(gapMinutes(main, ghost, at("08:00")) - 10) < 1e-9, String(gapMinutes(main, ghost, at("08:00"))));
-  // les deux au bout : l'écart de leurs derniers bacs
-  assert.ok(Math.abs(gapMinutes(main, ghost, at("09:00")) - 20) < 1e-9);
-  // inversé : le fantôme est en retard
-  assert.ok(Math.abs(gapMinutes(ghost, main, at("08:00")) + 10) < 1e-9);
-  assert.ok(Math.abs(gapMinutes(ghost, main, at("09:00")) + 20) < 1e-9);
-  // service plus tardif (trajet plus long) : le temps perdu compte dès que l'autre a commencé
-  assert.equal(gapMinutes(fakeRun(20, 120), fakeRun(10, 110), at("07:15")), 5);
+test("gapMinutes : nul pour deux exécutions identiques, à tout instant", () => {
+  const plan = planRun(model, ID, NOW);
+  const week = weekRun(model, ID, NOW, [], 2)!;
+  for (const r of [plan, week]) {
+    const copy: Run = { ...r, legs: r.legs.map((l) => ({ ...l })) };
+    for (let x = r.start - 10 * MIN; x <= r.end + 30 * MIN; x += 7 * MIN) {
+      assert.equal(gapMinutes(r, r, x), 0);
+      assert.equal(gapMinutes(r, copy, x), 0);
+    }
+  }
 });
 
-test("gapMinutes ne regarde pas l'avenir : une pause que le moins avancé n'a pas encore prise ne compte pas avant d'avoir lieu", () => {
-  const main = runOf([
-    { from: 0, to: 10 },
-    { from: 10, to: 70, serve: 0.5 },
-  ]);
-  // le fantôme (moins avancé) avec une pause à venir de 7 h 60 à 8 h 15, et le même sans la pause
+test("gapMinutes : une exécution uniformément en retard de X min converge vers X ; > 0 : le fantôme est en avance", () => {
+  // le plan sans aléa, et le même parti 12 min plus tard : le fantôme (le plan) est en avance de 12 min
+  const plan = planRun(model, ID, NOW);
+  const late = delayed(plan, 12);
+  assert.equal(gapMinutes(late, plan, plan.start), 0);
+  assert.ok(Math.abs(gapMinutes(late, plan, plan.start + 6 * MIN) - 6) < 1e-6, "pendant le retard, l'écart monte minute par minute");
+  for (let x = plan.start + 12 * MIN; x <= late.end + 60 * MIN; x += 11 * MIN) {
+    assert.ok(Math.abs(gapMinutes(late, plan, x) - 12) < 1e-6, `${(x - plan.start) / MIN} min : ${gapMinutes(late, plan, x)}`);
+    assert.ok(Math.abs(gapMinutes(plan, late, x) + 12) < 1e-6, "inversé : le fantôme est en retard");
+  }
+  // deux semaines réelles : une fois les deux rentrées, l'écart de leurs fins
+  for (const [id, a, b] of [[ID, 1, 2], ["jeu-ord-5", 1, 3], ["lun-ord-2", 1, 3]] as const) {
+    const main = weekRun(model, id, NOW, [], a)!;
+    const ghost = weekRun(model, id, NOW, [], b)!;
+    const after = Math.max(main.end, ghost.end) + 5 * MIN;
+    assert.ok(Math.abs(gapMinutes(main, ghost, after) - (main.end - ghost.end) / MIN) < 1e-6, `${id} : ${gapMinutes(main, ghost, after)}`);
+  }
+});
+
+test("gapMinutes : une pause compte pendant qu'elle a lieu, minute par minute, pas avant", () => {
+  const main = runOf([{ from: 0, to: 120 }]);
   const withPause = runOf([
-    { from: 0, to: 10 },
-    { from: 10, to: 60, serve: 0.25 },
-    { from: 60, to: 75, pause: true },
-    { from: 75, to: 125, serve: 0.25 },
+    { from: 0, to: 60 },
+    { from: 60, to: 75, pause: true, work: 0 },
+    { from: 75, to: 135, work: 60 },
   ]);
-  const noPause = runOf([
-    { from: 0, to: 10 },
-    { from: 10, to: 60, serve: 0.25 },
-    { from: 60, to: 110, serve: 0.25 },
-  ]);
-  // à 7 h 40 : même passé, même écart (le fantôme à 30 % que le camion avait atteint à 7 h 28)
+  const noPause = runOf([{ from: 0, to: 120 }]);
+  // avant la pause : même passé, même écart (nul)
   assert.equal(gapMinutes(main, withPause, at("07:40")), gapMinutes(main, noPause, at("07:40")));
-  assert.ok(Math.abs(gapMinutes(main, withPause, at("07:40")) + 12) < 1e-9, String(gapMinutes(main, withPause, at("07:40"))));
-  // pendant la pause (passée, cette fois), le fantôme perd du temps minute par minute
+  assert.equal(gapMinutes(main, withPause, at("07:40")), 0);
+  // pendant la pause, le fantôme perd du temps minute par minute, puis le garde
   const during = [at("08:01"), at("08:05"), at("08:10")].map((x) => gapMinutes(main, withPause, x));
-  assert.ok(during[0] > during[1] && during[1] > during[2], during.join(" "));
   assert.ok(Math.abs(during[1] - during[2] - 5) < 1e-9, "5 min de pause : 5 min de retard en plus");
+  assert.ok(Math.abs(gapMinutes(main, withPause, at("08:30")) + 15) < 1e-9);
+  assert.ok(Math.abs(gapMinutes(main, withPause, at("09:30")) + 15) < 1e-9, "après les deux fins : l'écart des fins");
 });
 
-test("gapMinutes sur des exécutions réelles : nul au départ, et identique si l'on retire l'avenir des deux exécutions", () => {
-  // l'avenir retiré : seulement les pas déjà commencés à x
+test("gapMinutes continu : jamais plus de 3 min de saut d'une minute à l'autre, sur des paires réelles (semaines, optimisé)", () => {
+  const pairs: [string, Run, Run][] = [];
+  for (const [id, a, b] of [
+    ["jeu-ord-5", 1, 3],
+    ["jeu-ord-5", 2, 5],
+    ["mar-ord-3", 1, 2],
+    ["mar-ord-3", 2, 5],
+    ["lun-ord-2", 1, 2],
+    ["lun-ord-2", 1, 3],
+    ["mar-ord-7", 1, 3],
+    ["mar-ord-1", 2, 5],
+  ] as const)
+    pairs.push([`${id} ${a}/${b}`, weekRun(model, id, NOW, [], a)!, weekRun(model, id, NOW, [], b)!]);
+  for (const id of [ID, "mar-ord-7"]) for (const w of [1, 2]) pairs.push([`${id} ${w}/optimisé`, weekRun(model, id, NOW, [], w)!, optimisedWeekRun(model, id, optRoute(id), NOW, [], w)!]);
+  for (const [label, main, ghost] of pairs) {
+    let prev = gapMinutes(main, ghost, main.start);
+    for (let x = main.start + MIN; x <= Math.max(main.end, ghost.end) + 2 * MIN; x += MIN) {
+      const g = gapMinutes(main, ghost, x);
+      assert.ok(Math.abs(g - prev) <= 3, `${label} à ${(x - main.start) / MIN} min : ${prev.toFixed(1)} → ${g.toFixed(1)}`);
+      prev = g;
+    }
+  }
+});
+
+test("travail prévu d'une exécution : la somme de ses pas vaut la durée du plan sans aléa, quels que soient les aléas", () => {
+  const work = (r: Run) => r.legs.reduce((v, l) => v + l.work, 0);
+  for (const id of [ID, "mar-rec-p-1", "jeu-ord-5"]) {
+    const plan = planRun(model, id, NOW);
+    assert.ok(Math.abs(work(plan) - (plan.end - plan.start) / 1000) < 1e-3, `${id} : le plan accomplit son travail sans aléa`);
+    for (const w of [1, 2, 3]) {
+      const r = weekRun(model, id, NOW, [], w);
+      if (r) assert.ok(Math.abs(work(r) - work(plan)) < 1e-3, `${id}, semaine ${w} : ${work(r)} ≠ ${work(plan)}`);
+    }
+  }
+});
+
+test("gapMinutes ne regarde pas l'avenir : identique si l'on retire l'avenir des deux exécutions", () => {
+  // l'avenir retiré : seulement les pas déjà commencés à x, puis un pas lointain qui porte le reste du travail prévu
   const cut = (r: Run, x: number): Run => ({ ...r, legs: r.legs.filter((l) => l.t0 < x) });
+  const total = (r: Run) => r.legs.reduce((v, l) => v + l.work, 0);
+  const pad = (r: Run, c: Run): Run => ({ ...c, legs: [...c.legs, { t0: r.end + 1e9, t1: r.end + 2e9, de: { e: 0, dir: 1 }, serving: false, fill0: 0, fill1: 0, work: total(r) - total(c) }] });
   for (const [id, w, gw] of [[ID, 1, 2], ["mar-ord-7", 0, 1]] as const) {
     const main = weekRun(model, id, NOW, [], w)!;
     const ghost = weekRun(model, id, NOW, [], gw)!;
     assert.equal(gapMinutes(main, ghost, main.start), 0);
-    const end = Math.max(main.end, ghost.end);
-    for (let x = main.start + 5 * MIN; x <= end; x += 5 * MIN) {
+    const end = Math.min(main.end, ghost.end);
+    for (let x = main.start + 5 * MIN; x < end; x += 5 * MIN) {
       const g = gapMinutes(main, ghost, x);
       assert.ok(Number.isFinite(g) && Math.abs(g) < 120, `${id} : ${g}`);
-      // la part des bacs se normalise sur toute la tournée : on compare sur les mêmes totaux
-      const total = (r: Run) => r.legs.reduce((v, l) => v + (l.serving ? Math.max(0, l.fill1 - l.fill0) : 0), 0);
-      const pad = (r: Run, c: Run): Run => ({ ...c, legs: [...c.legs, { t0: r.end + 1e9, t1: r.end + 2e9, de: { e: 0, dir: 1 }, serving: true, side: "R", fill0: 0, fill1: total(r) - total(c) }] });
-      const past = gapMinutes(pad(main, cut(main, x)), pad(ghost, cut(ghost, x)), x);
+      const past = gapMinutes({ ...pad(main, cut(main, x)), end: main.end }, { ...pad(ghost, cut(ghost, x)), end: ghost.end }, x);
       assert.ok(Math.abs(g - past) < 1e-6, `${id} à ${(x - main.start) / MIN} min : ${g} ≠ ${past} (l'avenir compte)`);
     }
   }

@@ -226,10 +226,10 @@ export function ReplaySection({ m }: { m: CollecteModel }) {
           <span className="cl-ghost-dot" aria-hidden="true" />
           <span>
             {n === 0 ? (
-              <>À égalité avec le fantôme ({gLabel}) au même nombre de bacs</>
+              <>À égalité avec le fantôme ({gLabel}) à avancement égal</>
             ) : (
               <>
-                Fantôme ({gLabel}) en {n > 0 ? "avance" : "retard"} de <b className="aq-num">{Math.abs(n)} min</b> au même nombre de bacs
+                Fantôme ({gLabel}) en {n > 0 ? "avance" : "retard"} de <b className="aq-num">{Math.abs(n)} min</b> à avancement égal
               </>
             )}
             {!short && (
@@ -272,7 +272,7 @@ export function ReplayCard({ m, main, ghost, drawable, cardKey }: { m: CollecteM
   const shown = useThrottled(`${gap}|${sub}`);
   const [fig, line] = shown.split("|");
   const scene = drawable ? { "data-panel": cardKey, drawable: "", style: { width: CARD_SIZE.w, height: CARD_SIZE.h } } : {};
-  const spoken = ghost ? (fig === "à égalité" ? "à égalité avec le fantôme" : `${fig} sur le fantôme au même nombre de bacs (${fig.startsWith("+") ? "le fantôme est en avance" : "le fantôme est en retard"})`) : "relecture";
+  const spoken = ghost ? (fig === "à égalité" ? "à égalité avec le fantôme" : `${fig} sur le fantôme à avancement égal (${fig.startsWith("+") ? "le fantôme est en avance" : "le fantôme est en retard"})`) : "relecture";
   return (
     <button type="button" className="cl-card" data-replay="" aria-pressed aria-label={`${title}, relecture ${weekLabel(r.week)} : ${spoken} (simulé). Ouvrir la fiche de la tournée.`} onClick={() => selectTour(main.tourId, collecteStore.getState().week)} {...scene}>
       <span className="cl-card-t">{title}</span>

@@ -170,12 +170,17 @@ export const boundsOf = (main: Run, ghost: Run | null, limit = Infinity): [numbe
 /** La relecture s'arrête-t-elle avant la fin des exécutions (cette semaine, tournée en cours) ? */
 export const cutShort = (s: Pick<ReplayState, "bounds">, main: Run, ghost: Run | null) => s.bounds[1] < Math.max(main.end, ghost?.end ?? 0);
 
-// --- écart au fantôme : au même point de la tournée (part des bacs ramassés)
+// --- écart au fantôme : au même avancement du travail prévu
 
-/** Courbe de la part des bacs ramassés : instants et parts aux bornes des pas (croissante). */
+/**
+ * Courbe du travail prévu accompli (`Leg.work`, s) : instants et cumuls aux bornes des tronçons qui en
+ * accomplissent (croissante ; plate pendant un retour, ou en attendant un retour après la fin).
+ */
 interface Curve {
   t: number[];
-  p: number[];
+  w: number[];
+  /** travail prévu de toute l'exécution : la durée du plan nominal de son parcours (s) */
+  total: number;
 }
 
 const curves = new WeakMap<Run, Curve>();
@@ -183,60 +188,64 @@ const curves = new WeakMap<Run, Curve>();
 function curveOf(run: Run): Curve {
   let c = curves.get(run);
   if (c) return c;
-  const total = run.legs.reduce((v, l) => v + (l.serving ? Math.max(0, l.fill1 - l.fill0) : 0), 0);
-  c = { t: [run.start], p: [0] };
-  let acc = 0;
+  c = { t: [run.start], w: [0], total: 0 };
   for (const l of run.legs) {
-    if (!l.serving) continue;
-    const d = Math.max(0, l.fill1 - l.fill0);
-    if (d <= 0) continue;
-    // plateau jusqu'au début du pas, puis montée linéaire pendant le pas
+    if (!(l.work > 0)) continue;
     c.t.push(l.t0, l.t1);
-    c.p.push(acc / total, (acc += d) / total);
+    c.w.push(c.total, (c.total += l.work));
   }
   curves.set(run, c);
   return c;
 }
 
-/** Part ramassée à l'instant t. */
-function shareAt(c: Curve, t: number): number {
+/** Travail prévu accompli à l'instant t (s), interpolé pendant un tronçon. */
+function workAt(c: Curve, t: number): number {
+  const n = c.t.length;
   if (t <= c.t[0]) return 0;
-  for (let i = 1; i < c.t.length; i++) {
-    if (t > c.t[i]) continue;
-    const span = c.t[i] - c.t[i - 1];
-    return span > 0 ? c.p[i - 1] + ((c.p[i] - c.p[i - 1]) * (t - c.t[i - 1])) / span : c.p[i];
+  if (t >= c.t[n - 1]) return c.w[n - 1];
+  // dernier point à t ou avant (recherche dichotomique)
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (c.t[mid] <= t) lo = mid;
+    else hi = mid - 1;
   }
-  return c.p[c.p.length - 1];
-}
-
-/** Premier instant où la part atteint p (p = 0 : le début du premier pas de service). */
-function timeAt(c: Curve, p: number): number {
-  for (let i = 1; i < c.p.length; i++) {
-    if (c.p[i] < p) continue;
-    const dp = c.p[i] - c.p[i - 1];
-    return dp > 0 ? c.t[i - 1] + ((c.t[i] - c.t[i - 1]) * (p - c.p[i - 1])) / dp : c.t[i];
-  }
-  return c.t[c.t.length - 1];
+  const span = c.t[lo + 1] - c.t[lo];
+  return span > 0 ? c.w[lo] + ((c.w[lo + 1] - c.w[lo]) * (t - c.t[lo])) / span : c.w[lo + 1];
 }
 
 /**
- * Écart (min) entre le camion rejoué et le fantôme à l'heure t, au même nombre de bacs, sans regarder
- * l'avenir : à la position du moins avancé des deux (sa part des bacs ramassés, q), le temps écoulé
- * depuis le départ moins le temps qu'il a fallu au plus avancé pour atteindre q. Un arrêt (pause,
- * vidage) que le moins avancé n'a pas encore pris ne compte donc pas avant d'avoir eu lieu. > 0 : le
- * fantôme est en avance ; < 0 : il est en retard ; 0 tant qu'aucun n'a ramassé de bac. À égalité de
- * part (les deux au bout), l'écart des instants où chacun l'a atteinte.
+ * Avancement d'une exécution après `elapsed` ms depuis son départ, en ms du plan de référence (`ref`,
+ * ms) : la part de son travail prévu déjà accomplie, rapportée à `ref` ; une fois l'exécution
+ * finie, il continue d'une minute par minute (le temps écoulé depuis sa fin).
+ */
+function progressOf(run: Run, elapsed: number, ref: number): number {
+  const c = curveOf(run);
+  const done = c.total > 0 ? workAt(c, run.start + elapsed) / c.total : 1;
+  return ref * done + Math.max(0, elapsed - (run.end - run.start));
+}
+
+/**
+ * Écart (min) entre le camion rejoué et le fantôme à l'heure t, au même temps écoulé depuis le départ :
+ * la différence de leurs avancements (> 0 : le fantôme est en avance ; < 0 : en retard). L'avancement
+ * d'une exécution est la part du travail prévu de son parcours qu'elle a accomplie (`Leg.work` :
+ * roulage, collecte, vidages et pause, à leur durée nominale ; rien pendant un contournement ou un
+ * retour sur un bac oublié), convertie en minutes au même taux pour les deux, la durée du plan
+ * nominal du camion rejoué ; une exécution finie avance d'une minute par minute. Par construction :
+ * - continu, et jamais plus d'environ une minute d'écart par minute (un tronçon n'accomplit pas plus
+ *   de travail que sa durée nominale : un aléa ralentit, il n'accélère pas) ;
+ * - nul pour deux exécutions identiques ; un camion parti X min plus tard sur le même parcours est à
+ *   X min dès qu'il roule ; quand les deux ont fini, l'écart de leurs fins ;
+ * - sans regarder l'avenir : seul ce qui a eu lieu avant t compte (le travail prévu total est celui du
+ *   plan, connu d'avance).
+ * Le fantôme « optimisé » a son propre parcours : on compare la part du travail prévu de chacun.
  */
 export function gapMinutes(main: Run, ghost: Run, t: number): number {
-  const cm = curveOf(main);
-  const cg = curveOf(ghost);
   const elapsed = t - main.start;
-  const pm = shareAt(cm, t);
-  const pg = shareAt(cg, ghost.start + elapsed);
-  if (pm <= 0 && pg <= 0) return 0;
-  if (pm < pg) return (elapsed - (timeAt(cg, pm) - ghost.start)) / MIN;
-  if (pg < pm) return -(elapsed - (timeAt(cm, pg) - main.start)) / MIN;
-  return (timeAt(cm, pm) - main.start - (timeAt(cg, pg) - ghost.start)) / MIN;
+  if (elapsed <= 0) return 0;
+  const ref = curveOf(main).total * 1000;
+  return (progressOf(ghost, elapsed, ref) - progressOf(main, elapsed, ref)) / MIN;
 }
 
 /** « +4 min » (le fantôme est en avance), « −3 min », « à égalité » : arrondi à la minute. */

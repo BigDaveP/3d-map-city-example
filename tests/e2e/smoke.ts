@@ -2286,9 +2286,9 @@ async function collecteOptim(b: Browser) {
     hook: (window as any).__territoire.collecte.replay(),
   }));
   check(
-    "écart au fantôme en minutes « au même nombre de bacs » dans le panneau ; pas de durées totales (la tournée n'est pas finie)",
+    "écart au fantôme en minutes « à avancement égal » dans le panneau ; pas de durées totales (la tournée n'est pas finie)",
     Number.isFinite(gap.n) &&
-      (gap.n === 0 ? /À égalité/.test(gap.panel) : new RegExp(`en (avance|retard) de ${Math.abs(gap.n)} min au même nombre de bacs`).test(gap.panel)) &&
+      (gap.n === 0 ? /À égalité/.test(gap.panel) : new RegExp(`en (avance|retard) de ${Math.abs(gap.n)} min à avancement égal`).test(gap.panel)) &&
       !/durées/.test(gap.panel) &&
       Math.abs(Math.round(gap.hook.gapMin) - gap.n) <= 1,
     gap.panel,
