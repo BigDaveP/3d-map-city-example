@@ -33,6 +33,20 @@ export function crewOf(tourId: string): string {
   return `Équipe ${tourId.slice(tourId.lastIndexOf("-") + 1)}`;
 }
 
+/**
+ * Minutes de retard affichées : arrondies à la minute supérieure (20,3 min se lit « 21 min », jamais
+ * moins que le retard), sans compter le bruit de calcul des minutes au dixième.
+ */
+export function lateMinutes(min: number): number {
+  return Math.ceil(min - 1e-6);
+}
+
+/** Écart d'une fin projetée au plan, pour une fiche ou une liste : « +12 min », ou « à l'heure ». */
+export function gapLabel(min: number): string {
+  const m = lateMinutes(min);
+  return m > 0 ? `+${m} min` : "à l'heure";
+}
+
 /** Tournée du jour, projetée à l'heure t avec les retours du visiteur (instants en ms). */
 export interface TourToday {
   id: string;
@@ -170,7 +184,7 @@ export function collecteAlerts(t: number, actions: readonly EnvAction[], resume:
         id: `collecte-retard-${x.id}`,
         env: "collecte",
         severity: "attention",
-        title: `Tournée ${x.id} en retard de ${Math.round(x.lateMin)} min`,
+        title: `Tournée ${x.id} en retard de ${lateMinutes(x.lateMin)} min`,
         detail: `${x.crew} · ${x.stream} : fin prévue vers ${clock(day, x.end)}, plan ${clock(day, x.planEnd)} (Simulation).`,
         at: x.lateSince,
         focus: { env: "collecte", kind: "tour", id: x.id },

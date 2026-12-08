@@ -1,4 +1,4 @@
-import { forgottenLabel, forgottenOpen, toursOn } from "@/lib/collecte/alerts";
+import { forgottenLabel, forgottenOpen, gapLabel, toursOn } from "@/lib/collecte/alerts";
 import { snowSlowZones } from "@/lib/collecte/resume";
 import { ADDRESSES_ATTRIBUTION, COLLECTE_SIM_CREDIT, ROADS_ATTRIBUTION } from "@/lib/territoire/about";
 import { collecteStatus, hourLabel, overviewStamp } from "@/lib/territoire/home";
@@ -18,7 +18,6 @@ export function CollecteSummary() {
   // mêmes comptes que l'alerte du jour de la cloche et de l'accueil (bacs passés sans retour, tournées)
   const open = forgottenOpen(t, tours);
   const count = (s: string) => tours.filter((x) => x.stream === s).length;
-  const gap = (min: number) => (Math.abs(min) < 0.5 ? "à l'heure" : `${min > 0 ? "+" : "−"}${Math.round(Math.abs(min))} min`);
 
   return (
     <main className="aq-ssr" aria-labelledby="cl-title">
@@ -75,7 +74,7 @@ export function CollecteSummary() {
                 </th>
                 <td>{x.stream}</td>
                 <td className="aq-num">{hourLabel(x.end)}</td>
-                <td className={`aq-num${x.lateSince !== null ? " aq-warn" : ""}`}>{gap(x.lateMin)}</td>
+                <td className={`aq-num${x.lateSince !== null ? " aq-warn" : ""}`}>{gapLabel(x.lateMin)}</td>
               </tr>
             ))}
           </tbody>

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
-import { collecteAlerts, crewOf, forgottenLabel, forgottenOpen, toursOn } from "../src/lib/collecte/alerts";
+import { collecteAlerts, crewOf, forgottenLabel, forgottenOpen, gapLabel, lateMinutes, toursOn } from "../src/lib/collecte/alerts";
 import { COSTS } from "../src/lib/collecte/costs";
 import { daySetOf, snowSlowZones, weekSlot, type ResumeData } from "../src/lib/collecte/resume";
 import { allAlerts } from "../src/lib/territoire/alerts";
@@ -38,6 +38,17 @@ test("journée de référence : jeu du mardi, semaine paire, case 0 de la rotati
 test("Équipe N : le numéro de la tournée, sans nom de personne", () => {
   assert.equal(crewOf("lun-ord-3"), "Équipe 3");
   assert.equal(crewOf("mar-rec-p-10"), "Équipe 10");
+});
+
+test("écart au plan arrondi à la minute supérieure : 20,3 min se lit « 21 min », jamais moins que le retard", () => {
+  assert.equal(lateMinutes(20.3), 21);
+  assert.equal(lateMinutes(24), 24);
+  // bruit de calcul (minutes au dixième, différences en virgule flottante) : pas une minute de plus
+  assert.equal(lateMinutes(24 + 1e-9), 24);
+  assert.equal(gapLabel(20.3), "+21 min");
+  assert.equal(gapLabel(0.2), "+1 min");
+  assert.equal(gapLabel(0), "à l'heure");
+  assert.equal(gapLabel(-4), "à l'heure");
 });
 
 test("avant 7 h : aucune alerte de la collecte, même après une nuit de neige", () => {
