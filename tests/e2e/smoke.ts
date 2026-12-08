@@ -1663,10 +1663,11 @@ async function snowDay(b: Browser) {
 }
 
 /**
- * Collecte (environnement actif, version minimale) : l'accueil à 10:00 montre l'état des tournées et
- * les alertes de la collecte, lues dans le résumé chargé par le navigateur ; depuis le déneigement, la
- * cloche liste une tournée en retard, y mène sans rechargement (même carte), le focus est consommé,
- * le panneau et les attributions de la collecte s'affichent ; le retour au déneigement la démonte.
+ * Collecte (environnement actif) : l'accueil à 10:00 montre l'état des tournées et les alertes de la
+ * collecte, lues dans le résumé chargé par le navigateur ; depuis le déneigement, la cloche liste une
+ * tournée en retard, y mène sans rechargement (même carte), le focus est consommé et ouvre la fiche
+ * de la tournée, le panneau et les attributions de la collecte s'affichent ; le retour au déneigement
+ * la démonte.
  */
 async function collecte(b: Browser) {
   console.log("\n== Collecte : accueil à 10:00, cloche → /carte/collecte, panneau, attributions, retour");
@@ -1711,6 +1712,8 @@ async function collecte(b: Browser) {
     return { env: w.__territoire.env, focus: w.__territoire.store.getState().focus, same: w.__territoire.map === w.__mapRef, noReload: w.__noReload === true, dn: w.__territoire.map.getStyle().layers.filter((l: { id: string }) => l.id.startsWith("dn-")).length };
   });
   check("→ /carte/collecte sans rechargement, même carte, focus consommé, déneigement démonté", moved && st.env === "collecte" && st.same && st.noReload && st.focus === null && st.dn === 0, JSON.stringify(st));
+  const focused = await p.locator('[data-testid="inspector"]').innerText({ timeout: 5_000 }).catch(() => "");
+  check("focus de la cloche : la fiche de la tournée en retard s'ouvre", /^Équipe \d+ · (ordures|recyclage)/.test(focused), focused.split("\n")[0]);
   const text = await p.locator(".cl-panel").innerText().catch(() => "");
   check(
     "panneau « Collecte » : état des tournées (simulé), mention de simulation, attributions AQréseau et RQA",
@@ -1867,6 +1870,197 @@ async function movingHic(b: Browser) {
   await ctx.close();
 }
 
+/** Camions de la Collecte à l'heure épinglée : états, fiches montées, points sur la carte. */
+async function trucksState(p: Page) {
+  return p.evaluate(async () => {
+    const w = window as any;
+    const trucks = (w.__territoire.collecte?.trucks() ?? []) as { id: string; state: string }[];
+    const src = w.__territoire.map.getSource("cl-trucks");
+    const dots = src ? ((await src.getData()) as { features: unknown[] }).features.length : -1;
+    return {
+      onDuty: trucks.filter((x) => x.state !== "avant" && x.state !== "fini").length,
+      notBefore: trucks.filter((x) => x.state !== "avant").length,
+      total: trucks.length,
+      cards: [...document.querySelectorAll<HTMLElement>('[data-panel^="truck:"]')].map((e) => e.dataset.panel!),
+      pins: document.querySelectorAll(".cl-pin .cl-card").length,
+      dots,
+    };
+  });
+}
+
+/** Ouvre la Collecte au cadrage des secteurs du jour, horloge épinglée à `hour` de la journée de référence. */
+async function openCollecte(p: Page, mode: "hic" | "classic", hour: string) {
+  await p.goto(`${BASE}/carte/collecte?mode=${mode}`);
+  await p.waitForFunction(() => (window as any).__territoire?.collecte, null, { timeout: 45_000 });
+  await setClock(p, atHour(SCENARIO_DAY, hour));
+  await p.evaluate(() => {
+    const w = window as any;
+    w.__territoire.map.jumpTo(w.__territoire.collecte.camera());
+  });
+}
+
+/**
+ * Collecte en direct (spec 5.3, 5.4, 5.8) : camions sur les rues à 10:00, fiches HTML-in-Canvas qui les
+ * suivent (8 au plus), fiche d'une tournée ouverte d'un clic sur une fiche, choix d'une semaine qui
+ * retrace le parcours ; à 20:00, aucun camion et « Revoir la tournée » ; marqueurs DOM en classique ;
+ * passage à l'Aqueduc sans rien laisser.
+ */
+async function collecteLive(b: Browser) {
+  console.log("\n== /carte/collecte?mode=hic à 10:00 (camions en direct, fiches mobiles, fiche de tournée)");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await openCollecte(p, "hic", "10:00");
+  const ready = await p
+    .waitForFunction(() => {
+      const w = window as any;
+      const keys = [...document.querySelectorAll<HTMLElement>('[data-panel^="truck:"]')].map((e) => e.dataset.panel!);
+      return keys.length > 0 && keys.every((k) => w.__territoire.hic.captures(k) >= 1) && w.__territoire.store.getState().api === "active";
+    }, null, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  const s10 = await trucksState(p);
+  check("10:00 : au moins 8 camions partis (état ≠ « avant »), en service sur la carte", ready && s10.notBefore >= 8 && s10.onDuty >= 8 && s10.dots === s10.onDuty, JSON.stringify({ ...s10, cards: s10.cards.length }));
+  check("fiches des camions : 8 au plus, dans la scène (HTML-in-Canvas), titres « Équipe N · matière »", s10.cards.length >= 1 && s10.cards.length <= 8, `${s10.cards.length} fiches`);
+  const titles = await p.locator('[data-panel^="truck:"] .cl-card-t').allInnerTexts();
+  check("titre de fiche : « Équipe N · ordures » ou « Équipe N · recyclage »", titles.length > 0 && titles.every((x) => /^Équipe \d+ · (ordures|recyclage)$/.test(x)), titles.slice(0, 3).join(" | "));
+
+  // 3 s d'échantillons : au moins une fiche suit son camion ; captures au plus toutes les 2 s
+  const sample = () =>
+    p.evaluate((keys) => {
+      const w = window as any;
+      return keys.map((k) => ({ k, q: w.__territoire.hic.placementOf(k) as { x: number; y: number } | null, c: w.__territoire.hic.captures(k) as number }));
+    }, s10.cards);
+  const a = await sample();
+  await p.waitForTimeout(3000);
+  const z = await sample();
+  const moved = a.map((x, i) => (x.q && z[i].q ? Math.hypot(z[i].q!.x - x.q.x, z[i].q!.y - x.q.y) : 0));
+  const maxCaps = Math.max(...a.map((x, i) => z[i].c - x.c));
+  check("3 s : le placement d'au moins une fiche change (elle suit son camion)", moved.some((d) => d > 0.25), moved.map((d) => d.toFixed(2)).join(" "));
+  check("3 s : au plus 2 captures par fiche (une capture par élément toutes les 2 s)", maxCaps <= 2, `${maxCaps} au plus`);
+  const attrib = (await p.locator(".maplibregl-ctrl-attrib").textContent().catch(() => "")) ?? "";
+  check("attribution de la carte : mention de simulation des camions, AQréseau et RQA", /Camions, tournées et bacs : simulation/.test(attrib) && /AQréseau/.test(attrib) && /RQA/.test(attrib), attrib.slice(0, 120));
+  await attributionClear(p, "collecte en direct");
+
+  // clic sur une fiche à sa position courante (la première qui n'est pas cachée par un bâtiment)
+  let opened = "";
+  for (const key of s10.cards) {
+    const at = await p.evaluate((k) => {
+      const w = window as any;
+      const q = w.__territoire.hic.placementOf(k);
+      const r = w.__territoire.map.getCanvas().getBoundingClientRect();
+      return q && q.x > 340 && q.x < r.width - 360 && q.y > 60 && q.y < r.height - 40 ? { x: r.left + q.x, y: r.top + q.y } : null;
+    }, key);
+    if (!at) continue;
+    await p.mouse.move(at.x, at.y);
+    await p.waitForTimeout(700);
+    const at2 = await p.evaluate((k) => {
+      const w = window as any;
+      const q = w.__territoire.hic.placementOf(k);
+      const r = w.__territoire.map.getCanvas().getBoundingClientRect();
+      return q ? { x: r.left + q.x, y: r.top + q.y } : null;
+    }, key);
+    if (at2) await p.mouse.click(at2.x, at2.y);
+    opened = await p.locator('[data-testid="inspector"]').innerText({ timeout: 1500 }).catch(() => "");
+    if (opened) {
+      opened = `${key} → ${opened.split("\n")[0]}`;
+      break;
+    }
+  }
+  check("clic sur une fiche de camion : la fiche de sa tournée s'ouvre (« Équipe »)", /truck:.+ → Équipe \d+ · (ordures|recyclage)/.test(opened), opened);
+  const chart = await p.locator(".cl-bar").count();
+  check("fiche de tournée : durée de cette semaine et des semaines précédentes (9 barres, ou 5 en recyclage)", chart === 9 || chart === 5, `${chart} barres`);
+  const kv = await p.locator(".cl-inspector").innerText().catch(() => "");
+  check("fiche de tournée : km, km à vide, vidages, bacs, retours, carburant et CO₂ (estimation)", ["Distance", "Dont à vide", "Vidages", "Bacs ramassés", "Retours", "Carburant (estimation)", "CO₂ (estimation)"].every((k) => kv.includes(k)) && /Simulation/.test(kv), kv.replace(/\n/g, " | ").slice(0, 200));
+  // choisir une autre semaine retrace le parcours (contournements et retours propres à chaque semaine)
+  const route0 = await p.evaluate(() => (window as any).__territoire.collecte.route());
+  let changed: { week: number; features: number } | null = null;
+  const bars = await p.locator(".cl-bar").count();
+  for (let i = 0; i < bars - 1 && !changed; i++) {
+    await p.locator(".cl-bar").nth(i).click();
+    await p.waitForTimeout(150);
+    const r = await p.evaluate(() => (window as any).__territoire.collecte.route());
+    if (r && r.week !== 0 && r.features !== route0?.features) changed = r;
+  }
+  const pressed = await p.locator('.cl-bar[aria-pressed="true"]').count();
+  check("choisir une semaine dans la fiche : le parcours tracé change (nombre de tracés différent)", !!route0 && route0.week === 0 && route0.features > 0 && !!changed && pressed === 1, `${JSON.stringify(route0)} → ${JSON.stringify(changed)}`);
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(300);
+  const closed = await p.evaluate(() => ({ insp: document.querySelectorAll('[data-testid="inspector"]').length, route: (window as any).__territoire.collecte.route() }));
+  check("Échap : fiche refermée, parcours effacé", closed.insp === 0 && closed.route === null, JSON.stringify(closed));
+
+  // 20:00 : toutes les tournées rentrées
+  console.log("\n== /carte/collecte?mode=hic à 20:00 (hors des heures de collecte)");
+  await setClock(p, atHour(SCENARIO_DAY, "20:00"));
+  await p.waitForTimeout(1500);
+  const s20 = await trucksState(p);
+  check("20:00 : aucun camion sur la carte ni de fiche", s20.onDuty === 0 && s20.dots === 0 && s20.cards.length === 0 && s20.total >= 8, JSON.stringify(s20));
+  const review = p.getByRole("button", { name: "Revoir la tournée" });
+  const visible = await review.isVisible().catch(() => false);
+  check("20:00 : « Revoir la tournée » visible dans le panneau", visible);
+  if (visible) await review.click();
+  await p.waitForTimeout(800);
+  const rv = await p.evaluate(() => ({ route: (window as any).__territoire.collecte.route(), insp: document.querySelector('[data-testid="inspector"]')?.textContent?.slice(0, 40) ?? "" }));
+  check("« Revoir la tournée » : fiche de la tournée ouverte, parcours d'aujourd'hui tracé", !!rv.route && rv.route.week === 0 && rv.route.features > 0 && rv.insp.startsWith("Équipe"), JSON.stringify(rv));
+  if (process.env.SHOT_CL_2000) await p.screenshot({ path: process.env.SHOT_CL_2000 });
+
+  // passage à l'Aqueduc depuis 10:00 (fiches mobiles montées) : rien ne reste
+  console.log("\n== Collecte (10:00, fiches mobiles) → Aqueduc par le sélecteur");
+  await p.keyboard.press("Escape");
+  await setClock(p, atHour(SCENARIO_DAY, "10:00"));
+  await p.waitForFunction(() => document.querySelectorAll('[data-panel^="truck:"]').length > 0, null, { timeout: 10_000 }).catch(() => {});
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Aqueduc/ }).click();
+  await p.waitForURL("**/carte/aqueduc**", { timeout: 10_000 }).catch(() => {});
+  await p.waitForFunction(() => (window as any).__aqueduc && (window as any).__hicMap?.layer, null, { timeout: 30_000 }).catch(() => {});
+  await p.waitForTimeout(800);
+  const left = await p.evaluate(() => {
+    const w = window as any;
+    const map = w.__territoire.map;
+    const layer = w.__hicMap?.layer;
+    return {
+      layers: map.getStyle().layers.filter((l: { id: string }) => l.id.startsWith("cl-")).length,
+      sources: Object.keys(map.getStyle().sources).filter((id) => id.startsWith("cl-")).length,
+      trucks: layer ? [...layer.panels.keys()].filter((k: string) => k.startsWith("truck:")).length : 0,
+      moving: layer ? layer.moving() : false,
+      hook: !!w.__territoire.collecte,
+      panel: document.querySelectorAll(".cl-panel").length,
+    };
+  });
+  check("→ Aqueduc : aucune couche ni source cl-*, aucune fiche de camion, aucune surface mobile (pas de redessin continu)", left.layers === 0 && left.sources === 0 && left.trucks === 0 && !left.moving && !left.hook && left.panel === 0, JSON.stringify(left));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+
+  // mode classique : marqueurs DOM, mêmes camions
+  console.log("\n== /carte/collecte?mode=classic à 10:00 (marqueurs DOM)");
+  const ctx2 = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const q = await ctx2.newPage();
+  const errors2 = collectErrors(q);
+  await openCollecte(q, "classic", "10:00");
+  await q.waitForFunction(() => document.querySelectorAll(".cl-pin .cl-card").length > 0, null, { timeout: 15_000 }).catch(() => {});
+  await q.waitForTimeout(1500);
+  const c10 = await trucksState(q);
+  check("classique : marqueurs DOM des camions (8 au plus), aucune surface HTML-in-Canvas", c10.pins >= 1 && c10.pins <= 8 && c10.cards.length === 0, JSON.stringify({ pins: c10.pins, cards: c10.cards.length }));
+  check("classique : les mêmes camions en service qu'en HTML-in-Canvas, tous sur la carte", c10.onDuty === s10.onDuty && c10.dots === c10.onDuty, `${c10.onDuty} / ${s10.onDuty}, ${c10.dots} points`);
+  const pinAt = () => q.evaluate(() => [...document.querySelectorAll<HTMLElement>(".cl-pin")].map((e) => e.style.transform).join("|"));
+  const t0 = await pinAt();
+  await q.waitForTimeout(2000);
+  check("classique : les marqueurs suivent leurs camions", (await pinAt()) !== t0);
+  // un marqueur dans la zone libre (pas sous le panneau, la frise ni la barre)
+  const free = await q.evaluate(() => {
+    const i = [...document.querySelectorAll<HTMLElement>(".cl-pin .cl-card")].findIndex((e) => {
+      const r = e.getBoundingClientRect();
+      return r.left > 340 && r.right < innerWidth - 20 && r.top > 70 && r.bottom < innerHeight - 160;
+    });
+    return i;
+  });
+  await q.locator(".cl-pin .cl-card").nth(Math.max(0, free)).click({ timeout: 5000 }).catch(() => {});
+  const insp = await q.locator('[data-testid="inspector"]').innerText({ timeout: 3000 }).catch(() => "");
+  check("classique : clic sur un marqueur → fiche de la tournée", /^Équipe \d+ · (ordures|recyclage)/.test(insp), insp.split("\n")[0]);
+  check("aucune erreur console", errors2.length === 0, errors2.join(" | "));
+  await ctx2.close();
+}
+
 const b = await chromium.launch();
 try {
   await homeWithoutJs(b);
@@ -1876,6 +2070,7 @@ try {
   await routes();
   await bellInScene(b);
   await collecte(b);
+  await collecteLive(b);
   await movingHic(b);
   await deneigement(b, "hic");
   await deneigement(b, "classic");

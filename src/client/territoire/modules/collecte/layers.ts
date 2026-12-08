@@ -1,0 +1,223 @@
+/**
+ * Couches MapLibre de la Collecte (sans React ; types MapLibre seulement : testé sous Node avec une
+ * carte factice) :
+ *  - `cl-streets` → `cl-streets` : les rues servies aujourd'hui, par état (feature-state `state`) :
+ *    à faire (gris), en cours (cobalt : un côté fait, ou le camion dessus), faite (vert) ;
+ *  - `cl-route` → `cl-route-dead`, `cl-route`, `cl-route-arrows` : le parcours exécuté de la tournée
+ *    sélectionnée pour la semaine choisie, un tracé par pas roulé (service en trait plein, à vide en
+ *    tirets), en encre, des flèches de sens espacées par la détection de collisions ; les rues du jour
+ *    s'atténuent pendant qu'un parcours est tracé ;
+ *  - `cl-trucks` → `cl-trucks` : un point par camion en service (Simulation), cerclé d'ambre en retard,
+ *    plus gros et cerclé de l'accent s'il est sélectionné. Mis à jour au plus toutes les 250 ms.
+ * Couleurs : jetons de territoire/theme.css (lus sur la page, valeurs du thème clair sinon).
+ */
+import type { ExpressionSpecification, Map as MlMap } from "maplibre-gl";
+import type { Graph } from "@/lib/collecte/graph";
+import type { Run } from "@/lib/collecte/run";
+import { BUILDINGS } from "../../scene/basemap";
+import type { StreetState } from "./live";
+
+/** Ce que les couches demandent à la carte (une carte factice suffit aux tests). */
+export type CollecteMap = Pick<MlMap, "addSource" | "addLayer" | "getLayer" | "getSource" | "removeLayer" | "removeSource" | "setFeatureState" | "setPaintProperty" | "addImage" | "hasImage" | "removeImage">;
+
+export const COLLECTE_LAYERS = ["cl-trucks", "cl-route-arrows", "cl-route", "cl-route-dead", "cl-streets"] as const;
+export const COLLECTE_SOURCES = ["cl-trucks", "cl-route", "cl-streets"] as const;
+const ARROW = "cl-arrow";
+
+/** Jetons du thème (theme.css) et leur valeur claire, utilisée hors navigateur. */
+const TOKENS = {
+  todo: ["--state-off", "#a3adba"],
+  current: ["--state-progress", "#0a5cc2"],
+  done: ["--state-ok", "#1a7f45"],
+  accent: ["--tr-accent", "#0a5cc2"],
+  ink: ["--tr-ink", "#142133"],
+  late: ["--sev-attention", "#d98a12"],
+  surface: ["--tr-surface", "#ffffff"],
+} as const;
+export type CollecteColors = Record<keyof typeof TOKENS, string>;
+
+export function collecteColors(): CollecteColors {
+  const css = typeof document === "undefined" ? null : getComputedStyle(document.documentElement);
+  const out = {} as CollecteColors;
+  for (const [k, [name, fallback]] of Object.entries(TOKENS) as [keyof CollecteColors, readonly [string, string]][]) out[k] = css?.getPropertyValue(name).trim() || fallback;
+  return out;
+}
+
+const rgb = (hex: string): [number, number, number] => {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? [...h].map((c) => c + c).join("") : h.slice(0, 6), 16);
+  return Number.isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [10, 92, 194];
+};
+
+/**
+ * Flèche de sens (chevron pointé vers +x, l'axe que suit une icône placée sur une ligne) : trait de la
+ * couleur `hex` bordé de blanc, 20 × 20 px, anticrénelée. Calculée pixel par pixel (pas de canvas).
+ */
+export function arrowImage(hex: string, size = 20): { width: number; height: number; data: Uint8Array } {
+  const [r, g, b] = rgb(hex);
+  const data = new Uint8Array(size * size * 4);
+  const s = size / 20;
+  // chevron : (6, 4) → (14, 10) → (6, 16)
+  const segs: [number, number, number, number][] = [
+    [6 * s, 4 * s, 14 * s, 10 * s],
+    [14 * s, 10 * s, 6 * s, 16 * s],
+  ];
+  const dist = (x: number, y: number) =>
+    Math.min(
+      ...segs.map(([ax, ay, bx, by]) => {
+        const dx = bx - ax;
+        const dy = by - ay;
+        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+        return Math.hypot(x - ax - u * dx, y - ay - u * dy);
+      }),
+    );
+  const cover = (d: number, w: number) => Math.max(0, Math.min(1, w - d + 0.5));
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const d = dist(x + 0.5, y + 0.5);
+      const ink = cover(d, 1.6 * s);
+      const halo = cover(d, 3.1 * s);
+      const i = (y * size + x) * 4;
+      // trait coloré sur un liseré blanc
+      data[i] = Math.round(r * ink + 255 * (1 - ink));
+      data[i + 1] = Math.round(g * ink + 255 * (1 - ink));
+      data[i + 2] = Math.round(b * ink + 255 * (1 - ink));
+      data[i + 3] = Math.round(255 * halo);
+    }
+  return { width: size, height: size, data };
+}
+
+const streetState: ExpressionSpecification = ["coalesce", ["feature-state", "state"], "todo"];
+const STREETS_OPACITY: ExpressionSpecification = ["match", streetState, "done", 0.75, "current", 0.95, 0.7];
+/** Rues du jour atténuées quand un parcours est tracé : le parcours se lit d'abord. */
+const STREETS_DIM = 0.3;
+
+export function applyCollecteLayers(map: CollecteMap, c: CollecteColors = collecteColors()) {
+  // rues et parcours sous les bâtiments 3D (qui les masquent) ; camions au-dessus de tout
+  const before = map.getLayer(BUILDINGS) ? BUILDINGS : undefined;
+  const empty = { type: "FeatureCollection" as const, features: [] };
+  map.addSource("cl-streets", { type: "geojson", promoteId: "id", data: empty });
+  map.addSource("cl-route", { type: "geojson", data: empty });
+  map.addSource("cl-trucks", { type: "geojson", data: empty });
+  if (!map.hasImage(ARROW)) map.addImage(ARROW, arrowImage(c.ink), { pixelRatio: 2 });
+  map.addLayer(
+    {
+      id: "cl-streets",
+      type: "line",
+      source: "cl-streets",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": ["match", streetState, "done", c.done, "current", c.current, c.todo],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.2, 14, 2.8, 17, 5.5],
+        "line-opacity": STREETS_OPACITY,
+      },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "cl-route-dead",
+      type: "line",
+      source: "cl-route",
+      filter: ["==", ["get", "serving"], false],
+      layout: { "line-join": "round" },
+      paint: { "line-color": c.ink, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.2, 14, 2, 17, 3.5], "line-dasharray": [2, 1.6], "line-opacity": 0.75 },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "cl-route",
+      type: "line",
+      source: "cl-route",
+      filter: ["==", ["get", "serving"], true],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": c.ink, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2, 14, 3.5, 17, 6] },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "cl-route-arrows",
+      type: "symbol",
+      source: "cl-route",
+      // une flèche au milieu de chaque pas ; la détection de collisions les espace
+      layout: { "symbol-placement": "line-center", "icon-image": ARROW, "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.7, 15, 1, 17, 1.3], "icon-rotation-alignment": "map", "icon-padding": 18, "icon-allow-overlap": false },
+    },
+    before,
+  );
+  map.addLayer({
+    id: "cl-trucks",
+    type: "circle",
+    source: "cl-trucks",
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", ["get", "selected"], 6, 4], 14, ["case", ["get", "selected"], 8.5, 6], 17, ["case", ["get", "selected"], 12, 9]],
+      "circle-color": c.ink,
+      "circle-stroke-color": ["case", ["get", "selected"], c.accent, ["get", "late"], c.late, c.surface],
+      "circle-stroke-width": ["case", ["get", "selected"], 3, ["get", "late"], 2.5, 2],
+      "circle-pitch-alignment": "viewport",
+    },
+  });
+}
+
+type Data = { setData(d: GeoJSON.FeatureCollection): void };
+const sourceOf = (map: CollecteMap, id: string) => map.getSource(id) as unknown as Data | undefined;
+
+/** Rues servies aujourd'hui (une par arête, id = arête) : posées au changement de jour. */
+export function setStreets(map: CollecteMap, edges: readonly { e: number; geom: [number, number][] }[]) {
+  sourceOf(map, "cl-streets")?.setData({
+    type: "FeatureCollection",
+    features: edges.map(({ e, geom }) => ({ type: "Feature", geometry: { type: "LineString", coordinates: geom }, properties: { id: e } })),
+  });
+}
+
+/**
+ * État de chaque rue (feature-state `state`) ; avec `prev` (les états déjà posés), seulement ceux qui
+ * changent. Renvoie les états posés, à repasser à l'appel suivant.
+ */
+export function setStreetStates(map: CollecteMap, states: ReadonlyMap<number, StreetState>, prev?: Map<number, StreetState>): Map<number, StreetState> {
+  const applied = prev ?? new Map<number, StreetState>();
+  for (const [e, state] of states) {
+    if (applied.get(e) === state) continue;
+    map.setFeatureState({ source: "cl-streets", id: e }, { state });
+    applied.set(e, state);
+  }
+  return applied;
+}
+
+export interface TruckDot {
+  id: string;
+  at: [number, number];
+  late: boolean;
+  selected: boolean;
+}
+
+/** Camions en service (ceux qui sont avant leur départ ou rentrés n'y sont pas). */
+export function setTrucks(map: CollecteMap, trucks: readonly TruckDot[]) {
+  sourceOf(map, "cl-trucks")?.setData({
+    type: "FeatureCollection",
+    features: trucks.map((x) => ({ type: "Feature", geometry: { type: "Point", coordinates: x.at }, properties: { id: x.id, late: x.late, selected: x.selected } })),
+  });
+}
+
+/** Un tracé par pas roulé de l'exécution, dans le sens parcouru ; les arrêts (vidage, pause) n'en ont pas. */
+export function routeFeatures(g: Graph, run: Run): GeoJSON.Feature<GeoJSON.LineString>[] {
+  return run.legs
+    .filter((l) => !l.halt)
+    .map((l) => {
+      const geom = g.edges[l.de.e].geom;
+      return { type: "Feature", geometry: { type: "LineString", coordinates: l.de.dir === 1 ? geom : [...geom].reverse() }, properties: { serving: l.serving } };
+    });
+}
+
+/** Parcours exécuté affiché (tournée sélectionnée, semaine choisie) ; null l'efface. */
+export function setRoute(map: CollecteMap, g: Graph, run: Run | null) {
+  sourceOf(map, "cl-route")?.setData({ type: "FeatureCollection", features: run ? routeFeatures(g, run) : [] });
+  if (map.getLayer("cl-streets")) map.setPaintProperty("cl-streets", "line-opacity", run ? STREETS_DIM : STREETS_OPACITY);
+}
+
+export function removeCollecteLayers(map: CollecteMap) {
+  for (const id of COLLECTE_LAYERS) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of COLLECTE_SOURCES) if (map.getSource(id)) map.removeSource(id);
+  if (map.hasImage(ARROW)) map.removeImage(ARROW);
+}

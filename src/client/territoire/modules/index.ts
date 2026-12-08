@@ -9,7 +9,7 @@ import type { EnvModule } from "./types";
 export const MODULES: Partial<Record<EnvId, () => Promise<EnvModule>>> = {
   aqueduc: () => import("./aqueduc").then((m) => m.loadAqueduc()),
   deneigement: () => import("./deneigement").then((m) => m.loadDeneigement()),
-  collecte: () => import("./collecte").then((m) => m.collecte),
+  collecte: () => import("./collecte").then((m) => m.loadCollecte()),
 };
 
 const loading = new Map<EnvId, Promise<EnvModule>>();

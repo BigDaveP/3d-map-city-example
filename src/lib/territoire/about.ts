@@ -37,6 +37,8 @@ export const COLLECTE_ATTRIBUTIONS = [ROADS_ATTRIBUTION, ADDRESSES_ATTRIBUTION] 
  * lignes complètes restent dans le panneau de la Collecte et dans « À propos ».
  */
 export const COLLECTE_MAP_ATTRIBUTION = "Réseau routier (AQréseau) et adresses (RQA) : ministère des Ressources naturelles et des Forêts, CC-BY 4.0";
+/** Mention des données simulées de la collecte, courte, pour le contrôle d'attribution de la carte. */
+export const COLLECTE_MAP_SIM_CREDIT = "Camions, tournées et bacs : simulation";
 /** Mention des données simulées de la collecte. */
 export const COLLECTE_SIM_CREDIT = "Camions, tournées, aléas et bacs par côté de rue : simulation";
 

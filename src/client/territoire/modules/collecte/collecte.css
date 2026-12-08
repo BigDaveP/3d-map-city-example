@@ -1,13 +1,113 @@
-/* Collecte (version minimale) : état des tournées du jour, note, mention de simulation et attributions. */
+/*
+ * Collecte : panneau (état, « Revoir la tournée », tournées du jour, tournée choisie, légende), fiches
+ * des camions (dans la scène en HTML-in-Canvas, marqueurs en classique) et fiche d'une tournée avec son
+ * graphique des semaines. Jetons de territoire/theme.css ; rues par état comme la couche cl-streets
+ * (layers.ts) : à faire gris, en cours cobalt, faite vert ; retard en ambre (gravité « attention »).
+ */
+
+/* ---------------------------------------------------------------- panneau */
+@media (min-width: 721px) {
+  .cl-panel { width: 320px; }
+}
+.cl-panel .tr-envpanel-ops { display: grid; gap: 12px; }
+.cl-h { margin: 0 0 4px; font-size: var(--tr-text-sm); font-weight: 600; color: var(--tr-ink); }
+.cl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .cl-status { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: var(--tr-text-sm); font-weight: 500; line-height: 1.4; }
-.cl-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--state-ok); transform: translateY(-1px); }
+.cl-dot-s { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--state-ok); transform: translateY(-1px); }
 .cl-status[data-tone="critique"] { color: var(--sev-critique-text); }
-.cl-status[data-tone="critique"] .cl-dot { background: var(--sev-critique); }
+.cl-status[data-tone="critique"] .cl-dot-s { background: var(--sev-critique); }
 .cl-status[data-tone="attention"] { color: var(--sev-attention-text); }
-.cl-status[data-tone="attention"] .cl-dot { background: var(--sev-attention); }
-.cl-status[data-tone="info"] .cl-dot { background: var(--sev-info); }
-.cl-status[data-tone="off"] .cl-dot { background: var(--state-off); }
-.cl-note { margin: 0; padding: 12px 16px; font-size: var(--tr-text-xs); line-height: 1.45; color: var(--tr-ink-2); }
+.cl-status[data-tone="attention"] .cl-dot-s { background: var(--sev-attention); }
+.cl-status[data-tone="info"] .cl-dot-s { background: var(--sev-info); }
+.cl-status[data-tone="off"] .cl-dot-s { background: var(--state-off); }
+
+/* hors des heures de collecte : la relecture, bien visible */
+.cl-review { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--tr-line); border-radius: var(--r-md); background: var(--tr-surface-2); }
+.cl-review-t { margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink-2); }
+
+/* tournées du jour : un tableau, une rangée par tournée, groupées par matière */
+.cl-today { padding: 8px 16px 12px; }
+.cl-table { width: 100%; border-collapse: collapse; font-size: var(--tr-text-xs); }
+.cl-table th,
+.cl-table td { height: 28px; padding: 0 4px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--tr-line); }
+.cl-table thead th { font-weight: 500; color: var(--tr-ink-2); }
+.cl-table th:first-child { padding-left: 0; text-align: left; }
+.cl-table td:last-child,
+.cl-table thead th:last-child { padding-right: 0; }
+.cl-table .aq-r { text-align: right; }
+.cl-group th { height: 28px; padding: 8px 0 0; vertical-align: bottom; font-weight: 600; color: var(--tr-ink); text-align: left; }
+.cl-group .aq-num { font-weight: 500; color: var(--tr-ink-3); }
+.cl-table tbody tr[data-selected] { background: var(--tr-accent-soft); }
+.cl-table tr[data-late] .cl-gap { font-weight: 600; color: var(--sev-attention-text); }
+.cl-row-btn { min-height: 24px; padding: 0; border: 0; background: none; font: 500 var(--tr-text-xs) var(--tr-font); color: var(--tr-accent); cursor: pointer; }
+.cl-row-btn:hover { text-decoration: underline; }
+.cl-row-btn:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* tournée choisie : semaine tracée et légende du parcours */
+.cl-tour { display: grid; gap: 8px; justify-items: start; padding: 8px 16px 12px; border-bottom: 1px solid var(--tr-line); }
+.cl-tour .cl-h { margin: 0; }
+.cl-tour-week { margin: 0; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.cl-tour-week b { font-weight: 600; color: var(--tr-ink); }
+.cl-tour .aq-btn { min-height: 28px; }
+.cl-hint { margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink-3); }
+.cl-route-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; font-size: var(--tr-text-xs); color: var(--tr-ink); }
+.cl-route-legend li { display: flex; align-items: center; gap: 6px; }
+/* mêmes traits que les couches cl-route : encre, plein en collecte, tirets à vide, chevrons de sens */
+.cl-sw-line { width: 18px; height: 3px; border-radius: 2px; background: var(--tr-ink); }
+.cl-sw-line[data-dead] { height: 0; border-top: 2px dashed var(--tr-ink); background: none; border-radius: 0; opacity: 0.75; }
+.cl-sw-arrow { width: 7px; height: 7px; margin: 0 4px; border-top: 2px solid var(--tr-ink); border-right: 2px solid var(--tr-ink); transform: rotate(45deg); }
+
+/* légende : rues et camions sur deux rangées, mention de simulation et attributions toujours visibles */
 .cl-legend { padding: 8px 16px 12px; }
-.cl-sim-note { margin: 0; font-size: var(--tr-text-xs); font-weight: 500; color: var(--state-simulated); }
+.cl-legend-row { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 2px; padding: 0; list-style: none; font-size: var(--tr-text-xs); color: var(--tr-ink); }
+.cl-legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cl-sw { flex: none; width: 16px; height: 3px; border-radius: 2px; }
+.cl-sw[data-state="todo"] { background: var(--state-off); }
+.cl-sw[data-state="current"] { background: var(--state-progress); }
+.cl-sw[data-state="done"] { background: var(--state-ok); }
+/* même symbole que la couche cl-trucks : point encre cerclé de blanc, d'ambre en retard */
+.cl-dot { flex: none; width: 10px; height: 10px; margin: 0 3px; border-radius: 50%; background: var(--tr-ink); box-shadow: 0 0 0 2px var(--tr-surface), 0 0 0 3px var(--tr-line-strong); }
+.cl-dot[data-late] { box-shadow: 0 0 0 2.5px var(--sev-attention); }
+.cl-sim-note { margin: 6px 0 0; font-size: var(--tr-text-xs); font-weight: 500; color: var(--state-simulated); }
 .cl-credit { margin: 4px 0 0; font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink-3); }
+
+/* ---------------------------------------------------------------- fiches des camions */
+.cl-card { display: grid; grid-template-rows: auto auto auto; align-content: center; gap: 1px; margin: 0; padding: 6px 10px; border: 1.5px solid var(--tr-line-strong); border-radius: var(--r-md); background: var(--tr-surface); font-family: var(--tr-font); color: var(--tr-ink); text-align: left; white-space: nowrap; cursor: pointer; }
+.cl-card-t { overflow: hidden; font-size: 12px; font-weight: 600; line-height: 1.25; text-overflow: ellipsis; color: var(--tr-ink-2); }
+.cl-card-fig { font-size: 19px; font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; }
+.cl-card-sub { font-size: 11px; line-height: 1.25; color: var(--tr-ink-2); }
+.cl-card[data-late] { border-color: var(--sev-attention); }
+.cl-card[data-late] .cl-card-fig { color: var(--sev-attention-text); }
+.cl-card[aria-pressed="true"] { border-color: var(--tr-accent); box-shadow: inset 0 0 0 1px var(--tr-accent); }
+/* dans la scène : taille fixe, capturée telle quelle (aucune ombre hors de la surface) */
+.cl-card[drawable] { box-sizing: border-box; overflow: hidden; }
+.cl-card[drawable]:focus-visible { outline: none; border-color: var(--tr-focus); border-width: 3px; }
+/* marqueur DOM (mode classique) */
+.cl-pin { z-index: 1; }
+.cl-pin .cl-card { box-shadow: var(--shadow-1); }
+.cl-pin .cl-card:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- fiche d'une tournée */
+.cl-insp-status[data-tone="warn"] { color: var(--sev-attention-text); }
+.cl-insp-gap { margin: 0 0 12px; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.cl-insp-gap b { font-weight: 600; color: var(--tr-ink); }
+.cl-insp-gap[data-late] b { color: var(--sev-attention-text); }
+
+/* durée par semaine : barres fines arrondies en haut, la semaine choisie à l'accent, plan en tirets */
+.cl-chart { margin: 0 0 8px; }
+.cl-chart-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.cl-chart-k { font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.cl-chart-v { font-size: var(--tr-text-lg); font-weight: 600; color: var(--tr-ink); }
+.cl-bars { position: relative; display: flex; align-items: stretch; gap: 2px; height: 88px; border-bottom: 1px solid var(--tr-line-strong); }
+.cl-bar { flex: 1; display: flex; align-items: flex-end; min-width: 0; padding: 0 3px; border: 0; background: none; cursor: pointer; }
+.cl-bar > span { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--state-off); transition: background-color var(--tr-fast) var(--tr-ease); }
+.cl-bar:hover > span { background: var(--tr-ink-3); }
+.cl-bar[aria-pressed="true"] > span { background: var(--tr-accent); }
+.cl-bar[data-projected] > span { background: repeating-linear-gradient(135deg, var(--state-off) 0 3px, color-mix(in srgb, var(--state-off) 45%, transparent) 3px 6px); }
+.cl-bar[data-projected][aria-pressed="true"] > span { background: repeating-linear-gradient(135deg, var(--tr-accent) 0 3px, color-mix(in srgb, var(--tr-accent) 45%, transparent) 3px 6px); }
+.cl-bar:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 1px; border-radius: 2px; }
+.cl-plan { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--tr-ink-2); pointer-events: none; }
+.cl-axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 11px; color: var(--tr-ink-3); }
+.cl-axis-plan { display: flex; align-items: center; gap: 4px; color: var(--tr-ink-2); }
+.cl-axis-plan::before { content: ""; width: 14px; border-top: 1px dashed var(--tr-ink-2); }
+.cl-kv > div { padding: 6px 0; }
