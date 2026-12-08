@@ -37,7 +37,8 @@ export const COLLECTE_SHORT_ATTRIBUTION = "AQréseau et RQA (MRNF), CC-BY 4.0";
 /**
  * Les deux attributions de la Collecte en une ligne, pour le contrôle d'attribution de la carte : en
  * entier, elles débordent sur deux lignes à 1440 px et passent sous le sélecteur d'environnement. Les
- * lignes complètes restent dans le panneau de la Collecte et dans « À propos ».
+ * lignes complètes restent dans « À propos » et dans le bandeau de la vidéo de la visite ; le pied du
+ * panneau de la Collecte n'en garde que la ligne courte (`COLLECTE_SHORT_ATTRIBUTION`).
  */
 export const COLLECTE_MAP_ATTRIBUTION = "Réseau routier (AQréseau) et adresses (RQA) : ministère des Ressources naturelles et des Forêts, CC-BY 4.0";
 /** Mention des données simulées de la collecte, courte, pour le contrôle d'attribution de la carte. */
@@ -144,10 +145,10 @@ export const REALITY: Record<EnvId, { real: string; simulated: string }> = {
   collecte: {
     real: "Le réseau routier (AQréseau) et les adresses (RQA) de Trois-Rivières. Aucun jeu ouvert de collecte n'a été trouvé : rien d'autre n'est réel.",
     simulated:
-      "Camions, secteurs, tournées et parcours ; aléas de chaque semaine (rues fermées, bacs oubliés, ralentissements, pause) ; bacs par côté de rue, estimés à partir des adresses ; sites du garage et de dépôt ; rotation des aléas sur 8 semaines ; la collecte a lieu chaque jour dans la démo.",
+      "Camions, secteurs, tournées et parcours ; aléas de chaque semaine (rues fermées, bacs oubliés, ralentissements, heure de la pause prévue) ; bacs par côté de rue, estimés à partir des adresses ; sites du garage et de dépôt ; rotation des aléas sur 8 semaines ; la collecte a lieu chaque jour dans la démo.",
   },
-  zonage: { real: "Les 1 666 zones du règlement de zonage (lot 2, à venir).", simulated: "Rien : consultation seulement." },
-  evaluation: { real: "Le rôle d'évaluation foncière 2026, caviardé (lot 2, à venir).", simulated: "Rien : consultation seulement, aucune réidentification." },
+  zonage: { real: "Les 1 666 zones du règlement de zonage (lot 2b, à venir).", simulated: "Rien : consultation seulement." },
+  evaluation: { real: "Le rôle d'évaluation foncière 2026, caviardé (lot 2b, à venir).", simulated: "Rien : consultation seulement, aucune réidentification." },
 };
 
 /** Constantes de la journée de démo, documentées (spec 5.2) ; heures locales de Trois-Rivières. */
@@ -181,12 +182,12 @@ const pct = (x: number) => `${Math.round(x * 100)} %`;
  */
 export const COLLECTE_SIMULATED = [
   "Simulation : la collecte a lieu chaque jour dans la démo, de 7 h à la fin des tournées. Les secteurs suivent cinq jeux, de lundi à vendredi ; samedi reprend lundi et dimanche reprend mardi.",
-  "Simulation : les camions, les secteurs et les parcours de la Ville. Le parcours planifié est une heuristique de proche en proche, raisonnable mais pas optimale ; les sites du garage et de dépôt sont placés dans des zones industrielles plausibles, pas aux emplacements réels.",
+  "Simulation : les camions, les secteurs et les parcours de la Ville. Le parcours planifié est une heuristique de proche en proche, raisonnable mais pas optimale. L'optimiseur (heuristique, sans garantie d'optimum) part aussi de l'ordre des rues de ce parcours, roulé au plus court en temps : sans « éviter les virages à gauche », son résultat ne dure jamais plus longtemps que le parcours planifié ; les sites du garage et de dépôt sont placés dans des zones industrielles plausibles, pas aux emplacements réels.",
   "Simulation : les bacs par côté de rue sont estimés à partir des adresses du RQA (numéros civiques distincts du côté, divisés par 1,6).",
   `Simulation : les aléas de chaque semaine, tirés d'une graine par tournée : de 0 à ${HAZARDS.maxBlocked} rues fermées pendant ${HAZARDS.closureSeconds / 3600} h, de 0 à ${HAZARDS.maxForgotten} bacs oubliés, ${pct(HAZARDS.slowShare[0])} à ${pct(HAZARDS.slowShare[1])} des rues ralenties de ${pct(HAZARDS.slowFactor[0])} à ${pct(HAZARDS.slowFactor[1])}. La pause de ${COSTS.pause.seconds / 60} min de l'équipe n'est pas un aléa : elle est prévue au plan à ${COSTS.pause.plannedAfterH} h 00 de tournée, et l'équipe la prend entre 2 h 45 et 3 h 15 selon la semaine. Les graines tournent sur ${ROTATION} semaines : on compte les semaines sans interruption depuis le lundi 1er janvier 2024, et la case est ce compte modulo ${ROTATION} (un numéro de semaine ISO ferait se suivre deux semaines de même case au passage d'une année de 53 semaines) ; « il y a ${ROTATION} semaines » tombe sur la case de cette semaine et en reprend les aléas ; la fiche le montre dans l'historique, la course fantôme ne le propose pas.`,
   "Simulation : la relecture et la course fantôme ont leur propre horloge (1 min/s, 10 min/s ou 1 h/s de tournée par seconde) et ne déplacent jamais l'horloge commune. Pour cette semaine, la relecture s'arrête à l'heure actuelle : la suite n'a pas encore eu lieu. Le fantôme est la même tournée une autre semaine (même matière, même secteur ; le recyclage à deux semaines d'écart), ou le parcours optimisé roulé sous les aléas de la semaine rejouée : mêmes rues ralenties, même pause, mêmes bacs oubliés et mêmes rues fermées pendant la même fenêtre. L'écart se mesure en minutes, à avancement égal : au même temps écoulé depuis le départ, la part du travail prévu (roulage, collecte, vidages et pause, à leur durée nominale ; rien pendant un contournement ou un retour) que chaque camion a accomplie, comptée en minutes du plan du camion rejoué. Il varie au plus d'environ une minute par minute et vaut l'écart des fins une fois les deux camions rentrés.",
   "Simulation : les bacs oubliés sont des signalements citoyens simulés (311), datés du passage du camion sur leur côté de rue. « Planifier un retour » n'est possible qu'après ce passage : le camion y retourne en chemin, ce qui allonge sa tournée.",
-  "Simulation : la carte des lenteurs additionne, rue par rue, le temps perdu sur les 8 semaines simulées de chaque tournée du jour (4 passages en recyclage), par rapport au passage le plus rapide de la même rue dans le même sens et du même côté. Ni un bac oublié, ni un contournement, ni les arrêts (pauses des équipes, vidages) n'y comptent : la carte montre des rues lentes, pas des équipes. Écart voulu à la conception, qui parlait d'arrêts longs : aucun classement des équipes.",
+  "Simulation : la carte des lenteurs additionne, rue par rue, le temps perdu sur les 8 semaines simulées de chaque tournée du jour (4 passages en recyclage), par rapport au passage le plus rapide de la même rue dans le même sens et du même côté. L'historique est rejoué sans neige : seuls les ralentissements tirés pour chaque semaine y comptent. Ni un bac oublié, ni un contournement, ni les arrêts (pauses des équipes, vidages) n'y comptent : la carte montre des rues lentes, pas des équipes. Écart voulu à la conception, qui parlait d'arrêts longs : aucun classement des équipes.",
   `Simulation : les retards. Une tournée est en retard quand sa fin projetée (aléas et retours planifiés compris) dépasse de plus de ${COSTS.lateAlertMinutes} min la fin de son plan nominal : le parcours sans aléa, avec la pause de ${COSTS.pause.seconds / 60} min prévue à ${COSTS.pause.plannedAfterH} h 00 de tournée et la neige de la nuit connue à 7 h. La pause étant prévue, les aléas d'une semaine seuls restent sous ce seuil ; ce sont les retours planifiés sur des bacs oubliés qui peuvent le faire passer.`,
 ] as const;
 

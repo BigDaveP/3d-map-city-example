@@ -15,7 +15,7 @@ import type { Forecast } from "./meteo";
 import { banDecision, operationDayOf, snowPlan, snowSource, type SnowSource } from "./neige";
 
 export type Mode = "classic" | "hic";
-/** Ton d'une ligne d'état : les trois gravités, plus « normal » et « inactif » (lot 2). */
+/** Ton d'une ligne d'état : les trois gravités, plus « normal » et « inactif » (lot 2b). */
 export type Tone = Severity | "ok" | "off";
 export interface EnvStatus {
   tone: Tone;
@@ -137,7 +137,7 @@ export interface HomeEnv {
   title: string;
   blurb: string;
   reality: string;
-  /** null : environnement « À venir » (lot 2), pas de lien */
+  /** null : environnement « À venir » (lot 2b), pas de lien */
   href: string | null;
   status: EnvStatus;
 }

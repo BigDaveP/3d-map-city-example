@@ -437,9 +437,10 @@ export function passLeg(run: Run, bin: string): Leg | undefined {
  * tournée (8 semaines d'historique). Chaque passage roulé se compare au plus rapide des passages
  * comparables des mêmes semaines : même arête dans le même sens, même côté servi, même nombre de bacs
  * ramassés, même virage d'entrée (et même départ d'un vidage) ; le plus rapide est le passage nominal
- * dès qu'une semaine n'a pas ralenti la rue. Les écarts s'additionnent par arête : ralentissements et
- * neige ; ni un bac oublié (un passage plus court), ni un contournement, ni un arrêt (vidage, pause)
- * ne passent pour une lenteur. Chaque arête roulée a une valeur, 0 si elle ne perd rien.
+ * dès qu'une semaine n'a pas ralenti la rue. Les écarts s'additionnent par arête : les ralentissements
+ * tirés pour chaque semaine (l'historique est rejoué sans neige : `slownessOfTour`) ; ni un bac oublié
+ * (un passage plus court), ni un contournement, ni un arrêt (vidage, pause) ne passent pour une
+ * lenteur. Chaque arête roulée a une valeur, 0 si elle ne perd rien.
  */
 export function slownessByEdge(g: Graph, runs: readonly Run[]): Map<number, number> {
   const passes: { e: number; key: string; s: number }[] = [];

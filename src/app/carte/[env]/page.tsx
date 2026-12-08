@@ -13,7 +13,7 @@ export function generateStaticParams() {
 
 type Params = Promise<{ env: string }>;
 
-/** Environnement de l'URL : 404 s'il n'existe pas, retour à l'accueil s'il est « À venir » (lot 2). */
+/** Environnement de l'URL : 404 s'il n'existe pas, retour à l'accueil s'il est « À venir » (lot 2b). */
 async function envOf(params: Params): Promise<EnvId> {
   const { env } = await params;
   if (!isEnvId(env)) notFound();
