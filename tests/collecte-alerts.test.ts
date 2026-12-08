@@ -143,6 +143,12 @@ test("garde des retours : un retour décidé avant le passage du camion sur le b
   assert.equal(collecteAlerts(at("09:30"), early, resume, null).find((a) => a.id === "collecte-bacs")?.title, "1 bac oublié signalé dans 1 tournée (simulé)");
   // à une minute près, il compte (décisions datées à la minute)
   assert.equal(toursOn(at("09:30"), [retour("08:59", BIN3)], resume, null).find((x) => x.id === "mar-ord-3")!.bins.find((b) => b.id === BIN3)?.returnAt, at("08:59"));
+  // deux retours pour le même bac, le premier trop tôt : seul le valable compte (garde avant dédoublonnage)
+  const twice = toursOn(at("10:00"), [retour("08:30", BIN3), retour("09:30", BIN3)], resume, null).find((x) => x.id === "mar-ord-3")!;
+  assert.equal(twice.bins.find((b) => b.id === BIN3)?.returnAt, at("09:30"));
+  assert.equal(twice.end, toursOn(at("10:00"), [retour("09:30", BIN3)], resume, null).find((x) => x.id === "mar-ord-3")!.end);
+  // actions données dans le désordre : le premier retour valable décidé compte
+  assert.equal(toursOn(at("10:00"), [retour("09:45", BIN3), retour("09:30", BIN3)], resume, null).find((x) => x.id === "mar-ord-3")!.bins.find((b) => b.id === BIN3)?.returnAt, at("09:30"));
   // neige B : le passage glisse à 9 h 12 ; un retour à 9 h 05 est encore trop tôt
   assert.equal(toursOn(at("09:30"), [retour("09:05", BIN3)], resume, ["B"]).find((x) => x.id === "mar-ord-3")!.bins.find((b) => b.id === BIN3)?.returnAt, null);
 });

@@ -239,8 +239,22 @@ function BinsSection({ ctx, m, t, trucks }: { ctx: SceneCtx; m: CollecteModel; t
     const row = binFocus ? ref.current.querySelector<HTMLElement>(`[data-bin="${CSS.escape(binFocus)}"]`) : null;
     (row ?? ref.current).scrollIntoView({ block: "nearest" });
   }, [binsOpen, binFocus]);
+  // après « Planifier un retour », le focus clavier passe au bouton du bac suivant à planifier (ou du
+  // précédent), sinon à la rangée elle-même : il ne retombe jamais sur la page
+  const next = useRef<{ to: string | null; row: string } | null>(null);
+  useEffect(() => {
+    const n = next.current;
+    if (!n || !ref.current) return;
+    next.current = null;
+    const q = (id: string, sel: string) => ref.current!.querySelector<HTMLElement>(`[data-bin="${CSS.escape(id)}"]${sel}`);
+    (q(n.to ?? n.row, n.to ? " .cl-bin-btn" : "") ?? q(n.row, ""))?.focus();
+  });
   if (!bins.length) return null;
-  const plan = (b: ReportedBin) => act({ kind: "retour", tour: b.tour, bin: b.id });
+  const plan = (b: ReportedBin) => {
+    const i = open.indexOf(b);
+    next.current = { to: (open[i + 1] ?? open[i - 1])?.id ?? null, row: b.id };
+    act({ kind: "retour", tour: b.tour, bin: b.id });
+  };
   const show = (b: ReportedBin) => {
     openBins(true, b.id);
     toTruck(ctx.map, binPoint(m.g, b.id));
@@ -255,7 +269,7 @@ function BinsSection({ ctx, m, t, trucks }: { ctx: SceneCtx; m: CollecteModel; t
       </summary>
       <ul className="cl-bins-list" aria-label={`Bacs oubliés signalés (simulé), du plus récent au plus ancien${open.length ? ` : ${forgottenLabel(open.length, tours)}` : ""}`}>
         {bins.map((b) => (
-          <li key={b.id} className="cl-bin" data-bin={b.id} data-focus={b.id === binFocus || undefined} data-done={b.returnAt !== null || undefined}>
+          <li key={b.id} className="cl-bin" tabIndex={-1} data-bin={b.id} data-focus={b.id === binFocus || undefined} data-done={b.returnAt !== null || undefined}>
             <span className="cl-bin-where">
               <button type="button" className="cl-row-btn cl-bin-street" aria-label={`${b.street} : voir le bac sur la carte`} onClick={() => show(b)}>
                 {b.street}

@@ -45,6 +45,7 @@
 .cl-bins-list { max-height: 176px; margin: 0; padding: 0 10px 4px; overflow: auto; list-style: none; border-top: 1px solid var(--tr-line); }
 .cl-bin { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--tr-line); }
 .cl-bin:last-child { border-bottom: 0; }
+.cl-bin:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: -2px; }
 .cl-bin[data-focus] { margin: 0 -10px; padding: 6px 10px; background: var(--sev-attention-soft); }
 .cl-bin-where { display: grid; flex: 1; min-width: 0; }
 .cl-bin-street { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }

@@ -81,7 +81,10 @@ export function toursOn(t: number, actions: readonly EnvAction[], resume: Resume
   const seven = atHour(day, DAY_TIMES.collecteStart);
   const { day: set, parity } = daySetOf(t);
   const slot = weekSlot(t);
-  const returns = actionsUpTo(actions, t).filter((a): a is Extract<EnvAction, { kind: "retour" }> => a.kind === "retour");
+  // dans l'ordre des décisions : par bac, le premier retour qui passe la garde (comme `simulateRun`)
+  const returns = actionsUpTo(actions, t)
+    .filter((a): a is Extract<EnvAction, { kind: "retour" }> => a.kind === "retour")
+    .sort((a, b) => a.at - b.at);
   const out: TourToday[] = [];
   for (const ds of resume.daySets) {
     if (ds.day !== set || (ds.parity !== null && ds.parity !== parity)) continue;
@@ -92,7 +95,7 @@ export function toursOn(t: number, actions: readonly EnvAction[], resume: Resume
       const at = (m: number) => seven + (m - s.plannedStartMin) * MIN;
       const plan = plannedFor(s, tour.snowZones, slow);
       const nominal = nominalFor(s, tour.snowZones, slow);
-      // retours décidés sur les bacs oubliés de cette tournée (le premier par bac), dans l'ordre ; garde
+      // retours décidés sur les bacs oubliés de cette tournée (le premier valable par bac), dans l'ordre ; garde
       // (comme `simulateRun`) : seulement après le passage signalé du camion sur le bac, à une minute près
       const decided = s.hazards.bins
         .map((b, i) => ({ bin: b, at: returns.find((r) => r.bin === b.id && r.at >= at(plan.passMin[i]) - RETURN_PASS_TOLERANCE_MS)?.at ?? null }))

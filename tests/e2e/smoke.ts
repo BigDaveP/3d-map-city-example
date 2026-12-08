@@ -2439,6 +2439,13 @@ async function collecteBins(b: Browser) {
   );
   const fewer = await p.evaluate(() => (window as any).__territoire.collecte.bins().length);
   check("le bac retourné quitte la carte", fewer === marks.length - 1, `${marks.length} → ${fewer}`);
+  const focusAt = () =>
+    p.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      return { tag: a?.tagName ?? "", btn: !!a?.classList.contains("cl-bin-btn"), row: !!a?.classList.contains("cl-bin"), bin: a?.closest<HTMLElement>("[data-bin]")?.dataset.bin ?? null };
+    });
+  const kf = await focusAt();
+  check("après « Planifier un retour », le focus clavier passe au bouton du bac suivant (pas à la page)", kf.btn && !!kf.bin && kf.bin !== first, JSON.stringify(kf));
   // tous les autres : l'alerte du jour disparaît
   for (let i = 0; i < 30; i++) {
     const btn = p.locator('[data-testid="bins"] .cl-bin-btn').first();
@@ -2447,6 +2454,8 @@ async function collecteBins(b: Browser) {
     await p.waitForTimeout(150);
   }
   await p.waitForTimeout(400);
+  const lastFocus = await focusAt();
+  check("dernier retour planifié : le focus reste sur sa rangée", lastFocus.row && !!lastFocus.bin, JSON.stringify(lastFocus));
   const after = await binAlerts(p);
   const none = await p.evaluate(() => ({ bins: (window as any).__territoire.collecte.bins().length, summary: document.querySelector('[data-testid="bins"] summary')?.getAttribute("aria-label") ?? "" }));
   check("tous les retours planifiés : l'alerte des bacs oubliés disparaît de la cloche, plus aucun point", after.length === 0 && none.bins === 0 && /tous les retours sont planifiés/.test(none.summary), JSON.stringify({ after, ...none }));
@@ -2483,6 +2492,52 @@ async function collecteBins(b: Browser) {
   check("carte des lenteurs éteinte : l'état des rues revient", !off.on && off.streets === "visible", JSON.stringify(off));
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
+
+  // HTML-in-Canvas : mêmes couches et même panneau ; les bacs et la carte des lenteurs n'ajoutent
+  // aucune surface (les fiches des camions restent 8 au plus)
+  console.log("\n== /carte/collecte?mode=hic à 10:30 (bacs oubliés, focus de l'alerte, carte des lenteurs)");
+  const ctxH = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const h = await ctxH.newPage();
+  const errorsH = collectErrors(h);
+  await openCollecte(h, "hic", "10:30");
+  const hicReady = await h
+    .waitForFunction(() => {
+      const w = window as any;
+      const keys = [...document.querySelectorAll<HTMLElement>("[data-panel]")].map((e) => e.dataset.panel!);
+      return keys.length > 0 && keys.every((k) => w.__territoire.hic.captures(k) >= 1) && w.__territoire.store.getState().api === "active" && w.__territoire.collecte.bins().length > 0;
+    }, null, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  const surfaces = () => h.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-panel]")].map((e) => e.dataset.panel!));
+  const s0 = await surfaces();
+  const hBins = await h.evaluate(() => (window as any).__territoire.collecte.bins().length as number);
+  const hDots = await featureCount(h, "cl-bins");
+  check("HTML-in-Canvas 10:30 : bacs oubliés marqués (cl-bins = bins()), seulement des fiches de camion dans la scène (8 au plus)", hicReady && hBins >= 1 && hDots === hBins && s0.length >= 1 && s0.length <= 8 && s0.every((k) => k.startsWith("truck:")), JSON.stringify({ hicReady, hBins, hDots, surfaces: s0.length }));
+  await h.locator(".tr-bell-btn").click();
+  await h.locator(".tr-bell-item", { hasText: /oubliés? signalés? dans/ }).click();
+  await h.waitForTimeout(800);
+  const hOpen = await h.evaluate(() => ({ open: document.querySelector<HTMLDetailsElement>('[data-testid="bins"]')?.open ?? false, focus: (window as any).__territoire.store.getState().focus, rows: document.querySelectorAll('[data-testid="bins"] .cl-bin').length }));
+  const s1 = await surfaces();
+  check(
+    "HTML-in-Canvas : l'alerte du jour déplie la liste des bacs, focus consommé ; autant de surfaces qu'avant (fiches de camion seulement, 8 au plus)",
+    hOpen.open && hOpen.focus === null && hOpen.rows === hBins && s1.length === s0.length && s1.length <= 8 && s1.every((k) => k.startsWith("truck:")),
+    JSON.stringify({ ...hOpen, surfaces: [s0.length, s1.length] }),
+  );
+  const vis = () => h.evaluate(() => {
+    const map = (window as any).__territoire.map;
+    return { slow: map.getLayoutProperty("cl-slow", "visibility") ?? "visible", streets: map.getLayoutProperty("cl-streets", "visibility") ?? "visible" };
+  });
+  await h.getByLabel("Carte des lenteurs (8 semaines)").check();
+  await h.waitForFunction(() => (window as any).__territoire.collecte.slow().on, null, { timeout: 10_000 }).catch(() => {});
+  const von = await vis();
+  const s2 = await surfaces();
+  check("HTML-in-Canvas : carte des lenteurs allumée, cl-slow visible et état des rues caché ; aucune surface ajoutée", von.slow === "visible" && von.streets === "none" && s2.length <= 8 && s2.every((k) => k.startsWith("truck:")), JSON.stringify({ ...von, surfaces: s2.length }));
+  await h.getByLabel("Carte des lenteurs (8 semaines)").uncheck();
+  await h.waitForTimeout(300);
+  const voff = await vis();
+  check("HTML-in-Canvas : carte des lenteurs éteinte, cl-slow caché et état des rues rendu", voff.slow === "none" && voff.streets === "visible", JSON.stringify(voff));
+  check("aucune erreur console", errorsH.length === 0, errorsH.join(" | "));
+  await ctxH.close();
 
   console.log("\n== /carte/collecte?mode=classic à 08:00 après une nuit d'interdiction (zones A et B)");
   const ctx2 = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });

@@ -253,11 +253,12 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     const pass = passLeg(signalled, r.bin);
     return pass !== undefined && r.at >= pass.t1 - RETURN_PASS_TOLERANCE_MS;
   };
+  // dans l'ordre des décisions, la garde d'abord, puis le premier retour valable par bac (comme `toursOn`)
   const returns = cond.returns
     .filter((r) => r.bin.split(":")[0] === tourId)
-    .filter((r, i, all) => all.findIndex((x) => x.bin === r.bin) === i)
+    .sort((a, b) => a.at - b.at)
     .filter(reported)
-    .sort((a, b) => a.at - b.at);
+    .filter((r, i, all) => all.findIndex((x) => x.bin === r.bin) === i);
 
   const legs: Leg[] = [];
   let clock = start;

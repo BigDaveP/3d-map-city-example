@@ -300,6 +300,14 @@ test("simulateRun : garde des retours, un retour décidé avant le passage sur l
   assert.ok(after.end > base.end);
   // à une minute près (décisions datées à la minute, comme l'historique) : il compte encore
   assert.equal(withReturn(pass - 30_000).totals.bins, base.totals.bins + 1);
+  // deux retours pour le même bac, le premier trop tôt : la garde passe avant le dédoublonnage, le
+  // retour valable compte (quel que soit l'ordre donné), comme dans les alertes (`toursOn`)
+  const valid = withReturn(pass + 5 * 60_000);
+  const both = (order: number[]) => simulateRun(g, ORD, seven, seed, { slowZones: null, returns: order.map((at) => ({ bin: bin!, at })) });
+  assert.deepEqual(both([pass - 10 * 60_000, pass + 5 * 60_000]), valid);
+  assert.deepEqual(both([pass + 5 * 60_000, pass - 10 * 60_000]), valid);
+  // deux retours valables : le premier décidé compte, une seule fois
+  assert.deepEqual(both([pass + 20 * 60_000, pass + 5 * 60_000]), valid);
   // un côté que le parcours ne sert pas n'a pas de passage : ignoré
   const unserved = g.edges.findIndex((_, e) => !ORD.steps.some((s) => s.de.e === e && s.serve));
   assert.deepEqual(simulateRun(g, ORD, seven, seed, { slowZones: null, returns: [{ bin: `lun-ord-1:${unserved}:L`, at: seven + 3 * HOUR }] }), base);
