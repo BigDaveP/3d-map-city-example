@@ -26,8 +26,8 @@ test("vignettes : les chiffres des légendes sont ceux des données", () => {
   assert.equal(SEGMENTS_TOTAL, segs);
   assert.match(THUMBS.deneigement.caption!, /427 feux allumés/);
   assert.match(THUMBS.aqueduc.caption!, /24 137 tronçons|24 137 tronçons/);
-  // collecte : tournées d'un jour du résumé (ordures + recyclage d'une parité)
+  // collecte : tournées d'un jour du résumé (ordures + recyclage d'une parité), toutes en route à 10 h
   const resume = JSON.parse(readFileSync("data/collecte/resume.json", "utf8")) as { daySets: { day: number; parity: number | null; tours: unknown[] }[] };
   const monday = resume.daySets.filter((s) => s.day === 0 && s.parity !== 1).reduce((n, s) => n + s.tours.length, 0);
-  assert.equal(THUMBS.collecte.caption, `${monday} tournées par jour (simulé)`);
+  assert.equal(THUMBS.collecte.caption, `${monday} camions en tournée à 10 h (simulé)`);
 });

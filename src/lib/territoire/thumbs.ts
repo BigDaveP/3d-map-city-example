@@ -3,8 +3,7 @@
  * `npm run thumbs:territoire` (scripts/territoire-thumbs.ts) dans public/territoire. Environnements
  * actifs : la vue de l'environnement dans un état réel de la journée, avec une légende d'un chiffre ;
  * « À venir » : le fond de carte de son secteur, désaturé (la mention est dans la carte, pas dans
- * l'image). La Collecte garde pour l'instant le fond de carte de ses quartiers : sa vraie capture
- * (camions en direct) viendra avec ses camions. Module pur.
+ * l'image). Module pur.
  */
 import { COSTS } from "../collecte/costs";
 import type { EnvId } from "./envs";
@@ -46,8 +45,8 @@ export const THUMBS: Record<EnvId, Thumb> = {
     src: "/territoire/mini-collecte.webp",
     width: W,
     height: H,
-    alt: "Fond de carte des quartiers résidentiels de Trois-Rivières-Ouest, en gris",
-    caption: `${COSTS.fleet.ordures + COSTS.fleet.recyclage} tournées par jour (simulé)`,
+    alt: "Vue 3D de quartiers de Trois-Rivières à 10 h : rues du jour colorées selon l'avancement de la collecte, camions simulés et leurs fiches dans la scène",
+    caption: `${COSTS.fleet.ordures + COSTS.fleet.recyclage} camions en tournée à 10 h (simulé)`,
   },
   zonage: { src: "/territoire/mini-zonage.webp", width: W, height: H, alt: "Fond de carte du centre-ville, en gris", caption: null },
   evaluation: { src: "/territoire/mini-evaluation.webp", width: W, height: H, alt: "Fond de carte d'un quartier résidentiel, en gris", caption: null },

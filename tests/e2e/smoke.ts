@@ -1094,8 +1094,8 @@ async function homeWithoutJs(b: Browser) {
   const creditBox = await p.locator(".tr-envcards-credit").boundingBox();
   const lastCard = await p.locator(".tr-envcard").last().boundingBox();
   check(
-    "vignettes : crédit visible sous les cartes (fond de carte OpenFreeMap / OpenMapTiles / OpenStreetMap ; conduites et zones, Ville de Trois-Rivières, CC-BY 4.0)",
-    credit.includes("Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap") && credit.includes("Conduites et zones : Ville de Trois-Rivières, Données Québec, CC-BY 4.0") && !!creditBox && creditBox.height > 0 && !!lastCard && creditBox.y >= lastCard.y + lastCard.height,
+    "vignettes : crédit visible sous les cartes (fond de carte OpenFreeMap / OpenMapTiles / OpenStreetMap ; conduites et zones, Ville de Trois-Rivières, CC-BY 4.0 ; rues de la collecte, AQréseau)",
+    credit.includes("Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap") && credit.includes("Conduites et zones : Ville de Trois-Rivières, Données Québec, CC-BY 4.0") && credit.includes("AQréseau") && !!creditBox && creditBox.height > 0 && !!lastCard && creditBox.y >= lastCard.y + lastCard.height,
     credit,
   );
   const clStatus = await p.locator('.tr-envcard[data-env="collecte"] .tr-status').innerText().catch(() => "");
