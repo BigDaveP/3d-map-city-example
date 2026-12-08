@@ -219,9 +219,10 @@ test("À propos : sources, simulations et constantes de la Collecte", () => {
   assert.ok(DEMO_CONSTANTS.some((c) => c.value === DAY_TIMES.collecteStart));
 });
 
-test("vidéo de la visite : les crédits contiennent les quatre attributions et les deux mentions de simulation", () => {
+test("vidéo de la visite : les crédits contiennent les six attributions (dont AQréseau et RQA) et les trois mentions de simulation", () => {
   const all = VISIT_CREDITS.join(" · ");
-  for (const a of ATTRIBUTIONS) assert.ok(all.includes(a), a);
+  for (const a of [...ATTRIBUTIONS, ROADS_ATTRIBUTION, ADDRESSES_ATTRIBUTION]) assert.ok(all.includes(a), a);
   assert.match(all, /Capteurs, mesures et incidents : simulation/);
   assert.match(all, /Feux, ressources et avancement : simulation/);
+  assert.match(all, /Camions, tournées et bacs : simulation/);
 });

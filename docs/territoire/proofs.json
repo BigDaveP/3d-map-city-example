@@ -1,13 +1,13 @@
 {
   "environment": {
-    "date": "2026-11-25T21:22:39.812Z",
+    "date": "2026-12-08T03:08:26.355Z",
     "browser": "Chromium 158.0.8127.36",
     "flags": [
       "--enable-blink-features=CanvasDrawElement"
     ],
     "webgl": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
     "gpu": false,
-    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz × 4",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz × 4",
     "viewport": {
       "width": 1440,
       "height": 860
@@ -19,15 +19,18 @@
     "file": "docs/territoire/accueil.png",
     "stamp": "mardi 24 nov., 14 h 05",
     "alerts": [
-      "critique · critique : Bris de conduite 13C1949 · Centre-villeChute de pression détectée par le capteu"
+      "critique · critique : Bris de conduite 13C1949 · Centre-villeChute de pression détectée par le capteu",
+      "attention · à surveiller : 21 bacs oubliés signalés dans 11 tournées (simulé)Tournées mar-ord-1 (3), m",
+      "attention · à surveiller : Tournée mar-rec-p-4 en retard de 22 minÉquipe 4 · recyclage : fin prévue ve"
     ],
     "envs": [
       "aqueduc",
       "deneigement",
-      "collecte (à venir)",
+      "collecte",
       "zonage (à venir)",
       "evaluation (à venir)"
     ],
+    "collecte": "11 camions en tournée · 1 en retard (simulé)",
     "errors": []
   },
   "aqueduc_hic": {
@@ -140,50 +143,341 @@
     "errors": []
   },
   "sameMapAcrossEnvs": true,
+  "collecte": {
+    "direct_1000_hic": {
+      "file": "docs/territoire/collecte-1000-hic.png",
+      "state": {
+        "mode": "hic",
+        "api": "active",
+        "fallback": "",
+        "env": "collecte"
+      },
+      "ready": true,
+      "camions": {
+        "enService": 15,
+        "total": 15,
+        "etats": [
+          "collecte",
+          "pause"
+        ]
+      },
+      "fiches": [
+        "truck:mar-ord-4",
+        "truck:mar-ord-7",
+        "truck:mar-ord-9",
+        "truck:mar-ord-10",
+        "truck:mar-rec-p-3",
+        "truck:mar-rec-p-5"
+      ],
+      "titres": [
+        "Équipe 4 · ordures",
+        "Équipe 7 · ordures",
+        "Équipe 9 · ordures",
+        "Équipe 10 · ordures",
+        "Équipe 3 · recyclage",
+        "Équipe 5 · recyclage"
+      ],
+      "chiffres": [
+        "+17 min",
+        "+19 min",
+        "+14 min",
+        "+15 min",
+        "+18 min",
+        "+18 min"
+      ],
+      "sur3s": {
+        "deplacementPx": [
+          0,
+          0,
+          1,
+          1,
+          0,
+          1
+        ],
+        "capturesMax": 1
+      },
+      "panneau": [
+        "Collecte",
+        "Rues et adresses réelles · camions, tournées et bacs simulés",
+        "15 camions en tournée · 1 en retard (simulé)",
+        "Neige de la nuit : collecte ralentie (zones A, B, C)",
+        "Jusqu'à 11 h, plans ajustés (simulé) · Voir le Déneigement",
+        "Bacs oubliés signalés (simulé)"
+      ],
+      "attribution": "Camions, tournées et bacs : simulation | Réseau routier (AQréseau) et adresses (RQA) : ministère des Ressources naturelles et des Forêts, CC-BY 4.0 | OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
+      "errors": []
+    },
+    "fiche_tournee": {
+      "file": "docs/territoire/collecte-fiche-tournee.png",
+      "clic": {
+        "key": "truck:mar-ord-4",
+        "x": 595,
+        "y": 606
+      },
+      "fiche": [
+        "Équipe 4 · ordures",
+        "Tournée mar-ord-4 · 716 bacs (simulé)",
+        "À l'arrêt · 44 % · bac 58 %",
+        "Fin prévue 13 h 46 · plan 13 h 29 · +17 min",
+        "cette semaine",
+        "6 h 46 (prévision)",
+        "29 sept.",
+        "plan sans aléa 5 h 54",
+        "cette semaine",
+        "Distance",
+        "56,2 km",
+        "Dont à vide",
+        "30,4 km",
+        "Vidages",
+        "1",
+        "Bacs ramassés",
+        "715",
+        "Retours sur bacs oubliés",
+        "0",
+        "Carburant (estimation)",
+        "47 L",
+        "CO₂ (estimation)",
+        "127 kg",
+        "Simulation : tournée, aléas de la semaine et bacs estimés. Carburant : 0,55 L/km et 3,0 L/h en collecte ou à l'arrêt ; CO₂ : 2,68 kg/L."
+      ],
+      "barres": 9,
+      "errors": []
+    },
+    "masque_hic": {
+      "file": "docs/territoire/collecte-masque-hic.png",
+      "tournee": "mer-ord-10",
+      "heure": "mercredi 25 nov., 10 h 30",
+      "camera": {
+        "center": [
+          -72.542362,
+          46.345822
+        ],
+        "zoom": 18,
+        "pitch": 75,
+        "bearing": -167.49999999999997
+      },
+      "capRetenu": 192.5,
+      "partMasquee": 0.47,
+      "clicMasque": {
+        "point": [
+          806,
+          373
+        ],
+        "elementFromPoint": "canvas",
+        "passThrough": 1,
+        "fiche": ""
+      },
+      "clicDegage": {
+        "point": [
+          657,
+          394
+        ],
+        "elementFromPoint": "button@truck:mer-ord-10",
+        "passThrough": 0,
+        "fiche": "Équipe 10 · ordures"
+      },
+      "errors": []
+    },
+    "masque_classic": {
+      "file": "docs/territoire/collecte-masque-classic.png",
+      "marqueur": {
+        "titre": "Équipe 10 · ordures",
+        "batiment": true,
+        "devant": true,
+        "id": "mer-ord-10"
+      },
+      "errors": []
+    },
+    "optimiseur": {
+      "file": "docs/territoire/collecte-optimiseur.png",
+      "tournee": "mar-ord-7",
+      "worker": {
+        "partialMs": 226,
+        "doneMs": 1717,
+        "state": "done"
+      },
+      "comparaison": {
+        "colonnes": [
+          "Réel*",
+          "Planifié",
+          "Optimisé"
+        ],
+        "lignes": [
+          "Distance | 52,2 km | 52,2 km | 44,6 km−7,6 km",
+          "Dont à vide | 32,6 km | 32,6 km | 25,0 km−7,6 km",
+          "Durée | 7 h 19 | 6 h 25 | 5 h 58−27 min",
+          "Vidages | 2 | 2 | 2=",
+          "Virages à gauche | 70 | 70 | 33−37",
+          "Carburant (estimation) | 46 L | 44 L | 40 L−4 L",
+          "CO₂ (estimation) | 124 kg | 118 kg | 107 kg−11 kg"
+        ],
+        "etat": "Terminé : meilleur parcours de l'heuristique en 5 s au plus, sans garantie d'optimum."
+      },
+      "trace": {
+        "tour": "mar-ord-7",
+        "features": 361
+      },
+      "errors": []
+    },
+    "fantome": {
+      "file": "docs/territoire/collecte-fantome.png",
+      "tournee": "mar-ord-7",
+      "fantome": "optimisé (heuristique), mêmes aléas",
+      "titre": "Relecture · cette semaine",
+      "heure": "8 h 40",
+      "jusqua": "jusqu'à 10 h 00",
+      "ecart": "Fantôme (parcours optimisé, mêmes aléas) en avance de 2 min au même nombre de bacs",
+      "ficheScene": "Équipe 7 · ordures\n+2 min\nécart au fantôme",
+      "frise": "Relecture · cette semaine",
+      "pilotage": {
+        "tour": "mar-ord-7",
+        "week": 0,
+        "t": 1795527600000,
+        "dots": 2,
+        "gapMin": 2.000021484375,
+        "active": true,
+        "speed": 10,
+        "playing": false,
+        "ghost": {
+          "kind": "optimise"
+        }
+      },
+      "horlogeCommune": 1,
+      "errors": []
+    },
+    "bacs": {
+      "file": "docs/territoire/collecte-bacs.png",
+      "signales": 10,
+      "etiquettes": [
+        "10 h 24",
+        "9 h 51",
+        "9 h 51",
+        "9 h 50",
+        "9 h 47",
+        "9 h 41",
+        "9 h 01",
+        "8 h 32",
+        "8 h 31",
+        "7 h 29"
+      ],
+      "alerte": "10 bacs oubliés signalés dans 6 tournées (simulé) Tournées mar-ord-5 (2), mar-ord-6 (2), mar-ord-7 (2)… ; signalements citoyens, retour à planifier depuis la Collecte (Simulation). Collecte · 7 h 29",
+      "bac": "mar-ord-7:5722:L",
+      "retour": {
+        "avant": {
+          "legs": 410,
+          "end": 1795547950659.8145,
+          "bins": 838
+        },
+        "apres": {
+          "legs": 412,
+          "end": 1795548052066.2144,
+          "bins": 839
+        },
+        "rangee": "Rue P.-E.-Neveu Équipe 7 · ordures · signalé 10 h 24 Retour planifié 10 h 30"
+      },
+      "restants": 9,
+      "surfaces": [
+        "truck:mar-ord-3",
+        "truck:mar-ord-4",
+        "truck:mar-ord-6",
+        "truck:mar-ord-7",
+        "truck:mar-ord-9"
+      ],
+      "errors": []
+    },
+    "lenteurs": {
+      "file": "docs/territoire/collecte-lenteurs.png",
+      "pilotage": {
+        "on": true,
+        "edges": 1314,
+        "slow": 850,
+        "streets": "none"
+      },
+      "legende": [
+        "Légende",
+        "≥ 30 s",
+        "≥ 1 min 30",
+        "≥ 4 min",
+        "Carte des lenteurs (8 semaines)",
+        "Camion",
+        "En retard",
+        "Bac oublié",
+        "Simulation : camions, tournées, aléas et bacs par côté de rue",
+        "Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
+        "Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0"
+      ],
+      "errors": []
+    }
+  },
   "visite": {
     "file": "public/territoire/visite-hic.webm",
-    "octets": 2118415,
+    "octets": 2513154,
     "ffprobe": {
       "codec": "vp9",
       "width": 1440,
-      "height": 886,
-      "frames": 349,
-      "lastFrameS": 13.92
+      "height": 930,
+      "frames": 485,
+      "lastFrameS": 19.36
     },
-    "durationS": 13.96,
+    "durationS": 19.4,
     "parts": {
       "accueilS": 2.5,
-      "carteS": 11.44,
-      "carteImagesEnregistrees": 108,
-      "carteImagesParS": 7.8,
+      "carteS": 16.63,
+      "carteImagesEnregistrees": 102,
+      "carteImagesParS": 4.7,
       "carte": "1440×804",
-      "bandeau": 82
+      "bandeau": 126
     },
     "marksS": {
-      "selecteur": 5,
-      "arrivee": 7.97,
-      "decision": 9.45,
-      "nuit": 11.74
+      "selecteur": 4.56,
+      "arrivee": 7.55,
+      "decision": 9.18,
+      "nuit": 11.68,
+      "collecte": 13.17,
+      "camions": 15.77
     },
     "credits": [
       "Conduites : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 · Zones de stationnement de nuit : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
       "Météo : Environnement et Changement climatique Canada (Licence du gouvernement ouvert – Canada) · Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap",
-      "Capteurs, mesures et incidents : simulation · Feux, ressources et avancement : simulation"
+      "Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
+      "Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
+      "Capteurs, mesures et incidents : simulation · Feux, ressources et avancement : simulation · Camions, tournées et bacs : simulation"
     ],
     "plans": {
       "aLArrivee": "A:programmee B:programmee C:programmee",
       "apresDecision": "A:programmee B:programmee C:aucune",
       "a2330": "A:en-vigueur B:en-vigueur C:aucune"
     },
+    "collecte": {
+      "fiches": [
+        "truck:mer-ord-3",
+        "truck:mer-ord-4",
+        "truck:mer-ord-6",
+        "truck:mer-ord-8",
+        "truck:mer-rec-p-4",
+        "truck:mer-rec-p-5"
+      ],
+      "camions": {
+        "enService": 15,
+        "total": 15,
+        "etats": [
+          "collecte",
+          "pause"
+        ]
+      },
+      "vitesse": 60,
+      "capturees": true
+    },
     "recordMap": {
-      "octets": 1682369,
-      "ms": 14194
+      "octets": 2097386,
+      "ms": 22412
     },
     "images": {
       "accueil": "docs/territoire/visite-accueil.png (1.2 s)",
       "aqueduc": "docs/territoire/visite-aqueduc.png (4.0 s)",
       "decision": "docs/territoire/visite-decision.png (11.5 s)",
-      "nuit": "docs/territoire/visite-nuit.png (13.6 s)"
+      "nuit": "docs/territoire/visite-nuit.png (13.0 s)",
+      "collecte": "docs/territoire/visite-collecte.png (18.7 s)"
     },
     "errors": []
   },

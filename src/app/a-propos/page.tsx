@@ -181,9 +181,11 @@ export default function AboutPage() {
         <section aria-labelledby="hic">
           <h2 id="hic">Ce que montre HTML-in-Canvas</h2>
           <p>
-            HTML-in-Canvas dessine de vrais éléments HTML (étiquettes de capteurs, marquages de secteurs, coupe sous la rue) dans la scène
-            WebGL : ils suivent la perspective, passent derrière les bâtiments et restent cliquables et accessibles. Sans l&apos;API, la démo
-            passe en mode classique (marqueurs DOM au-dessus de la carte) et propose une vidéo de la version HTML-in-Canvas.
+            HTML-in-Canvas dessine de vrais éléments HTML (étiquettes de capteurs, marquages de secteurs et de zones, coupe sous la rue,
+            fiches des camions de la collecte) dans la scène WebGL : ils suivent la perspective, passent derrière les bâtiments et restent
+            cliquables et accessibles. La fiche d&apos;un camion le suit pendant qu&apos;il roule : sa position est relue à chaque image, son
+            contenu recapturé au plus toutes les 2 secondes. Sans l&apos;API, la démo passe en mode classique (marqueurs DOM au-dessus de la
+            carte) et propose une vidéo de la version HTML-in-Canvas.
           </p>
           <p>
             Les mesures comparées des deux modes (images par seconde, temps JavaScript, captures) sont sur le{" "}
