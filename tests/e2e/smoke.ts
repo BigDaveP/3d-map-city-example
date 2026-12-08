@@ -14,7 +14,9 @@
  *   SHOT_DN_METEO_OFF / SHOT_DN_SNOW=chemin.png : Déneigement (classique) à 23:30, météo en panne,
  *   puis jour de neige réel avec avertissement ;
  *   SHOT_CL_OPT / SHOT_CL_OPTROUTE / SHOT_CL_GHOST=chemin.png : Collecte à 10:00, comparaison après
- *   l'optimiseur, parcours optimisé tracé, relecture avec le fantôme de la semaine dernière.
+ *   l'optimiseur, parcours optimisé tracé, relecture avec le fantôme de la semaine dernière ;
+ *   SHOT_CL_BINS / SHOT_CL_SLOW / SHOT_CL_SNOW=chemin.png : Collecte à 10:30, bacs oubliés avec
+ *   « Planifier un retour », carte des lenteurs, puis la note de neige à 08:00.
  * Chaque page de l'application a son horloge épinglée à 12:00 de la journée de référence
  * (`pin`) : les vérifications ne dépendent pas de l'heure du lancement.
  * Sortie : une ligne OK/ÉCHEC par point de contrôle ; code de sortie 1 si un échec.
@@ -23,7 +25,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { chromium, type Browser, type Page } from "playwright";
 import { SCENARIO_DAY } from "../../src/lib/aqueduc/scenario";
-import { atHour } from "../../src/lib/territoire/day";
+import { atHour, dayStartOf } from "../../src/lib/territoire/day";
 import { parseCityPage } from "../../src/lib/territoire/meteo";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -2189,8 +2191,15 @@ async function collecteOptim(b: Browser) {
   };
   const dur = cmp.rows.find((r) => r.key === "seconds")?.cells ?? [];
   check(
-    "comparaison : réel (cette semaine), planifié, optimisé ; km, km à vide, durée, vidages, virages à gauche, CO₂ ; « heuristique » et « Simulation »",
-    cmp.cols.join("|").replace(/\*/g, "") === "Réel|Planifié|Optimisé" && cmp.rows.map((r) => r.key).join() === "km,deadKm,seconds,dumps,leftTurns,co2" && /heuristique/i.test(cmp.text) && /Simulation/.test(cmp.text),
+    "comparaison : réel (cette semaine), planifié, optimisé ; km, km à vide, durée, vidages, virages à gauche, carburant et CO₂ (estimation, facteurs donnés) ; « heuristique » et « Simulation »",
+    cmp.cols.join("|").replace(/\*/g, "") === "Réel|Planifié|Optimisé" &&
+      cmp.rows.map((r) => r.key).join() === "km,deadKm,seconds,dumps,leftTurns,litres,co2" &&
+      /Carburant \(estimation\)/.test(cmp.text) &&
+      /CO₂ \(estimation\)/.test(cmp.text) &&
+      /0,55 L\/km/.test(cmp.text) &&
+      /2,68 kg de CO₂ par litre/.test(cmp.text) &&
+      /heuristique/i.test(cmp.text) &&
+      /Simulation/.test(cmp.text),
     `${cmp.cols.join("|")} ; ${cmp.rows.map((r) => r.key).join()}`,
   );
   check("comparaison : des écarts (optimisé − planifié), pas une note ; l'optimisé ne dure pas plus que le planifié", cmp.rows.every((r) => /[−+=]/.test(r.cells[2])) && minutes(dur[2]) <= minutes(dur[1]) && !/score|note/i.test(cmp.text), dur.join(" | "));
@@ -2367,6 +2376,155 @@ async function collecteOptim(b: Browser) {
   await ctx2.close();
 }
 
+/** Titres des alertes de bacs oubliés dans la cloche (ouverte puis refermée). */
+async function binAlerts(p: Page) {
+  const text = await bellText(p);
+  return text.split("\n").filter((l) => /oubliés? signalés? dans/.test(l));
+}
+
+/**
+ * Bacs oubliés, retours, carte des lenteurs et neige (spec 5.6, points 2 à 5 ; C8) : à 10:30, des bacs
+ * oubliés marqués sur la carte ; l'alerte du jour de la cloche déplie leur liste dans le panneau ;
+ * « Planifier un retour » ajoute un pas à l'exécution du camion, fait baisser puis disparaître l'alerte ;
+ * à 09:00 (avant les décisions), l'alerte revient. La carte des lenteurs remplace l'état des rues. À
+ * 08:00, après une nuit d'interdiction dans les zones A et B, la note de neige mène au Déneigement.
+ */
+async function collecteBins(b: Browser) {
+  console.log("\n== /carte/collecte?mode=classic à 10:30 (bacs oubliés, retours, carte des lenteurs)");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await openCollecte(p, "classic", "10:30");
+  await p.waitForFunction(() => typeof (window as any).__territoire.store.getState().resume === "object" && (window as any).__territoire.collecte.bins().length > 0, null, { timeout: 15_000 }).catch(() => {});
+  const marks = await p.evaluate(() => (window as any).__territoire.collecte.bins() as { id: string; label: string }[]);
+  const dots = await featureCount(p, "cl-bins");
+  check("10:30 : bacs oubliés signalés marqués sur la carte (un point chacun, un seul chiffre : l'heure « 9 h 42 »)", marks.length >= 1 && dots === marks.length && marks.every((x) => /^\d{1,2} h \d{2}$/.test(x.label)), `${marks.length} bacs, ${dots} points`);
+  const before = await binAlerts(p);
+  check("cloche : une seule alerte « N bacs oubliés signalés dans N tournées (simulé) »", before.length === 1 && /^\d+ bacs? oubliés? signalés? dans \d+ tournées? \(simulé\)$/.test(before[0]), before.join(" | "));
+  const closed = await p.locator('[data-testid="bins"]').evaluate((e) => (e as HTMLDetailsElement).open).catch(() => null);
+  // l'alerte du jour (focus C8 { collecte, report, bacs }) déplie la liste dans le panneau
+  await p.locator(".tr-bell-btn").click();
+  await p.locator(".tr-bell-item", { hasText: /oubliés? signalés? dans/ }).click();
+  await p.waitForTimeout(600);
+  const opened = await p.evaluate(() => ({
+    open: document.querySelector<HTMLDetailsElement>('[data-testid="bins"]')?.open ?? false,
+    rows: document.querySelectorAll('[data-testid="bins"] .cl-bin').length,
+    buttons: [...document.querySelectorAll<HTMLButtonElement>('[data-testid="bins"] .cl-bin-btn')].map((x) => x.textContent),
+    focus: (window as any).__territoire.store.getState().focus,
+    summary: document.querySelector('[data-testid="bins"] summary')?.getAttribute("aria-label") ?? "",
+    count: document.querySelector('[data-testid="bins"] .cl-bins-n')?.textContent ?? "",
+  }));
+  check(
+    "alerte du jour → liste des bacs dépliée dans le panneau (repliée avant), un « Planifier un retour » par bac sans retour, focus consommé",
+    closed === false && opened.open && opened.rows === marks.length && opened.buttons.length === marks.length && opened.buttons.every((x) => x === "Planifier un retour") && opened.focus === null && /^\d+ bacs? oubliés? signalés? dans \d+ tournées? \(simulé\)$/.test(opened.summary) && opened.count === String(marks.length),
+    JSON.stringify({ closed, ...opened, buttons: opened.buttons.length }),
+  );
+  const leg = await legendVisibleCl(p);
+  check("liste dépliée, 1440 × 860 : légende, mention de simulation et attributions visibles dans le pied du panneau", leg.ok, leg.detail);
+  // la caméra sur le premier bac (rangée de la liste) : point et heure lisibles sur la carte
+  const first = await p.locator('[data-testid="bins"] .cl-bin').first().getAttribute("data-bin");
+  await p.locator('[data-testid="bins"] .cl-bin-street').first().click();
+  await p.waitForTimeout(2500);
+  if (process.env.SHOT_CL_BINS) await p.screenshot({ path: process.env.SHOT_CL_BINS });
+  const tour = first!.split(":")[0];
+  const run0 = await p.evaluate((id) => (window as any).__territoire.collecte.run(id), tour);
+  await p.locator(`[data-bin="${first}"] .cl-bin-btn`).click();
+  await p.waitForTimeout(400);
+  const run1 = await p.evaluate((id) => (window as any).__territoire.collecte.run(id), tour);
+  const row = await p.locator(`[data-bin="${first}"]`).innerText().catch(() => "");
+  check(
+    "« Planifier un retour » : un pas de plus à l'exécution du camion, un bac de plus ramassé, fin plus tardive ; rangée « Retour planifié »",
+    !!run0 && run1.legs > run0.legs && run1.bins === run0.bins + 1 && run1.end > run0.end && /Retour planifié \d{1,2} h \d{2}/.test(row),
+    JSON.stringify({ run0, run1, row: row.replace(/\n/g, " ") }),
+  );
+  const fewer = await p.evaluate(() => (window as any).__territoire.collecte.bins().length);
+  check("le bac retourné quitte la carte", fewer === marks.length - 1, `${marks.length} → ${fewer}`);
+  // tous les autres : l'alerte du jour disparaît
+  for (let i = 0; i < 30; i++) {
+    const btn = p.locator('[data-testid="bins"] .cl-bin-btn').first();
+    if (!(await btn.count())) break;
+    await btn.click();
+    await p.waitForTimeout(150);
+  }
+  await p.waitForTimeout(400);
+  const after = await binAlerts(p);
+  const none = await p.evaluate(() => ({ bins: (window as any).__territoire.collecte.bins().length, summary: document.querySelector('[data-testid="bins"] summary')?.getAttribute("aria-label") ?? "" }));
+  check("tous les retours planifiés : l'alerte des bacs oubliés disparaît de la cloche, plus aucun point", after.length === 0 && none.bins === 0 && /tous les retours sont planifiés/.test(none.summary), JSON.stringify({ after, ...none }));
+  // 09:00, avant les décisions : l'alerte et les boutons reviennent (les actions restent, à leur heure)
+  await setClock(p, atHour(SCENARIO_DAY, "09:00"));
+  await p.waitForTimeout(1500);
+  const back = await binAlerts(p);
+  const back9 = await p.evaluate(() => ({ bins: (window as any).__territoire.collecte.bins().length, buttons: document.querySelectorAll('[data-testid="bins"] .cl-bin-btn').length }));
+  check("09:00 (avant les décisions) : l'alerte revient, avec les bacs déjà signalés à 9 h et leurs boutons", back.length === 1 && back9.bins >= 1 && back9.buttons === back9.bins && back9.bins < marks.length, JSON.stringify({ back, ...back9 }));
+  // (les décisions sont datées de quelques secondes après 10:30 : on revient à 10:32)
+  await setClock(p, atHour(SCENARIO_DAY, "10:32"));
+  await p.waitForTimeout(1500);
+  check("retour à 10:32 : les retours planifiés comptent de nouveau, aucune alerte de bacs", (await binAlerts(p)).length === 0);
+
+  // carte des lenteurs : elle remplace l'état des rues, jamais les deux à la fois
+  await p.evaluate(() => {
+    const w = window as any;
+    w.__territoire.map.jumpTo(w.__territoire.collecte.camera());
+  });
+  await p.getByLabel("Carte des lenteurs (8 semaines)").check();
+  await p.waitForFunction(() => (window as any).__territoire.collecte.slow().on, null, { timeout: 10_000 }).catch(() => {});
+  const slow = await p.evaluate(() => (window as any).__territoire.collecte.slow());
+  const legend = await p.locator(".cl-legend").innerText().catch(() => "");
+  check(
+    "carte des lenteurs (8 semaines) : rues tracées, des rues lentes, état des rues caché ; légende « ≥ 30 s … » au lieu de « À faire »",
+    slow.on && slow.edges > 100 && slow.slow > 10 && slow.streets === "none" && /≥ 30 s/.test(legend) && !/À faire/.test(legend),
+    JSON.stringify({ ...slow, legend: legend.split("\n").slice(0, 4).join(" | ") }),
+  );
+  await p.waitForTimeout(2000);
+  if (process.env.SHOT_CL_SLOW) await p.screenshot({ path: process.env.SHOT_CL_SLOW });
+  await p.getByLabel("Carte des lenteurs (8 semaines)").uncheck();
+  await p.waitForTimeout(300);
+  const off = await p.evaluate(() => (window as any).__territoire.collecte.slow());
+  check("carte des lenteurs éteinte : l'état des rues revient", !off.on && off.streets === "visible", JSON.stringify(off));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+
+  console.log("\n== /carte/collecte?mode=classic à 08:00 après une nuit d'interdiction (zones A et B)");
+  const ctx2 = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const q = await ctx2.newPage();
+  const errors2 = collectErrors(q);
+  await openCollecte(q, "classic", "08:00");
+  // la veille à 8 h : interdiction pour les zones A et B (décision du visiteur, en vigueur la nuit)
+  const eve = atHour(dayStartOf(SCENARIO_DAY - 12 * 3_600_000), "08:00");
+  await q.evaluate((at) => (window as any).__territoire.store.setState({ actions: [{ at, kind: "ban", zones: ["A", "B"] }] }), eve);
+  const note = q.locator('[data-testid="snow-note"]');
+  await note.waitFor({ timeout: 5_000 }).catch(() => {});
+  const snow = await note.innerText().catch(() => "");
+  const href = await note.locator("a").getAttribute("href").catch(() => null);
+  check("08:00 : « Neige de la nuit : collecte ralentie (zones A, B) », (simulé), lien vers le Déneigement", snow.startsWith("Neige de la nuit : collecte ralentie (zones A, B)") && /\(simulé\)/.test(snow) && href === "/carte/deneigement?mode=classic", `${snow.replace(/\n/g, " | ")} → ${href}`);
+  if (process.env.SHOT_CL_SNOW) await q.screenshot({ path: process.env.SHOT_CL_SNOW });
+  await setClock(q, atHour(SCENARIO_DAY, "11:30"));
+  await q.waitForTimeout(1500);
+  check("11:30 : plus de note de neige (le ralentissement s'arrête à 11 h)", (await note.count()) === 0);
+  await setClock(q, atHour(SCENARIO_DAY, "08:00"));
+  await note.locator("a").click();
+  const moved = await q.waitForURL("**/carte/deneigement?mode=classic", { timeout: 10_000 }).then(() => true).catch(() => false);
+  check("« Voir le Déneigement » : l'environnement Déneigement s'ouvre", moved);
+  check("aucune erreur console", errors2.length === 0, errors2.join(" | "));
+  await ctx2.close();
+}
+
+/** Comme `legendVisible`, pour le panneau de la Collecte : légende et attributions dans le pied fixe, visibles. */
+async function legendVisibleCl(p: Page) {
+  return p.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>(".cl-panel");
+    const items = [document.querySelector<HTMLElement>(".cl-sim-note"), ...document.querySelectorAll<HTMLElement>(".cl-legend .cl-credit"), document.querySelector<HTMLElement>(".cl-slow-toggle")];
+    if (!panel || items.some((e) => !e)) return { ok: false, detail: "absent" };
+    const r = panel.getBoundingClientRect();
+    const ok = items.map((e) => {
+      const q = e!.getBoundingClientRect();
+      const top = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+      return q.height > 0 && q.top >= r.top && q.bottom <= r.bottom + 0.5 && !!top && e!.contains(top) && !!e!.closest(".tr-envpanel-foot");
+    });
+    return { ok: ok.every(Boolean), detail: `panneau ${Math.round(r.top)}–${Math.round(r.bottom)} · ${items.map((e) => { const q = e!.getBoundingClientRect(); return `${Math.round(q.top)}–${Math.round(q.bottom)}`; }).join(" ")}` };
+  });
+}
+
 const b = await chromium.launch();
 try {
   await homeWithoutJs(b);
@@ -2378,6 +2536,7 @@ try {
   await collecte(b);
   await collecteLive(b);
   await collecteOptim(b);
+  await collecteBins(b);
   await movingHic(b);
   await deneigement(b, "hic");
   await deneigement(b, "classic");

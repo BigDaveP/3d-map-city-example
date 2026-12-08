@@ -291,7 +291,7 @@ test("leftTurnsOf : les virages à gauche d'une exécution sans aléa du plan so
   }
 });
 
-test("comparison : trois colonnes (réel de cette semaine, planifié, optimisé) et six rangées ; écarts optimisé − planifié", () => {
+test("comparison : trois colonnes (réel de cette semaine, planifié, optimisé) et sept rangées, carburant et CO₂ compris ; écarts optimisé − planifié", () => {
   const real = weekRun(model, ID, NOW, [], 0)!;
   const plan = planRun(model, ID, NOW);
   const route = optRoute(ID);
@@ -299,7 +299,10 @@ test("comparison : trois colonnes (réel de cette semaine, planifié, optimisé)
   assert.equal(optimisedRun(model, ID, route, NOW), opt, "mémorisée par parcours");
   assert.equal(Math.round(opt.totals.seconds), Math.round(route.seconds), "sans aléa : la durée de l'optimiseur");
   const rows = comparison(model.g, real, plan, opt);
-  assert.deepEqual(rows.map((r) => r.key), ["km", "deadKm", "seconds", "dumps", "leftTurns", "co2"]);
+  assert.deepEqual(rows.map((r) => r.key), ["km", "deadKm", "seconds", "dumps", "leftTurns", "litres", "co2"]);
+  // carburant et CO₂ estimés : ceux de chaque exécution (facteurs de costs.ts)
+  assert.equal(rows.find((r) => r.key === "litres")!.plan, plan.totals.litres);
+  assert.equal(rows.find((r) => r.key === "co2")!.opt, opt.totals.co2);
   for (const r of rows) {
     assert.equal(r.diff, r.opt! - r.plan);
     assert.ok(Number.isFinite(r.real) && Number.isFinite(r.plan));

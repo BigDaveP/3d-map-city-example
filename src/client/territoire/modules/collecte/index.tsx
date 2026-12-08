@@ -15,26 +15,32 @@
  * sélecteur `optimisedRoute`). Une autre tournée sélectionnée (ou aucune) arrête la relecture ; une autre semaine
  * choisie dans la fiche devient la semaine rejouée.
  *
+ * Bacs oubliés (spec 5.6, C8) : ceux qui sont signalés sans retour ont un point sur la carte (`cl-bins`) ;
+ * un clic sur l'un d'eux, ou le focus de l'alerte du jour, déplie leur liste dans le panneau. Carte des
+ * lenteurs (8 semaines, `cl-slow`) : allumée dans la légende, elle remplace l'état des rues.
+ *
  * Pilotage (vérifications de bout en bout) : `window.__territoire.collecte = { trucks(), tours(),
- * route(), camera(), replay(), optimised() }` : camions du jour (position et état), tournées du jour,
- * parcours tracé (tournée, semaine, nombre de tracés), cadrage des secteurs du jour, relecture en cours
- * (heure, points tracés, écart au fantôme), parcours optimisé tracé. Avec `?hicTest=moving`, rien n'est monté : la scène ne porte que les surfaces de test.
+ * route(), camera(), replay(), optimised(), bins(), run(id), slow() }` : camions du jour (position et
+ * état), tournées du jour, parcours tracé (tournée, semaine, nombre de tracés), cadrage des secteurs du
+ * jour, relecture en cours (heure, points tracés, écart au fantôme), parcours optimisé tracé, bacs
+ * oubliés marqués, exécution du jour d'une tournée, carte des lenteurs. Avec `?hicTest=moving`, rien n'est monté : la scène ne porte que les surfaces de test.
  */
 import type { Map as MlMap, MapMouseEvent } from "maplibre-gl";
 import type { RawRues } from "@/lib/collecte/graph";
 import { positionAt, type Run, type TourneesData } from "@/lib/collecte/run";
 import { COLLECTE_MAP_ATTRIBUTION, COLLECTE_MAP_SIM_CREDIT } from "@/lib/territoire/about";
+import { hourLabel } from "@/lib/territoire/home";
 import { setFocus, simNow, territoireStore, type Focus } from "../../store";
 import type { EnvModule, SceneCtx } from "../types";
 import { cameraFor, toRun, toTruck } from "./camera";
 import { TourInspector } from "./Inspector";
 import { collecteTimeline } from "./Ghost";
-import { applyCollecteLayers, optFeatures, removeCollecteLayers, routeFeatures, setOptRoute, setReplayDots, setRoute, setStreets, setStreetStates, setTrucks, type TruckDot } from "./layers";
-import { buildModel, liveRun, runsToday, sectorBounds, streetStates, streetTimes, todayIds, weekRun, type CollecteModel, type StreetState } from "./live";
+import { applyCollecteLayers, optFeatures, removeCollecteLayers, routeFeatures, setBins, setOptRoute, setReplayDots, setRoute, setSlowness, setStreets, setStreetStates, setTrucks, type BinMark, type TruckDot } from "./layers";
+import { binPoint, buildModel, departOf, liveRun, runsToday, sectorBounds, slownessOfTour, slownessToday, streetStates, streetTimes, todayIds, weekRun, type CollecteModel, type StreetState } from "./live";
 import { CollectePanel } from "./Panel";
 import { CollecteScene, movingTest } from "./Scene";
 import { boundsOf, gapMinutes, replayLimit, replayRuns, replayStore, stop as stopReplay } from "./replay";
-import { collecteStore, selectTour, trucksAt } from "./state";
+import { collecteStore, openBins, reportedBins, selectTour, trucksAt } from "./state";
 import { optimisedRoute, optStore } from "./useOptimizer";
 import "./collecte.css";
 
@@ -51,6 +57,8 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
   let times = new Map<number, [number, number]>();
   let applied = new Map<number, StreetState>();
   let lateIds = new Set<string>();
+  let bins: BinMark[] = [];
+  let binsSig = "\u0000";
   let dotsSig = "";
   // signature qu'aucun jeu de points n'a : force le prochain dessin (même vide)
   const FORCE = "\u0000";
@@ -66,8 +74,50 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
     }
     applied = setStreetStates(map, streetStates(times, t), applied);
     // en retard : comme la cloche (résumé), relu chaque seconde
-    lateIds = new Set(trucksAt(m, t, s.actions, s.resume === "chargement" ? null : s.resume).filter((v) => v.late).map((v) => v.id));
+    const views = trucksAt(m, t, s.actions, s.resume === "chargement" ? null : s.resume);
+    lateIds = new Set(views.filter((v) => v.late).map((v) => v.id));
+    // bacs oubliés signalés sans retour, comme l'alerte du jour (résumé) : un point et l'heure du signalement
+    bins = reportedBins(views, t)
+      .filter((b) => b.returnAt === null)
+      .map((b) => ({ id: b.id, at: binPoint(m.g, b.id), label: hourLabel(b.pass) }));
+    const sig = bins.map((b) => b.id).join();
+    if (sig !== binsSig) {
+      binsSig = sig;
+      setBins(map, bins);
+    }
+    syncSlow(t);
   };
+
+  // --- carte des lenteurs (8 semaines) : allumée, elle remplace l'état des rues ; calculée tournée par
+  // tournée sans bloquer la page (une quinzaine de ms chacune), une fois par jour, puis mémorisée
+  let slowShown: Map<number, number> | null = null;
+  let slowDay = 0;
+  let slowJob: ReturnType<typeof setTimeout> | null = null;
+  const syncSlow = (t: number) => {
+    if (!collecteStore.getState().slow) {
+      if (slowJob) clearTimeout(slowJob);
+      slowJob = null;
+      if (slowShown) setSlowness(map, m.g, (slowShown = null));
+      return;
+    }
+    // déjà tracée pour ce jour, ou en cours de calcul
+    if (slowJob || (slowShown && slowDay === departOf(t))) return;
+    const ids = todayIds(m, t);
+    const step = (i: number) => {
+      slowJob = null;
+      if (!collecteStore.getState().slow) return;
+      if (i < ids.length) {
+        slownessOfTour(m, ids[i], t);
+        slowJob = setTimeout(() => step(i + 1), 0);
+        return;
+      }
+      const lost = slownessToday(m, t);
+      slowDay = departOf(t);
+      if (lost !== slowShown) setSlowness(map, m.g, (slowShown = lost));
+    };
+    step(0);
+  };
+  const offSlow = collecteStore.subscribe((c, prev) => c.slow !== prev.slow && syncSlow(simNow()));
 
   // --- parcours exécuté de la tournée sélectionnée, pour la semaine choisie
   let routeRun: Run | null = null;
@@ -174,11 +224,14 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
     tick();
   });
 
-  // --- clic : le camion sous le pointeur, sinon rien (les fiches ont leur propre clic)
+  // --- clic : le camion sous le pointeur, sinon un bac oublié (sa rangée dans la liste), sinon rien
+  // (les fiches ont leur propre clic)
   const onClick = (e: MapMouseEvent) => {
     // pendant une relecture, aucun camion en direct : un clic sur la carte ne l'interrompt pas
     if (replayStore.getState().active) return;
     const f = map.queryRenderedFeatures(e.point, { layers: ["cl-trucks"] })[0];
+    const bin = f ? null : map.queryRenderedFeatures(e.point, { layers: ["cl-bins"] })[0];
+    if (bin) return openBins(true, String(bin.properties.id));
     selectTour(f ? String(f.properties.id) : null);
   };
   const canvas = map.getCanvas();
@@ -187,13 +240,22 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
   map.on("click", onClick);
   map.on("mouseenter", "cl-trucks", pointer);
   map.on("mouseleave", "cl-trucks", plain);
+  map.on("mouseenter", "cl-bins", pointer);
+  map.on("mouseleave", "cl-bins", plain);
 
   // --- élément mis en avant (alerte, recherche) : camion ou tournée sélectionnés, caméra amenée sur le
-  // camion en service, sinon sur le parcours ; les signalements de bacs (lot suivant) sont effacés
+  // camion en service, sinon sur le parcours ; les bacs oubliés (alerte du jour, C8) déplient leur liste
+  // dans le panneau, un bac précis y est mis en avant et la caméra l'amène
   const applyFocus = (f: Focus) => {
     if (!f || f.env !== "collecte") return;
     setFocus(null);
     const t = simNow();
+    if (f.kind === "report") {
+      const bin = f.id === "bacs" ? null : f.id;
+      openBins(true, bin);
+      if (bin && m.g.edges[Number(bin.split(":")[1])]) toTruck(map, binPoint(m.g, bin));
+      return;
+    }
     if ((f.kind !== "truck" && f.kind !== "tour") || !todayIds(m, t).includes(f.id)) return;
     selectTour(f.id);
     const run = liveRun(m, f.id, t, territoireStore.getState().actions);
@@ -219,11 +281,23 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
     camera: () => cameraFor(sectorBounds(m, simNow())),
     replay: () => (replayStore.getState().active ? { ...replayInfo, active: true, speed: replayStore.getState().speed, playing: replayStore.getState().playing, ghost: replayStore.getState().ghost } : { active: false }),
     optimised: () => optInfo,
+    /** bacs oubliés marqués sur la carte (signalés, sans retour) */
+    bins: () => bins.map((b) => ({ id: b.id, label: b.label })),
+    /** exécution du jour d'une tournée : nombre de pas, fin, bacs ramassés */
+    run: (id: string) => {
+      if (!todayIds(m, simNow()).includes(id)) return null;
+      const r = liveRun(m, id, simNow(), territoireStore.getState().actions);
+      return { legs: r.legs.length, end: r.end, bins: r.totals.bins };
+    },
+    /** carte des lenteurs : allumée, nombre de rues tracées et de rues lentes */
+    slow: () => ({ on: slowShown !== null, edges: slowShown?.size ?? 0, slow: slowShown ? [...slowShown.values()].filter((v) => v > 0).length : 0, streets: map.getLayoutProperty("cl-streets", "visibility") ?? "visible" }),
   };
   if (w.__territoire) w.__territoire.collecte = hook;
 
   return () => {
     clearInterval(timer);
+    if (slowJob) clearTimeout(slowJob);
+    offSlow();
     stopReplay();
     offReplay();
     offOpt();
@@ -233,9 +307,12 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
     map.off("click", onClick);
     map.off("mouseenter", "cl-trucks", pointer);
     map.off("mouseleave", "cl-trucks", plain);
+    map.off("mouseenter", "cl-bins", pointer);
+    map.off("mouseleave", "cl-bins", plain);
     plain();
     removeCollecteLayers(map);
     selectTour(null);
+    collecteStore.setState({ slow: false, binsOpen: false, binFocus: null });
     if (w.__territoire?.collecte === hook) delete w.__territoire.collecte;
   };
 }

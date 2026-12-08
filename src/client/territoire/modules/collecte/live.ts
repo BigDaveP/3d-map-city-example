@@ -11,7 +11,7 @@ import { decodeGraph, turnKind, type DirEdge, type Graph, type NodeRef, type Raw
 import { COSTS, type Stream, type TruckType } from "@/lib/collecte/costs";
 import type { Route } from "@/lib/collecte/optimize";
 import { snowKey, weekStartOf } from "@/lib/collecte/resume";
-import { daySetOf, pastWeeks, simulateRun, slotSeed, snowSlowZones, unpackSteps, weekSlot, type Run, type RunConditions, type TourneesData, type TourRoute, type TourSlot } from "@/lib/collecte/run";
+import { daySetOf, passLeg, pastWeeks, simulateRun, slotSeed, slownessByEdge, snowSlowZones, unpackSteps, weekSlot, type Run, type RunConditions, type TourneesData, type TourRoute, type TourSlot } from "@/lib/collecte/run";
 import { actionsUpTo, atHour, dayStartOf, DAY_TIMES, type EnvAction, type ZoneId } from "@/lib/territoire/day";
 import { hourLabel } from "@/lib/territoire/home";
 
@@ -190,6 +190,75 @@ export function weekRun(m: CollecteModel, id: string, t: number, actions: readon
   return s && memo(s.key, () => simulateRun(m.g, m.tours.get(id)!.route, s.start, s.seed, s.cond));
 }
 
+// carte des lenteurs : par tournée (selon les cases de ses semaines passées), puis la journée
+const slowByTour = new Map<string, Map<number, number>>();
+let slowDay: { key: string; lost: Map<number, number> } | null = null;
+
+/** Semaines passées d'une tournée qui ont eu lieu, et la clé de leur combinaison de cases. */
+function slowWeeks(m: CollecteModel, id: string, t: number) {
+  const tour = m.tours.get(id)!;
+  const weeks = weeksOf(m, id, t).filter((w) => w.weeksAgo > 0 && tour.slots[w.slot]);
+  return { tour, weeks, key: `${id}|${weeks.map((w) => w.slot).join(",")}` };
+}
+
+/**
+ * Temps perdu par rue (s) d'une tournée sur ses 8 semaines passées (recyclage : 4 passages), rejouées
+ * comme dans la fiche (sans neige, retours enregistrés) sans passer par la mémoire des exécutions du
+ * jour (`slownessByEdge`). Une quinzaine de millisecondes ; calculé une fois par combinaison de cases
+ * (elle change chaque semaine), puis mémorisé.
+ */
+export function slownessOfTour(m: CollecteModel, id: string, t: number): Map<number, number> {
+  const { tour, weeks, key } = slowWeeks(m, id, t);
+  let lost = slowByTour.get(key);
+  if (!lost) {
+    const start = departOf(t);
+    const runs = weeks.map((w) => simulateRun(m.g, tour.route, start, slotSeed(id, w.slot), { slowZones: null, returns: tour.slots[w.slot]!.returns.map((r) => ({ bin: r.bin, at: start + (r.atMin - 420) * MIN })) }));
+    if (slowByTour.size > 60) slowByTour.clear();
+    slowByTour.set(key, (lost = slownessByEdge(m.g, runs)));
+  }
+  return lost;
+}
+
+/**
+ * Carte des lenteurs du jour de t : le temps perdu de chaque tournée du jour (`slownessOfTour`),
+ * additionné par rue. Le même objet tant que les tournées du jour et leurs semaines passées ne changent
+ * pas (une fois par jour).
+ */
+export function slownessToday(m: CollecteModel, t: number): Map<number, number> {
+  const ids = todayIds(m, t);
+  const key = ids.map((id) => slowWeeks(m, id, t).key).join(";");
+  if (slowDay?.key === key) return slowDay.lost;
+  const lost = new Map<number, number>();
+  for (const id of ids) for (const [e, v] of slownessOfTour(m, id, t)) lost.set(e, (lost.get(e) ?? 0) + v);
+  slowDay = { key, lost };
+  return lost;
+}
+
+/**
+ * Point d'un bac oublié (« tournée:arête:côté ») sur la carte : au milieu de la rue, décalé de 6 m de
+ * son côté (R : à droite dans le sens de la géométrie, L : à gauche).
+ */
+export function binPoint(g: Graph, bin: string): [number, number] {
+  const [, eStr, side] = bin.split(":");
+  const geom = g.edges[Number(eStr)].geom;
+  const kx = Math.cos((geom[0][1] * Math.PI) / 180);
+  const seg = (i: number) => Math.hypot((geom[i][0] - geom[i - 1][0]) * kx, geom[i][1] - geom[i - 1][1]);
+  let total = 0;
+  for (let i = 1; i < geom.length; i++) total += seg(i);
+  let rest = total / 2;
+  let i = 1;
+  for (; i < geom.length - 1 && rest > seg(i); i++) rest -= seg(i);
+  const [px, py] = geom[i - 1];
+  const [qx, qy] = geom[i];
+  const len = seg(i) || 1;
+  const u = Math.min(1, rest / len);
+  // perpendiculaire unitaire à droite du sens (en degrés « est » corrigés de la latitude)
+  const ux = ((qx - px) * kx) / len;
+  const uy = (qy - py) / len;
+  const off = ((side === "R" ? 1 : -1) * 6) / 111_320;
+  return [px + (qx - px) * u + (uy * off) / kx, py + (qy - py) * u - ux * off];
+}
+
 // parcours optimisés roulés sous les aléas d'une semaine : par parcours, puis par exécution de la semaine
 const optWeekRuns = new WeakMap<Route, WeakMap<Run, Run>>();
 
@@ -200,8 +269,9 @@ const optWeekRuns = new WeakMap<Route, WeakMap<Run, Run>>();
  * qu'ils se sont produits sur le parcours de la Ville (`imposed`) : les mêmes bacs oubliés, servis là où
  * le parcours optimisé passe sur leur côté de rue, et les mêmes rues fermées pendant la même fenêtre,
  * contournées seulement si le parcours optimisé les emprunte pendant la fermeture ; les mêmes retours,
- * décidés aux mêmes heures, faits au point du parcours restant le plus proche du bac (règle de
- * `simulateRun`). null : semaine hors de la fiche.
+ * décidés aux mêmes heures (ou au passage du parcours optimisé sur le bac, s'il y passe plus tard),
+ * faits au point du parcours restant le plus proche du bac (règle de `simulateRun`). null : semaine
+ * hors de la fiche.
  */
 export function optimisedWeekRun(m: CollecteModel, id: string, route: Route, t: number, actions: readonly EnvAction[], weeksAgo: number): Run | null {
   const s = weekSetup(m, id, t, actions, weeksAgo);
@@ -213,7 +283,12 @@ export function optimisedWeekRun(m: CollecteModel, id: string, route: Route, t: 
   if (!run) {
     const tour = m.tours.get(id)!;
     const imposed = { forgotten: base.forgotten, blocked: base.blocked, closure: base.closure };
-    byBase.set(base, (run = simulateRun(m.g, { tourId: id, stream: tour.stream, steps: route.steps, dumpAt: route.dumpAt }, s.start, s.seed, { ...s.cond, imposed })));
+    const optRoute: TourRoute = { tourId: id, stream: tour.stream, steps: route.steps, dumpAt: route.dumpAt };
+    // un retour ne se décide qu'après le passage sur le bac (garde de `simulateRun`) : décidé avant que
+    // le parcours optimisé y passe, il prend effet à son passage
+    const pre = simulateRun(m.g, optRoute, s.start, s.seed, { ...s.cond, returns: [], imposed });
+    const returns = s.cond.returns.map((r) => ({ bin: r.bin, at: Math.max(r.at, passLeg(pre, r.bin)?.t1 ?? r.at) }));
+    byBase.set(base, (run = simulateRun(m.g, optRoute, s.start, s.seed, { ...s.cond, returns, imposed })));
   }
   return run;
 }
@@ -266,7 +341,7 @@ export function leftTurnsOf(g: Graph, run: Run): number {
   return n;
 }
 
-export type CompareKey = "km" | "deadKm" | "seconds" | "dumps" | "leftTurns" | "co2";
+export type CompareKey = "km" | "deadKm" | "seconds" | "dumps" | "leftTurns" | "litres" | "co2";
 
 export interface CompareRow {
   key: CompareKey;
@@ -278,11 +353,12 @@ export interface CompareRow {
   diff: number | null;
 }
 
-const COMPARE_KEYS: CompareKey[] = ["km", "deadKm", "seconds", "dumps", "leftTurns", "co2"];
+const COMPARE_KEYS: CompareKey[] = ["km", "deadKm", "seconds", "dumps", "leftTurns", "litres", "co2"];
 
 /**
  * Comparaison des parcours : réel (l'exécution de cette semaine, avec ses aléas), planifié et optimisé
- * (tous deux sans aléa) ; km, km à vide, durée (s), vidages, virages à gauche et CO₂ (kg). L'écart est
+ * (tous deux sans aléa) ; km, km à vide, durée (s), vidages, virages à gauche, carburant (L) et CO₂ (kg),
+ * ces deux derniers estimés. L'écart est
  * celui de l'optimisé au planifié : on montre des différences, pas une note.
  */
 export function comparison(g: Graph, real: Run, plan: Run, opt: Run | null): CompareRow[] {

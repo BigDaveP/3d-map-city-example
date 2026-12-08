@@ -1,5 +1,6 @@
 /*
- * Collecte : panneau (état, « Revoir la tournée », tournées du jour, tournée choisie, légende), fiches
+ * Collecte : panneau (état, neige de la nuit, bacs oubliés, « Revoir la tournée », tournées du jour,
+ * tournée choisie, légende et carte des lenteurs), fiches
  * des camions (dans la scène en HTML-in-Canvas, marqueurs en classique) et fiche d'une tournée avec son
  * graphique des semaines. Jetons de territoire/theme.css ; rues par état comme la couche cl-streets
  * (layers.ts) : à faire gris, en cours cobalt, faite vert ; retard en ambre (gravité « attention »).
@@ -24,6 +25,32 @@
 /* hors des heures de collecte : la relecture, bien visible */
 .cl-review { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--tr-line); border-radius: var(--r-md); background: var(--tr-surface-2); }
 .cl-review-t { margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink-2); }
+
+/* neige de la nuit : une ligne et son détail, lien vers le Déneigement */
+.cl-snow { display: grid; gap: 1px; padding: 4px 8px; border-left: 3px solid var(--sev-info); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--sev-info-soft); }
+.cl-snow-t { margin: 0; font-size: var(--tr-text-xs); font-weight: 600; line-height: 1.35; color: var(--tr-ink); }
+.cl-snow a { color: var(--tr-accent); font-weight: 500; }
+.cl-snow a:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* bacs oubliés signalés : une section repliée, une rangée par bac (rue, équipe, heure ; action) */
+.cl-bins { border: 1px solid var(--tr-line); border-radius: var(--r-md); background: var(--tr-surface); }
+.cl-bins-s { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 10px; font-size: var(--tr-text-xs); font-weight: 600; color: var(--tr-ink); cursor: pointer; list-style: none; }
+.cl-bins-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-bins-n { flex: none; min-width: 20px; padding: 1px 6px; border-radius: var(--r-pill); background: var(--sev-attention-soft); color: var(--sev-attention-text); font-variant-numeric: tabular-nums; text-align: center; }
+.cl-bins-n[data-zero] { background: var(--state-ok-soft); color: var(--state-ok); font-weight: 500; }
+.cl-bins-s::-webkit-details-marker { display: none; }
+.cl-bins-s::before { content: ""; flex: none; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--tr-fast) var(--tr-ease); }
+.cl-bins[open] > .cl-bins-s::before { transform: rotate(45deg); }
+.cl-bins-s:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: -2px; border-radius: var(--r-md); }
+.cl-bins-list { max-height: 176px; margin: 0; padding: 0 10px 4px; overflow: auto; list-style: none; border-top: 1px solid var(--tr-line); }
+.cl-bin { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--tr-line); }
+.cl-bin:last-child { border-bottom: 0; }
+.cl-bin[data-focus] { margin: 0 -10px; padding: 6px 10px; background: var(--sev-attention-soft); }
+.cl-bin-where { display: grid; flex: 1; min-width: 0; }
+.cl-bin-street { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.cl-bin-m { font-size: 11px; line-height: 1.3; color: var(--tr-ink-2); font-variant-numeric: tabular-nums; }
+.cl-panel .tr-envpanel-ops .cl-bin-btn { flex: none; width: auto; min-height: 28px; padding: 0 8px; font-size: var(--tr-text-xs); }
+.cl-bin-done { flex: none; font-size: 11px; color: var(--state-ok); text-align: right; }
 
 /* tournées du jour : un tableau, une rangée par tournée, groupées par matière */
 .cl-today { padding: 8px 16px 12px; }
@@ -68,6 +95,13 @@
 /* même symbole que la couche cl-trucks : point encre cerclé de blanc, d'ambre en retard */
 .cl-dot { flex: none; width: 10px; height: 10px; margin: 0 3px; border-radius: 50%; background: var(--tr-ink); box-shadow: 0 0 0 2px var(--tr-surface), 0 0 0 3px var(--tr-line-strong); }
 .cl-dot[data-late] { box-shadow: 0 0 0 2.5px var(--sev-attention); }
+/* même symbole que la couche cl-bins : point ambre cerclé de blanc */
+.cl-bin-dot { flex: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; background: var(--sev-attention); box-shadow: 0 0 0 1.5px var(--tr-surface), 0 0 0 2.5px var(--tr-line-strong); }
+/* carte des lenteurs : mêmes jetons que la couche cl-slow */
+.cl-sw[data-slow="1"] { background: var(--sev-attention); }
+.cl-sw[data-slow="2"] { height: 4px; background: var(--state-active); }
+.cl-sw[data-slow="3"] { height: 5px; background: var(--sev-critique); }
+.cl-slow-toggle { margin: 2px 0 4px; }
 .cl-sim-note { margin: 6px 0 0; font-size: var(--tr-text-xs); font-weight: 500; color: var(--state-simulated); }
 .cl-credit { margin: 4px 0 0; font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink-3); }
 

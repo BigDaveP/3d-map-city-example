@@ -26,6 +26,7 @@ const ROWS: Record<CompareKey, { label: string; value(x: number): string; diff(x
   seconds: { label: "Durée", value: (x) => duration(x), diff: (x) => `${nf0.format(Math.abs(Math.round(x / 60)))} min` },
   dumps: { label: "Vidages", value: (x) => nf0.format(x), diff: (x) => nf0.format(Math.abs(x)) },
   leftTurns: { label: "Virages à gauche", value: (x) => nf0.format(x), diff: (x) => nf0.format(Math.abs(x)) },
+  litres: { label: "Carburant (estimation)", value: (x) => `${nf0.format(x)} L`, diff: (x) => `${nf0.format(Math.abs(x))} L` },
   co2: { label: "CO₂ (estimation)", value: (x) => `${nf0.format(x)} kg`, diff: (x) => `${nf0.format(Math.abs(x))} kg` },
 };
 
@@ -145,7 +146,7 @@ export function OptimizeSection({ m, v, t, opt: optimizer, forTour, replaying }:
           </ul>
           <p className="cl-hint">
             Simulation. Réel : cette semaine, avec ses aléas{projected ? " (*prévision, tournée en cours)" : ""}. Planifié et optimisé : roulés sans aléa ni neige ; l&apos;écart est celui de
-            l&apos;optimisé au planifié. Carburant : {String(COSTS.fuel.litresPerKm).replace(".", ",")} L/km et {String(COSTS.fuel.litresPerHour.toFixed(1)).replace(".", ",")} L/h en collecte ou à l&apos;arrêt.
+            l&apos;optimisé au planifié. Carburant et CO₂ estimés : {String(COSTS.fuel.litresPerKm).replace(".", ",")} L/km et {String(COSTS.fuel.litresPerHour.toFixed(1)).replace(".", ",")} L/h en collecte ou à l&apos;arrêt ; {String(COSTS.co2KgPerLitre).replace(".", ",")} kg de CO₂ par litre (voir « À propos »).
           </p>
         </>
       )}

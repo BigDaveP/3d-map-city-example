@@ -12,7 +12,12 @@
  *  - `cl-opt` → `cl-opt-dead`, `cl-opt` : le parcours de l'optimiseur (heuristique) pour la tournée
  *    sélectionnée, en accent, plein en collecte et en tirets à vide, décalé à côté du parcours exécuté ;
  *  - `cl-replay` → `cl-replay` : pendant une relecture, le camion rejoué (encre cerclée de l'accent)
- *    et son fantôme (accent translucide), à l'heure de la relecture ; les camions en direct sont cachés.
+ *    et son fantôme (accent translucide), à l'heure de la relecture ; les camions en direct sont cachés ;
+ *  - `cl-slow` → `cl-slow` : la carte des lenteurs (8 semaines), une rue par arête roulée, colorée par
+ *    classe de temps perdu (rampe ambre, orange, rouge ; gris sans perte). Éteinte au départ ; allumée,
+ *    elle remplace l'état des rues (`cl-streets` caché), jamais les deux à la fois ;
+ *  - `cl-bins` → `cl-bins`, `cl-bins-label` : les bacs oubliés signalés sans retour (Simulation), un
+ *    point ambre au bord de la rue et un seul chiffre, l'heure du signalement.
  * Couleurs : jetons de territoire/theme.css (lus sur la page, valeurs du thème clair sinon).
  */
 import type { ExpressionSpecification, Map as MlMap } from "maplibre-gl";
@@ -23,10 +28,10 @@ import { BUILDINGS } from "../../scene/basemap";
 import type { StreetState } from "./live";
 
 /** Ce que les couches demandent à la carte (une carte factice suffit aux tests). */
-export type CollecteMap = Pick<MlMap, "addSource" | "addLayer" | "getLayer" | "getSource" | "removeLayer" | "removeSource" | "setFeatureState" | "setPaintProperty" | "addImage" | "hasImage" | "removeImage">;
+export type CollecteMap = Pick<MlMap, "addSource" | "addLayer" | "getLayer" | "getSource" | "removeLayer" | "removeSource" | "setFeatureState" | "setPaintProperty" | "setLayoutProperty" | "addImage" | "hasImage" | "removeImage">;
 
-export const COLLECTE_LAYERS = ["cl-replay", "cl-trucks", "cl-route-arrows", "cl-route", "cl-route-dead", "cl-opt", "cl-opt-dead", "cl-streets"] as const;
-export const COLLECTE_SOURCES = ["cl-replay", "cl-trucks", "cl-route", "cl-opt", "cl-streets"] as const;
+export const COLLECTE_LAYERS = ["cl-replay", "cl-trucks", "cl-bins-label", "cl-bins", "cl-route-arrows", "cl-route", "cl-route-dead", "cl-opt", "cl-opt-dead", "cl-slow", "cl-streets"] as const;
+export const COLLECTE_SOURCES = ["cl-replay", "cl-trucks", "cl-bins", "cl-route", "cl-opt", "cl-slow", "cl-streets"] as const;
 const ARROW = "cl-arrow";
 
 /** Jetons du thème (theme.css) et leur valeur claire, utilisée hors navigateur. */
@@ -38,6 +43,10 @@ const TOKENS = {
   ink: ["--tr-ink", "#142133"],
   late: ["--sev-attention", "#d98a12"],
   surface: ["--tr-surface", "#ffffff"],
+  // carte des lenteurs : rampe chaude, du plus faible au plus fort
+  slow1: ["--sev-attention", "#d98a12"],
+  slow2: ["--state-active", "#e8590c"],
+  slow3: ["--sev-critique", "#d23b2b"],
 } as const;
 export type CollecteColors = Record<keyof typeof TOKENS, string>;
 
@@ -111,6 +120,8 @@ export function applyCollecteLayers(map: CollecteMap, c: CollecteColors = collec
   map.addSource("cl-trucks", { type: "geojson", data: empty });
   map.addSource("cl-opt", { type: "geojson", data: empty });
   map.addSource("cl-replay", { type: "geojson", data: empty });
+  map.addSource("cl-slow", { type: "geojson", data: empty });
+  map.addSource("cl-bins", { type: "geojson", data: empty });
   if (!map.hasImage(ARROW)) map.addImage(ARROW, arrowImage(c.ink), { pixelRatio: 2 });
   map.addLayer(
     {
@@ -122,6 +133,20 @@ export function applyCollecteLayers(map: CollecteMap, c: CollecteColors = collec
         "line-color": ["match", streetState, "done", c.done, "current", c.current, c.todo],
         "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.2, 14, 2.8, 17, 5.5],
         "line-opacity": STREETS_OPACITY,
+      },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "cl-slow",
+      type: "line",
+      source: "cl-slow",
+      layout: { "line-join": "round", "line-cap": "round", visibility: "none" },
+      paint: {
+        "line-color": ["match", ["get", "cls"], 3, c.slow3, 2, c.slow2, 1, c.slow1, c.todo],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, ["match", ["get", "cls"], 0, 1, 1.8], 14, ["match", ["get", "cls"], 0, 2, ["+", 2.2, ["get", "cls"]]], 17, ["match", ["get", "cls"], 0, 4, ["+", 4.5, ["*", 1.5, ["get", "cls"]]]]],
+        "line-opacity": ["match", ["get", "cls"], 0, 0.45, 0.95],
       },
     },
     before,
@@ -180,6 +205,34 @@ export function applyCollecteLayers(map: CollecteMap, c: CollecteColors = collec
     },
     before,
   );
+  map.addLayer({
+    id: "cl-bins",
+    type: "circle",
+    source: "cl-bins",
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 3, 14, 5, 17, 7],
+      "circle-color": c.late,
+      "circle-stroke-color": c.surface,
+      "circle-stroke-width": 1.5,
+      "circle-pitch-alignment": "map",
+    },
+  });
+  map.addLayer({
+    id: "cl-bins-label",
+    type: "symbol",
+    source: "cl-bins",
+    minzoom: 13.5,
+    layout: {
+      "text-field": ["get", "label"],
+      "text-font": ["Noto Sans Bold"],
+      "text-size": 11,
+      "text-offset": [0, -1.1],
+      "text-anchor": "bottom",
+      "text-optional": true,
+      "text-padding": 4,
+    },
+    paint: { "text-color": c.ink, "text-halo-color": c.surface, "text-halo-width": 1.5 },
+  });
   map.addLayer({
     id: "cl-trucks",
     type: "circle",
@@ -284,6 +337,43 @@ export function routeFeatures(g: Graph, run: Run): GeoJSON.Feature<GeoJSON.LineS
 export function setRoute(map: CollecteMap, g: Graph, run: Run | null) {
   sourceOf(map, "cl-route")?.setData({ type: "FeatureCollection", features: run ? routeFeatures(g, run) : [] });
   if (map.getLayer("cl-streets")) map.setPaintProperty("cl-streets", "line-opacity", run ? STREETS_DIM : STREETS_OPACITY);
+}
+
+/** Seuils de la carte des lenteurs (s perdues sur 8 semaines) : classes 1, 2 et 3 à partir de ces valeurs. */
+export const SLOW_STEPS = [30, 90, 240] as const;
+
+/** Classe d'une rue sur la carte des lenteurs : 0 (rien de perdu, ou presque), puis 1 à 3. */
+export function slowClass(seconds: number): number {
+  return SLOW_STEPS.filter((x) => seconds >= x).length;
+}
+
+/**
+ * Carte des lenteurs : `lost` (s par arête, `slownessToday`) l'allume à la place de l'état des rues ;
+ * null l'éteint et rend l'état des rues. Les données ne sont posées que si `lost` est donné.
+ */
+export function setSlowness(map: CollecteMap, g: Graph, lost: ReadonlyMap<number, number> | null) {
+  if (lost)
+    sourceOf(map, "cl-slow")?.setData({
+      type: "FeatureCollection",
+      features: [...lost].map(([e, v]) => ({ type: "Feature", geometry: { type: "LineString", coordinates: g.edges[e].geom }, properties: { e, cls: slowClass(v) } })),
+    });
+  if (map.getLayer("cl-slow")) map.setLayoutProperty("cl-slow", "visibility", lost ? "visible" : "none");
+  if (map.getLayer("cl-streets")) map.setLayoutProperty("cl-streets", "visibility", lost ? "none" : "visible");
+}
+
+export interface BinMark {
+  id: string;
+  at: [number, number];
+  /** le seul chiffre de la marque : l'heure du signalement, « 9 h 42 » */
+  label: string;
+}
+
+/** Bacs oubliés signalés sans retour (vide : aucun). */
+export function setBins(map: CollecteMap, bins: readonly BinMark[]) {
+  sourceOf(map, "cl-bins")?.setData({
+    type: "FeatureCollection",
+    features: bins.map((b) => ({ type: "Feature", geometry: { type: "Point", coordinates: b.at }, properties: { id: b.id, label: b.label } })),
+  });
 }
 
 export function removeCollecteLayers(map: CollecteMap) {

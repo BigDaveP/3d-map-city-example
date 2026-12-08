@@ -6,7 +6,7 @@
  * tournees.json. Le calendrier (semaines, jeux, libellés) et le résumé (resume.json, `plannedFor`,
  * `nominalFor`) sont dans resume.ts, réexportés ici. Module pur, utilisable dans un Web Worker.
  */
-import { co2Kg, collectDriveSeconds, COSTS, driveSeconds, fuelLitres, HAZARDS, serviceSeconds, type Stream } from "./costs";
+import { co2Kg, collectDriveSeconds, COSTS, driveSeconds, fuelLitres, HAZARDS, RETURN_PASS_TOLERANCE_MS, serviceSeconds, type Stream } from "./costs";
 import { headOf, heading, shortestPath, tailOf, turnKind, type DirEdge, type Graph, type NodeRef } from "./graph";
 import type { RouteStep, Side } from "./optimize";
 import { atHour, dayStartOf, DAY_TIMES, type ZoneId } from "../territoire/day";
@@ -16,7 +16,7 @@ import { weekSlot } from "./resume";
 export { daySetOf, isoWeek, nominalFor, pastWeeks, plannedFor, ROTATION, snowKey, snowSlowZones, weekLabel, weekSlot, weekStartOf } from "./resume";
 export type { ResumeData, ResumeSlot, ResumeTimes } from "./resume";
 /** Aléas d'une exécution : constantes dans costs.ts, réexportées */
-export { HAZARDS } from "./costs";
+export { HAZARDS, RETURN_PASS_TOLERANCE_MS } from "./costs";
 
 const HOUR = 3_600_000;
 
@@ -177,7 +177,9 @@ const sideBins = (g: Graph, e: number, side: Side) => (side === "L" ? g.edges[e]
  * Retour planifié, en chemin : une fois décidé, le camion le fait au point de son parcours restant le
  * plus proche du bac (à vol d'oiseau) ; il y va par le plus court chemin, roule la rue du bac à sa
  * vitesse avec un seul arrêt, et revient à ce point (plusieurs retours au même point s'enchaînent).
- * Décidé après la fin de la tournée, il repart du garage à l'heure de la décision.
+ * Décidé après la fin de la tournée, il repart du garage à l'heure de la décision. Un retour décidé
+ * avant le passage signalé du camion sur le côté du bac (celui de l'exécution sans retour, comme
+ * `passMin` de resume.json ; à une minute près) est ignoré : le bac n'était pas encore signalé.
  */
 export function simulateRun(g: Graph, route: TourRoute, start: number, seed: number, cond: RunConditions): Run {
   const { tourId, steps } = route;
@@ -242,9 +244,19 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
 
   const slow = new Set(cond.slowZones ?? []);
   const snowEnd = atHour(dayStartOf(start), `${COSTS.snow.untilHour}:00`);
+  // garde des retours : seulement sur un côté que le camion a déjà passé à l'heure de la décision, au
+  // passage signalé (celui de l'exécution sans retour, comme resume.json), à une minute près ; un
+  // retour décidé avant est ignoré (le bac n'était pas encore signalé)
+  let signalled: Run | null = null;
+  const reported = (r: { bin: string; at: number }) => {
+    signalled ??= simulateRun(g, route, start, seed, { ...cond, returns: [] });
+    const pass = passLeg(signalled, r.bin);
+    return pass !== undefined && r.at >= pass.t1 - RETURN_PASS_TOLERANCE_MS;
+  };
   const returns = cond.returns
     .filter((r) => r.bin.split(":")[0] === tourId)
     .filter((r, i, all) => all.findIndex((x) => x.bin === r.bin) === i)
+    .filter(reported)
     .sort((a, b) => a.at - b.at);
 
   const legs: Leg[] = [];
@@ -391,6 +403,40 @@ export function passLeg(run: Run, bin: string): Leg | undefined {
   const [, eStr, side] = bin.split(":");
   const e = Number(eStr);
   return run.legs.find((l) => l.serving && l.de.e === e && (l.side === side || l.side === "LR"));
+}
+
+/**
+ * Carte des lenteurs (spec 5.6, point 3) : temps perdu (s) par rue sur des exécutions de la même
+ * tournée (8 semaines d'historique). Chaque passage roulé se compare au plus rapide des passages
+ * comparables des mêmes semaines : même arête dans le même sens, même côté servi, même nombre de bacs
+ * ramassés, même virage d'entrée (et même départ d'un vidage) ; le plus rapide est le passage nominal
+ * dès qu'une semaine n'a pas ralenti la rue. Les écarts s'additionnent par arête : ralentissements et
+ * neige ; ni un bac oublié (un passage plus court), ni un contournement, ni un arrêt (vidage, pause)
+ * ne passent pour une lenteur. Chaque arête roulée a une valeur, 0 si elle ne perd rien.
+ */
+export function slownessByEdge(g: Graph, runs: readonly Run[]): Map<number, number> {
+  const passes: { e: number; key: string; s: number }[] = [];
+  const best = new Map<string, number>();
+  for (const run of runs) {
+    let prev: DirEdge | null = null;
+    let afterDump = false;
+    for (const l of run.legs) {
+      if (l.halt) {
+        if (l.halt === "vidage") afterDump = true;
+        continue;
+      }
+      const turn = prev && !afterDump ? turnKind(g, prev, l.de) : "start";
+      const key = `${l.de.e}:${l.de.dir}:${l.serving ? l.side : "-"}:${Math.round((l.fill1 - l.fill0) * 1e6)}:${turn}`;
+      const s = (l.t1 - l.t0) / 1000;
+      passes.push({ e: l.de.e, key, s });
+      best.set(key, Math.min(best.get(key) ?? Infinity, s));
+      prev = l.de;
+      afterDump = false;
+    }
+  }
+  const out = new Map<number, number>();
+  for (const p of passes) out.set(p.e, (out.get(p.e) ?? 0) + (p.s - best.get(p.key)!));
+  return out;
 }
 
 const K = 111_320;

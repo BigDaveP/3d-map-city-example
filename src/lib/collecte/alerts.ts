@@ -8,7 +8,8 @@
  * - Fin projetée : la fin de l'exécution aléas compris, avec la neige de la nuit connue à 7 h
  *   (`plannedFor`), plus `returnMin` pour chaque bac oublié dont le visiteur a planifié le retour
  *   (action « retour » déjà posée à t, `actionsUpTo`). Les vidages et passages qui suivent la décision
- *   d'un retour sont décalés d'autant.
+ *   d'un retour sont décalés d'autant. Un retour décidé avant le passage signalé du camion sur le bac
+ *   (à une minute près) ne compte pas, comme dans `simulateRun`.
  * - En retard (décision C6) : fin projetée plus de 20 min (`COSTS.lateAlertMinutes`) après la fin du
  *   plan nominal avec la même neige (`nominalFor`). L'alerte est datée du moment où la tournée devient
  *   en retard (C7) : le départ, ou la décision du retour qui fait passer le seuil ; elle dure jusqu'à la
@@ -23,7 +24,7 @@
  */
 import type { Alert } from "../territoire/alerts";
 import { actionsUpTo, atHour, dayStartOf, DAY_TIMES, type EnvAction, type ZoneId } from "../territoire/day";
-import { COSTS, type Stream } from "./costs";
+import { COSTS, RETURN_PASS_TOLERANCE_MS, type Stream } from "./costs";
 import { daySetOf, nominalFor, plannedFor, weekSlot, type ResumeData } from "./resume";
 
 const MIN = 60_000;
@@ -91,9 +92,10 @@ export function toursOn(t: number, actions: readonly EnvAction[], resume: Resume
       const at = (m: number) => seven + (m - s.plannedStartMin) * MIN;
       const plan = plannedFor(s, tour.snowZones, slow);
       const nominal = nominalFor(s, tour.snowZones, slow);
-      // retours décidés sur les bacs oubliés de cette tournée (le premier par bac), dans l'ordre
+      // retours décidés sur les bacs oubliés de cette tournée (le premier par bac), dans l'ordre ; garde
+      // (comme `simulateRun`) : seulement après le passage signalé du camion sur le bac, à une minute près
       const decided = s.hazards.bins
-        .map((b) => ({ bin: b, at: returns.find((r) => r.bin === b.id)?.at ?? null }))
+        .map((b, i) => ({ bin: b, at: returns.find((r) => r.bin === b.id && r.at >= at(plan.passMin[i]) - RETURN_PASS_TOLERANCE_MS)?.at ?? null }))
         .filter((x): x is { bin: (typeof s.hazards.bins)[number]; at: number } => x.at !== null)
         .sort((a, b) => a.at - b.at);
       /** minutes ajoutées par les retours décidés avant l'instant `ms` */

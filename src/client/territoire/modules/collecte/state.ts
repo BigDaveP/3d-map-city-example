@@ -20,13 +20,42 @@ export interface CollecteSel {
   selection: string | null;
   /** semaine dont le parcours est affiché : semaines écoulées (0 : cette semaine) */
   week: number;
+  /** carte des lenteurs (8 semaines) allumée : elle remplace l'état des rues */
+  slow: boolean;
+  /** liste des bacs oubliés dépliée dans le panneau */
+  binsOpen: boolean;
+  /** bac mis en avant dans la liste (« tournée:arête:côté ») ; null : aucun */
+  binFocus: string | null;
 }
 
-export const collecteStore = createStore<CollecteSel>()(() => ({ selection: null, week: 0 }));
+export const collecteStore = createStore<CollecteSel>()(() => ({ selection: null, week: 0, slow: false, binsOpen: false, binFocus: null }));
 
 /** Sélectionne une tournée (null : aucune), sur la semaine `week` (cette semaine par défaut). */
 export const selectTour = (selection: string | null, week = 0) => collecteStore.setState({ selection, week });
 export const setWeek = (week: number) => collecteStore.setState({ week });
+export const setSlow = (slow: boolean) => collecteStore.setState({ slow });
+/** Déplie (ou replie) la liste des bacs oubliés ; `focus` : le bac à mettre en avant. */
+export const openBins = (binsOpen: boolean, focus: string | null = null) => collecteStore.setState({ binsOpen, binFocus: binsOpen ? focus : null });
+
+/** Bac oublié signalé à t (le camion est passé sur son côté), avec sa tournée. */
+export interface ReportedBin {
+  id: string;
+  tour: string;
+  crew: string;
+  stream: Stream;
+  street: string;
+  /** passage signalé du camion (ms) */
+  pass: number;
+  /** décision du retour (ms) ; null : à planifier */
+  returnAt: number | null;
+}
+
+/** Bacs oubliés signalés à t, du plus récent au plus ancien (ceux dont le camion n'est pas encore passé n'y sont pas). */
+export function reportedBins(trucks: readonly TruckView[], t: number): ReportedBin[] {
+  return trucks
+    .flatMap((v) => (v.today?.bins ?? []).filter((b) => t >= b.pass).map((b) => ({ id: b.id, tour: v.id, crew: crewOf(v.id), stream: v.stream, street: b.street, pass: b.pass, returnAt: b.returnAt })))
+    .sort((a, b) => b.pass - a.pass);
+}
 
 export function useCollecteSel(): CollecteSel {
   return useStore(collecteStore);

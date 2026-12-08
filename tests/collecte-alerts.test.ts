@@ -133,6 +133,20 @@ test("bacs oubliés (C8) : une alerte pour la journée, du premier passage à mi
   assert.equal(bins(at("09:30"), [{ ...acts[0], at: acts[0].at - 24 * 3_600_000 }])[0]?.title, "1 bac oublié signalé dans 1 tournée (simulé)");
 });
 
+test("garde des retours : un retour décidé avant le passage du camion sur le bac ne compte pas (comme simulateRun)", () => {
+  // BIN3 : passage à 9 h 00 ; un retour daté de 8 h 30 n'a pas pu être décidé sur un bac pas encore signalé
+  const early = [retour("08:30", BIN3)];
+  const tour = toursOn(at("09:30"), early, resume, null).find((x) => x.id === "mar-ord-3")!;
+  const plain = toursOn(at("09:30"), [], resume, null).find((x) => x.id === "mar-ord-3")!;
+  assert.equal(tour.end, plain.end, "la fin projetée ne bouge pas");
+  assert.equal(tour.bins.find((b) => b.id === BIN3)?.returnAt, null);
+  assert.equal(collecteAlerts(at("09:30"), early, resume, null).find((a) => a.id === "collecte-bacs")?.title, "1 bac oublié signalé dans 1 tournée (simulé)");
+  // à une minute près, il compte (décisions datées à la minute)
+  assert.equal(toursOn(at("09:30"), [retour("08:59", BIN3)], resume, null).find((x) => x.id === "mar-ord-3")!.bins.find((b) => b.id === BIN3)?.returnAt, at("08:59"));
+  // neige B : le passage glisse à 9 h 12 ; un retour à 9 h 05 est encore trop tôt
+  assert.equal(toursOn(at("09:30"), [retour("09:05", BIN3)], resume, ["B"]).find((x) => x.id === "mar-ord-3")!.bins.find((b) => b.id === BIN3)?.returnAt, null);
+});
+
 test("bacs oubliés : forgottenOpen (résumé sans JavaScript) donne les comptes de l'alerte du jour, fixture et données réelles", () => {
   const real = JSON.parse(readFileSync(new URL("../data/collecte/resume.json", import.meta.url), "utf8")) as ResumeData;
   const acts = [retour("10:35", BIN3), retour("10:42", BIN4)];

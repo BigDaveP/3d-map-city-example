@@ -178,6 +178,8 @@ export const COLLECTE_SIMULATED = [
   "Simulation : les camions, les secteurs et les parcours de la Ville. Le parcours planifié est une heuristique de proche en proche, raisonnable mais pas optimale ; les sites du garage et de dépôt sont placés dans des zones industrielles plausibles, pas aux emplacements réels.",
   "Simulation : les bacs par côté de rue sont estimés à partir des adresses du RQA (numéros civiques distincts du côté, divisés par 1,6).",
   `Simulation : les aléas de chaque semaine, tirés d'une graine par tournée : de 0 à ${HAZARDS.maxBlocked} rues fermées pendant ${HAZARDS.closureSeconds / 3600} h, de 0 à ${HAZARDS.maxForgotten} bacs oubliés, ${pct(HAZARDS.slowShare[0])} à ${pct(HAZARDS.slowShare[1])} des rues ralenties de ${pct(HAZARDS.slowFactor[0])} à ${pct(HAZARDS.slowFactor[1])}, une pause de ${HAZARDS.pauseSeconds / 60} min. Les graines tournent sur ${ROTATION} semaines (semaine ISO modulo ${ROTATION}).`,
+  "Simulation : les bacs oubliés sont des signalements citoyens simulés (311), datés du passage du camion sur leur côté de rue. « Planifier un retour » n'est possible qu'après ce passage : le camion y retourne en chemin, ce qui allonge sa tournée.",
+  "Simulation : la carte des lenteurs additionne, rue par rue, le temps perdu sur les 8 semaines simulées de chaque tournée du jour (4 passages en recyclage), par rapport au passage le plus rapide de la même rue dans le même sens et du même côté ; un bac oublié ou un contournement n'y comptent pas.",
   `Simulation : les retards. Une tournée est en retard quand sa fin projetée (aléas et retours planifiés compris) dépasse de plus de ${COSTS.lateAlertMinutes} min la fin de son plan nominal, sans aléa, qui tient compte de la neige de la nuit connue à 7 h.`,
 ] as const;
 

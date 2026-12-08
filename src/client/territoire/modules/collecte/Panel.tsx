@@ -1,7 +1,10 @@
 "use client";
 /**
  * Panneau de la Collecte (spec 5.4, 5.8) :
- *  - opérations : l'état des tournées en une ligne ; hors des heures de collecte (avant le départ ou
+ *  - opérations : l'état des tournées en une ligne ; la neige de la nuit qui ralentit la collecte
+ *    jusqu'à 11 h, avec le lien vers le Déneigement ; les bacs oubliés signalés, en une section repliée
+ *    (dépliée par le focus de l'alerte du jour ou un clic sur un bac de la carte), chacun avec
+ *    « Planifier un retour » ; hors des heures de collecte (avant le départ ou
  *    toutes les tournées rentrées), « Revoir la tournée », bien visible, qui lance la relecture d'une
  *    tournée (celle d'aujourd'hui, ou de la semaine précédente avant 7 h) avec son fantôme ;
  *  - « Aujourd'hui » : chaque tournée du jour, par matière, avec son avancement, sa fin prévue et son
@@ -9,23 +12,29 @@
  *  - « Tournée » : la tournée sélectionnée, la semaine dont le parcours est tracé et sa légende, le choix
  *    du fantôme et « Rejouer la tournée » ; pendant une relecture, ses commandes (`ReplaySection`) ;
  *  - « Optimiser » : l'optimiseur (heuristique, Web Worker) et la comparaison réel / planifié / optimisé ;
- *  - pied : légende des rues et des camions, mention de simulation et attributions.
+ *  - pied : légende des rues (ou de la carte des lenteurs, qui la remplace quand elle est allumée) et
+ *    des camions, mention de simulation et attributions.
  */
-import { useEffect } from "react";
+import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { useStore } from "zustand";
-import { gapLabel } from "@/lib/collecte/alerts";
-import type { Stream } from "@/lib/collecte/costs";
+import { forgottenLabel, gapLabel } from "@/lib/collecte/alerts";
+import { COSTS, type Stream } from "@/lib/collecte/costs";
+import { snowSlowZones } from "@/lib/collecte/resume";
 import { ADDRESSES_ATTRIBUTION, ROADS_ATTRIBUTION } from "@/lib/territoire/about";
-import { collecteStatus, ENV_REALITY } from "@/lib/territoire/home";
+import { atHour, dayStartOf } from "@/lib/territoire/day";
+import { collecteStatus, ENV_REALITY, envHref, hourLabel } from "@/lib/territoire/home";
+import { act } from "../../store";
 import { EnvPanel } from "../../shell/EnvPanel";
 import { useResume, useTerritoire } from "../../useTerritoire";
 import type { SceneCtx } from "../types";
 import { toRun, toTruck } from "./camera";
 import { beginReplay, ReplaySection, ReplayStart, useReplay } from "./Ghost";
-import { endLabel, weekRun, weeksOf, type CollecteModel } from "./live";
+import { SLOW_STEPS } from "./layers";
+import { binPoint, endLabel, weekRun, weeksOf, type CollecteModel } from "./live";
 import { OptimizeSection } from "./Optimize";
 import { optStore, useOptimizer } from "./useOptimizer";
-import { collecteStore, selectTour, useCollecteSel, useTrucks, type TruckView } from "./state";
+import { collecteStore, openBins, reportedBins, selectTour, setSlow, useCollecteSel, useTrucks, type ReportedBin, type TruckView } from "./state";
 
 const STREAMS: { id: Stream; label: string }[] = [
   { id: "ordures", label: "Ordures" },
@@ -136,23 +145,41 @@ function Tour({ ctx, m, t, trucks }: { ctx: SceneCtx; m: CollecteModel; t: numbe
   );
 }
 
+/** « 30 s », « 1 min 30 », « 4 min » : seuils de la carte des lenteurs. */
+const secondsLabel = (s: number) => (s < 60 ? `${s} s` : s % 60 ? `${Math.floor(s / 60)} min ${s % 60}` : `${s / 60} min`);
+
 function Legend() {
+  const { slow } = useCollecteSel();
   return (
     <section className="cl-legend" aria-labelledby="cl-legend-h">
       <h3 id="cl-legend-h" className="cl-sr">
         Légende
       </h3>
-      <ul className="cl-legend-row" aria-label="Rues du jour">
-        <li>
-          <span className="cl-sw" data-state="todo" aria-hidden="true" /> À faire
-        </li>
-        <li>
-          <span className="cl-sw" data-state="current" aria-hidden="true" /> En cours
-        </li>
-        <li>
-          <span className="cl-sw" data-state="done" aria-hidden="true" /> Faite
-        </li>
-      </ul>
+      {slow ? (
+        <ul className="cl-legend-row" aria-label="Carte des lenteurs : temps perdu par rue sur 8 semaines, par rapport à son passage le plus rapide (simulé)">
+          {SLOW_STEPS.map((x, i) => (
+            <li key={x}>
+              <span className="cl-sw" data-slow={i + 1} aria-hidden="true" /> ≥ {secondsLabel(x)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="cl-legend-row" aria-label="Rues du jour">
+          <li>
+            <span className="cl-sw" data-state="todo" aria-hidden="true" /> À faire
+          </li>
+          <li>
+            <span className="cl-sw" data-state="current" aria-hidden="true" /> En cours
+          </li>
+          <li>
+            <span className="cl-sw" data-state="done" aria-hidden="true" /> Faite
+          </li>
+        </ul>
+      )}
+      <label className="cl-check cl-slow-toggle">
+        <input type="checkbox" checked={slow} onChange={(e) => setSlow(e.target.checked)} data-testid="slow-toggle" />
+        Carte des lenteurs (8 semaines)
+      </label>
       <ul className="cl-legend-row" aria-label="Camions">
         <li>
           <span className="cl-dot" aria-hidden="true" /> Camion
@@ -160,11 +187,96 @@ function Legend() {
         <li>
           <span className="cl-dot" data-late="" aria-hidden="true" /> En retard
         </li>
+        <li>
+          <span className="cl-bin-dot" aria-hidden="true" /> Bac oublié
+        </li>
       </ul>
       <p className="cl-sim-note">Simulation : camions, tournées, aléas et bacs par côté de rue</p>
       <p className="cl-credit">{ROADS_ATTRIBUTION}</p>
       <p className="cl-credit">{ADDRESSES_ATTRIBUTION}</p>
     </section>
+  );
+}
+
+/**
+ * Neige de la nuit (spec 5.6, point 5 ; 5.8) : si l'interdiction de la veille était en vigueur, la
+ * collecte du matin est ralentie dans ces zones jusqu'à 11 h ; lien vers le Déneigement.
+ */
+function SnowNote({ t }: { t: number }) {
+  const actions = useTerritoire((s) => s.actions);
+  const mode = useTerritoire((s) => s.mode);
+  const zones = snowSlowZones(t, actions);
+  if (!zones || t >= atHour(dayStartOf(t), `${COSTS.snow.untilHour}:00`)) return null;
+  return (
+    <div className="cl-snow" data-testid="snow-note">
+      <p className="cl-snow-t">
+        Neige de la nuit : collecte ralentie ({zones.length > 1 ? "zones" : "zone"} {zones.join(", ")})
+      </p>
+      <p className="cl-hint">
+        Jusqu&apos;à {COSTS.snow.untilHour} h, plans ajustés (simulé) ·{" "}
+        <Link href={envHref("deneigement", mode)} scroll={false}>
+          Voir le Déneigement
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Bacs oubliés signalés (spec 5.6, point 2 ; C8), en une section repliée : un compte en résumé, puis
+ * chaque bac du plus récent au plus ancien, avec « Planifier un retour » (seulement pour un bac déjà
+ * signalé, donc passé par le camion). Le retour allonge l'exécution du camion, sa fiche et les alertes.
+ */
+function BinsSection({ ctx, m, t, trucks }: { ctx: SceneCtx; m: CollecteModel; t: number; trucks: readonly TruckView[] }) {
+  const { binsOpen, binFocus } = useCollecteSel();
+  const ref = useRef<HTMLDetailsElement>(null);
+  const bins = reportedBins(trucks, t);
+  const open = bins.filter((b) => b.returnAt === null);
+  const tours = new Set(open.map((b) => b.tour)).size;
+  // dépliée par le focus (alerte du jour, bac de la carte) : la section et le bac en vue
+  useEffect(() => {
+    if (!binsOpen || !ref.current) return;
+    const row = binFocus ? ref.current.querySelector<HTMLElement>(`[data-bin="${CSS.escape(binFocus)}"]`) : null;
+    (row ?? ref.current).scrollIntoView({ block: "nearest" });
+  }, [binsOpen, binFocus]);
+  if (!bins.length) return null;
+  const plan = (b: ReportedBin) => act({ kind: "retour", tour: b.tour, bin: b.id });
+  const show = (b: ReportedBin) => {
+    openBins(true, b.id);
+    toTruck(ctx.map, binPoint(m.g, b.id));
+  };
+  return (
+    <details ref={ref} className="cl-bins" open={binsOpen} onToggle={(e) => e.currentTarget.open !== binsOpen && openBins(e.currentTarget.open)} data-testid="bins">
+      <summary className="cl-bins-s" aria-label={open.length ? `${forgottenLabel(open.length, tours)} (simulé)` : "Bacs oubliés signalés : tous les retours sont planifiés (simulé)"}>
+        <span className="cl-bins-t">Bacs oubliés signalés (simulé)</span>
+        <span className="cl-bins-n" data-zero={open.length === 0 || undefined}>
+          {open.length ? open.length : "retours planifiés"}
+        </span>
+      </summary>
+      <ul className="cl-bins-list" aria-label={`Bacs oubliés signalés (simulé), du plus récent au plus ancien${open.length ? ` : ${forgottenLabel(open.length, tours)}` : ""}`}>
+        {bins.map((b) => (
+          <li key={b.id} className="cl-bin" data-bin={b.id} data-focus={b.id === binFocus || undefined} data-done={b.returnAt !== null || undefined}>
+            <span className="cl-bin-where">
+              <button type="button" className="cl-row-btn cl-bin-street" aria-label={`${b.street} : voir le bac sur la carte`} onClick={() => show(b)}>
+                {b.street}
+              </button>
+              <span className="cl-bin-m">
+                {b.crew} · {b.stream} · signalé {hourLabel(b.pass)}
+              </span>
+            </span>
+            {b.returnAt === null ? (
+              <button type="button" className="aq-btn cl-bin-btn" aria-label={`Planifier un retour : ${b.street}, ${b.crew}`} onClick={() => plan(b)}>
+                Planifier un retour
+              </button>
+            ) : (
+              <span className="cl-bin-done">
+                Retour planifié {hourLabel(b.returnAt)}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -213,6 +325,8 @@ export function CollectePanel({ ctx, m }: { ctx: SceneCtx; m: CollecteModel }) {
             <span className="cl-dot-s" aria-hidden="true" />
             {status.text}
           </p>
+          <SnowNote t={t} />
+          <BinsSection ctx={ctx} m={m} t={t} trucks={trucks} />
           {(before || after) && !replay.active && (
             <div className="cl-review">
               <p className="cl-review-t">{before ? "Les camions partent à 7 h. Rejouez la tournée de la semaine précédente contre un fantôme." : "Toutes les tournées sont rentrées. Rejouez la tournée d'aujourd'hui contre un fantôme."}</p>

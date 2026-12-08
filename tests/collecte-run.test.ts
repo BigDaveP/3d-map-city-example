@@ -282,6 +282,29 @@ test("simulateRun : un retour planifié à 10 h ajoute après 10 h un leg qui se
   assert.deepEqual(simulateRun(g, ORD, seven, 9, { slowZones: null, returns: [{ bin: `lun-ord-2:${step.de.e}:R`, at: ten }] }), base);
 });
 
+test("simulateRun : garde des retours, un retour décidé avant le passage sur le côté du bac est ignoré", () => {
+  // une graine avec un bac oublié passé après 8 h (assez tard pour dater un retour avant)
+  const pick = Array.from({ length: 60 }, (_, k) => k + 1)
+    .map((seed) => ({ seed, run: simulateRun(g, ORD, seven, seed, none) }))
+    .map((x) => ({ ...x, bin: x.run.forgotten.find((b) => passLeg(x.run, b)!.t1 > seven + HOUR) }))
+    .find((x) => x.bin)!;
+  assert.ok(pick, "un bac oublié passé après 8 h");
+  const { seed, run: base, bin } = pick;
+  const pass = passLeg(base, bin!)!.t1;
+  const withReturn = (at: number) => simulateRun(g, ORD, seven, seed, { slowZones: null, returns: [{ bin: bin!, at }] });
+  // décidé 10 min avant le passage : ignoré, l'exécution est celle sans retour
+  assert.deepEqual(withReturn(pass - 10 * 60_000), base);
+  // décidé après le passage : un bac de plus ramassé, la tournée s'allonge
+  const after = withReturn(pass + 5 * 60_000);
+  assert.equal(after.totals.bins, base.totals.bins + 1);
+  assert.ok(after.end > base.end);
+  // à une minute près (décisions datées à la minute, comme l'historique) : il compte encore
+  assert.equal(withReturn(pass - 30_000).totals.bins, base.totals.bins + 1);
+  // un côté que le parcours ne sert pas n'a pas de passage : ignoré
+  const unserved = g.edges.findIndex((_, e) => !ORD.steps.some((s) => s.de.e === e && s.serve));
+  assert.deepEqual(simulateRun(g, ORD, seven, seed, { slowZones: null, returns: [{ bin: `lun-ord-1:${unserved}:L`, at: seven + 3 * HOUR }] }), base);
+});
+
 test("snowSlowZones : zones de la nuit précédente en vigueur, sinon null", () => {
   const prev = dayStartOf(day - 12 * HOUR);
   const banAB: EnvAction[] = [{ at: atHour(prev, "08:00"), kind: "ban", zones: ["A", "B"] }];

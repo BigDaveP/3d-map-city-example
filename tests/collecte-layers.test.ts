@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import type { RawRues } from "../src/lib/collecte/graph";
-import type { Leg, Run, TourneesData } from "../src/lib/collecte/run";
+import { passLeg, type Leg, type Run, type TourneesData } from "../src/lib/collecte/run";
 import { atHour, type EnvAction } from "../src/lib/territoire/day";
 import { applyCollecteLayers, COLLECTE_LAYERS, COLLECTE_SOURCES, removeCollecteLayers, routeFeatures, setRoute, setStreets, setStreetStates, setTrucks, type CollecteMap } from "../src/client/territoire/modules/collecte/layers";
 import { buildModel, liveRun, pickCards, streetStates, streetTimes, todayIds, weekRun, weeksOf, type Rect } from "../src/client/territoire/modules/collecte/live";
@@ -154,9 +154,14 @@ test("liveRun : départ à 7 h, les retours du visiteur posés avant t comptent,
   assert.equal(liveRun(model, id, at("11:00"), []), run, "même jour, mêmes conditions : même exécution (mémorisée)");
   const bin = run.forgotten[0];
   assert.ok(bin, "mar-ord-3 a un bac oublié cette semaine");
-  const acts: EnvAction[] = [{ at: at("10:30"), kind: "retour", tour: id, bin }];
-  assert.equal(liveRun(model, id, at("10:00"), acts).end, run.end, "retour pas encore décidé à 10 h");
-  assert.ok(liveRun(model, id, at("11:00"), acts).end > run.end, "retour décidé : la tournée s'allonge");
+  // décidé 10 min après le passage du camion sur le bac (garde des retours de `simulateRun`)
+  const pass = passLeg(run, bin)!.t1;
+  const acts: EnvAction[] = [{ at: pass + 10 * 60_000, kind: "retour", tour: id, bin }];
+  assert.equal(liveRun(model, id, pass + 5 * 60_000, acts).end, run.end, "retour pas encore décidé");
+  assert.ok(liveRun(model, id, pass + 20 * 60_000, acts).end > run.end, "retour décidé : la tournée s'allonge");
+  // décidé avant le passage : ignoré
+  const early: EnvAction[] = [{ at: pass - 30 * 60_000, kind: "retour", tour: id, bin }];
+  assert.equal(liveRun(model, id, pass + 20 * 60_000, early).end, run.end, "retour décidé avant le passage : ignoré");
 });
 
 test("weekRun et weeksOf : 8 semaines passées et cette semaine (ordures), totaux de l'historique rejoués", () => {

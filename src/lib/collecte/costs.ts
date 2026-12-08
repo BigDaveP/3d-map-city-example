@@ -75,6 +75,13 @@ export function co2Kg(litres: number): number {
   return litres * COSTS.co2KgPerLitre;
 }
 
+/**
+ * Garde des retours : un retour sur un bac oublié décidé jusqu'à une minute avant la fin du passage
+ * signalé du camion sur son côté compte encore (les décisions de l'historique sont datées à la minute) ;
+ * plus tôt, il est ignoré (le bac n'était pas encore signalé).
+ */
+export const RETURN_PASS_TOLERANCE_MS = 60_000;
+
 /** Aléas d'une exécution (Simulation) : bornes et durées (décision C5). */
 export const HAZARDS = {
   /** rues fermées (travaux) : de 0 à 2, contournées par le plus court chemin pendant la fermeture */
