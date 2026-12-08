@@ -1796,7 +1796,7 @@ async function movingHic(b: Browser) {
   const run = { moves, frames: samples.length, span, captures: sN.captures - s0.captures, texts: new Set(samples.map((x) => x.text)).size, repaints: sN.repaints - s0.repaints };
   check("4 s : le placement à l'écran change sur au moins 3 images échantillonnées", run.moves >= 3, `${run.moves} changements sur ${run.frames} échantillons, ${run.span.toFixed(1)} px au plus du départ`);
   // une image par redessin : au moins 5 par seconde, même sans GPU (les captures, 3 au plus, n'y suffisent pas)
-  check("4 s : redessin de la carte à chaque image tant que la surface bouge", run.repaints >= 20, `${run.repaints} triggerRepaint`);
+  check("4 s : la carte est redessinée tant que la surface se déplace à l'écran (dès 0,5 px)", run.repaints >= 20, `${run.repaints} triggerRepaint`);
   check("4 s : au plus 3 captures alors que le texte change toutes les 250 ms (une capture par élément toutes les 2 s)", run.texts >= 8 && run.captures <= 3, `${run.captures} captures, ${run.texts} textes vus`);
 
   // clic sur la surface à sa position courante (hit testing avec occlusion sur le placement courant)

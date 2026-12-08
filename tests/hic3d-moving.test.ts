@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextAnchor, PanelLayer, RECAPTURE_MS, recaptureDue, type FollowSpec, type PanelLayerOptions } from "../src/client/hic3d/panelLayer";
+import { MOVE_PX, nextAnchor, PanelLayer, RECAPTURE_MS, recaptureDue, type FollowSpec, type PanelLayerOptions } from "../src/client/hic3d/panelLayer";
 
 const fixed: [number, number] = [-72.55, 46.35];
 
@@ -77,4 +77,32 @@ test("PanelLayer.moving : vrai tant qu'une surface montée bouge, faux sans surf
   // sans spécifications (couche d'un autre hôte) : jamais mobile
   const bare = new PanelLayer({} as typeof import("maplibre-gl"), { place: () => null, effects: () => ({ fog: false, shadow: false, transition: "none", transitionMs: 0 }), setGeometry: () => {}, onRender: () => {} });
   assert.equal(bare.moving(), false);
+});
+
+test("PanelLayer.needsFrame : une image de plus seulement quand une surface suivie s'est déplacée d'au moins 0,5 px à l'écran", () => {
+  let x = 0;
+  let present = true;
+  const L = layer({ place: () => null }, { camion: { moving: true, anchorAt: () => (present ? [x, 0] : null) }, fixe: {} });
+  // projection factice : 1 unité de longitude = 1 px CSS
+  (L as unknown as { map: unknown }).map = { project: ([lng, lat]: [number, number]) => ({ x: lng, y: lat }) };
+  assert.equal(MOVE_PX, 0.5);
+  assert.equal(L.needsFrame(0), true, "jamais dessinée");
+  L.noteDrawn(0);
+  assert.equal(L.needsFrame(0), false, "immobile");
+  x = 0.3;
+  assert.equal(L.needsFrame(0), false, "0,3 px : rien à redessiner");
+  x = 0.5;
+  assert.equal(L.needsFrame(0), true, "0,5 px");
+  L.noteDrawn(0);
+  assert.equal(L.needsFrame(0), false);
+  present = false;
+  assert.equal(L.needsFrame(0), true, "l'objet disparaît : la surface doit être retirée");
+  L.noteDrawn(0);
+  assert.equal(L.needsFrame(0), false, "absente et toujours absente");
+  present = true;
+  assert.equal(L.needsFrame(0), true, "l'objet revient");
+  // sans surface mobile : jamais
+  const still = layer({ place: () => null }, { fixe: {} });
+  (still as unknown as { map: unknown }).map = { project: () => ({ x: 0, y: 0 }) };
+  assert.equal(still.needsFrame(0), false);
 });

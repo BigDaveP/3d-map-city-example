@@ -14,8 +14,9 @@
  *  - surfaces `mipmap` (marquages au sol) : mipmaps et filtre anisotrope après chaque capture ;
  *  - hit testing avec occlusion (`occlusion.ts`) ;
  *  - surfaces `moving` (suivi d'un objet, `anchorAt`) : replacées à chaque image par la couche, qui
- *    redessine la carte tant qu'il en reste une montée ; HTML recapturé au plus toutes les 2 s
- *    (`RECAPTURE_MS`, sale gardé puis `requestPaint` à l'échéance) ; rien ne change pour les autres.
+ *    redessine la carte dès que l'objet suivi s'est déplacé d'au moins 0,5 px à l'écran (guet de la
+ *    couche, réveillé à chaque commit) ; HTML recapturé au plus toutes les 2 s (`RECAPTURE_MS`, sale
+ *    gardé puis `requestPaint` à l'échéance) ; rien ne change pour les autres.
  *
  * Contrat d'une surface : `render()` rend UN élément qui porte `data-panel={key}` et `drawable`,
  * de taille `w × h` px CSS. Changer `version` force une recapture ; les modifications du DOM
@@ -95,6 +96,7 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
   cb.current = { onFallback, onLatency, onActive, layerOptions, latencyOnScreen };
   const specsRef = useRef(new Map<string, SurfaceSpec>());
   const versionsRef = useRef(new Map<string, number>());
+  const movingRef = useRef("");
   // ensemble sale persistant : une surface repoussée par le budget reste à capturer au paint suivant
   const dirtyRef = useRef(new Set<string>());
 
@@ -126,6 +128,7 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
     const requestedAt = performance.now();
     const dirty = dirtyRef.current;
     dirty.clear();
+
     const fail = (reason: string) => {
       if (disposed) return;
       disposed = true;
@@ -327,8 +330,13 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
     }
     for (const k of versions.keys()) if (!specs.has(k)) versions.delete(k);
     if (changed && layer) canvas.requestPaint?.();
-    // une surface mobile relance la boucle de redessin de la couche (qui s'arrête seule sans elle)
-    if (layer && (changed || surfaces.some((s) => s.moving))) map.triggerRepaint();
+    // surfaces qui passent de mobiles à fixes (ou l'inverse) : leur ancre change de source, une image ;
+    // une surface mobile réveille le guet de la couche, qui ne redessine que si son objet s'est déplacé
+    const movingKeys = surfaces.filter((s) => s.moving).map((s) => s.key).join(" ");
+    const switched = movingKeys !== movingRef.current;
+    movingRef.current = movingKeys;
+    if (layer && (changed || switched)) map.triggerRepaint();
+    if (layer && movingKeys) layer.wake();
   });
 
   // --- quand l'ensemble monté change : enregistre les éléments des surfaces dans la couche

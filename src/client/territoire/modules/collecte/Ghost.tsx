@@ -293,7 +293,10 @@ export function followReplay(m: CollecteModel, run: Run): (now: number) => [numb
   };
 }
 
-/** Marqueur DOM du camion rejoué (mode classique), replacé à chaque image pendant la relecture. */
+/**
+ * Marqueur DOM du camion rejoué (mode classique) : replacé à chaque image pendant la lecture ; en pause,
+ * seulement quand le curseur bouge (aucune boucle d'animation).
+ */
 export function ReplayPin({ ml, map, m, main, ghost }: { ml: typeof import("maplibre-gl"); map: MlMap; m: CollecteModel; main: Run; ghost: Run | null }) {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -302,15 +305,29 @@ export function ReplayPin({ ml, map, m, main, ghost }: { ml: typeof import("mapl
     div.addEventListener("click", (e) => e.stopPropagation());
     const follow = followReplay(m, main);
     const marker = new ml.Marker({ element: div, anchor: "bottom", offset: [0, -12] }).setLngLat(follow(Date.now()) ?? map.getCenter()).addTo(map);
-    let raf = 0;
-    const tick = () => {
+    const place = () => {
       const at = follow(Date.now());
       if (at) marker.setLngLat(at);
+    };
+    let raf = 0;
+    const tick = () => {
+      place();
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
+    const sync = (s: ReplayState, prev?: ReplayState) => {
+      if (s.playing) {
+        if (!raf) raf = requestAnimationFrame(tick);
+        return;
+      }
+      cancelAnimationFrame(raf);
+      raf = 0;
+      if (!prev || prev.playing || prev.t !== s.t) place();
+    };
+    sync(replayStore.getState());
+    const unsub = replayStore.subscribe(sync);
     setEl(div);
     return () => {
+      unsub();
       cancelAnimationFrame(raf);
       marker.remove();
     };

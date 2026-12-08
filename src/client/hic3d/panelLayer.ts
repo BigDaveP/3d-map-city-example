@@ -12,8 +12,11 @@
  *     le curseur quand on la demande (hit testing avec occlusion).
  *
  * Suivi d'un objet en mouvement (surface `moving` avec `anchorAt`, lue par `spec`) : l'ancre est
- * relue à chaque image (`anchorAt(Date.now())`), et la couche redemande une image tant qu'une
- * surface montée est `moving` ; plus de surface mobile (ou couche retirée) : plus de redessin.
+ * relue à chaque image (`anchorAt(Date.now())`). Tant qu'une surface montée est `moving`, la couche
+ * guette à chaque image d'animation (`requestAnimationFrame`, sans dessiner) la position à l'écran de
+ * chaque objet suivi, et ne redemande une image à la carte que lorsque l'un d'eux s'est déplacé d'au
+ * moins `MOVE_PX` (0,5 px CSS) depuis son dernier dessin, ou est apparu ou a disparu (RULES.md, règle
+ * 6 : rendu à la demande) ; plus de surface mobile (ou couche retirée) : plus de guet ni de redessin.
  * Seul le placement change à chaque image ; le HTML n'est recapturé qu'au plus toutes les 2 s
  * (`recaptureDue`, appliqué par l'hôte).
  */
@@ -47,9 +50,9 @@ export type LngLat = [number, number];
 /** Ce que la couche lit d'une surface pour la suivre (sous-ensemble de `SurfaceSpec`). */
 export interface FollowSpec {
   /**
-   * La surface bouge seule : la carte est redessinée à chaque image tant qu'elle est montée, son
-   * verdict d'occlusion sous le curseur expire après 400 ms et son HTML n'est pas recapturé plus
-   * d'une fois toutes les 2 s.
+   * La surface bouge seule : tant qu'elle est montée, la carte est redessinée dès que son objet s'est
+   * déplacé d'au moins `MOVE_PX` à l'écran, son verdict d'occlusion sous le curseur expire après
+   * 400 ms et son HTML n'est pas recapturé plus d'une fois toutes les 2 s.
    */
   moving?: boolean;
   /**
@@ -60,6 +63,9 @@ export interface FollowSpec {
    */
   anchorAt?(now: number): LngLat | null;
 }
+
+/** Déplacement minimal à l'écran (px CSS) d'un objet suivi qui justifie une nouvelle image. */
+export const MOVE_PX = 0.5;
 
 /** Au plus une capture du HTML d'une surface mobile toutes les 2 s (RULES.md, comme `THROTTLE_MS`). */
 export const RECAPTURE_MS = 2000;
@@ -211,6 +217,11 @@ export class PanelLayer implements CustomLayerInterface {
   private vao!: WebGLVertexArrayObject;
   private quad!: WebGLBuffer;
   private u = new Map<string, WebGLUniformLocation | null>();
+  /** position à l'écran (px CSS) de l'objet suivi de chaque surface mobile à son dernier dessin ; null : absent */
+  private drawnAt = new Map<string, [number, number] | null>();
+  /** guet en cours (requestAnimationFrame) ; 0 : aucun */
+  private watch = 0;
+  private removed = false;
   constructor(private ml: ML, private opt: PanelLayerOptions) {
     if (!opt.place && !opt.anchor) throw new Error("PanelLayer : `place` ou `anchor` requis");
   }
@@ -230,6 +241,10 @@ export class PanelLayer implements CustomLayerInterface {
   }
 
   onRemove(_map: MlMap, gl: WebGL2RenderingContext) {
+    this.removed = true;
+    cancelAnimationFrame(this.watch);
+    this.watch = 0;
+    this.drawnAt.clear();
     for (const p of this.panels.values()) {
       if (p.tex) gl.deleteTexture(p.tex);
       if (p.query) gl.deleteQuery(p.query);
@@ -250,12 +265,79 @@ export class PanelLayer implements CustomLayerInterface {
     return at ? { lng: at[0], lat: at[1], lift: base?.lift ?? 0, facade: base?.facade ?? 0 } : null;
   }
 
-  /** Une surface montée bouge seule : il faut une image de plus. */
+  /** Une surface montée bouge seule : la couche guette ses déplacements (`wake`). */
   moving(): boolean {
     const spec = this.opt.spec;
     if (!spec) return false;
     for (const k of this.panels.keys()) if (spec(k)?.moving) return true;
     return false;
+  }
+
+  /**
+   * Position à l'écran (px CSS) de l'objet que suit la surface `key` à `wall` ; null : absent ;
+   * undefined : inconnue (surface `moving` sans `anchorAt` ni ancre), donc à redessiner à chaque image.
+   */
+  private screenOf(key: string, spec: FollowSpec, wall: number): [number, number] | null | undefined {
+    const at = spec.anchorAt ? nextAnchor(spec, wall) : (() => {
+      const a = this.opt.anchor?.(key);
+      return a ? ([a.lng, a.lat] as LngLat) : undefined;
+    })();
+    if (at === undefined) return undefined;
+    if (!at) return null;
+    const q = this.map.project(at);
+    return [q.x, q.y];
+  }
+
+  /** Note la position à l'écran des objets suivis, telle qu'elle vient d'être dessinée. */
+  noteDrawn(wall: number): void {
+    const spec = this.opt.spec;
+    this.drawnAt.clear();
+    if (!spec) return;
+    for (const k of this.panels.keys()) {
+      const s = spec(k);
+      if (!s?.moving) continue;
+      const q = this.screenOf(k, s, wall);
+      if (q !== undefined) this.drawnAt.set(k, q);
+    }
+  }
+
+  /**
+   * Faut-il une image de plus ? Oui si un objet suivi s'est déplacé d'au moins `MOVE_PX` à l'écran
+   * depuis son dernier dessin, est apparu ou a disparu, ou n'a jamais été dessiné.
+   */
+  needsFrame(wall = Date.now()): boolean {
+    const spec = this.opt.spec;
+    if (!spec) return false;
+    for (const k of this.panels.keys()) {
+      const s = spec(k);
+      if (!s?.moving) continue;
+      if (!this.drawnAt.has(k)) return true;
+      const a = this.drawnAt.get(k)!;
+      const b = this.screenOf(k, s, wall);
+      if (b === undefined) return true;
+      if (!a || !b) {
+        if (a !== b) return true;
+        continue;
+      }
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= MOVE_PX) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Guette les objets suivis (une lecture par image d'animation, sans dessiner) tant qu'une surface est
+   * mobile ; redemande une image à la carte dès qu'il le faut (`needsFrame`). Le dessin suivant relance
+   * le guet. Appelée par la couche après chaque dessin et par l'hôte quand ses surfaces changent.
+   */
+  wake(): void {
+    if (this.watch || this.removed || !this.map) return;
+    const tick = () => {
+      this.watch = 0;
+      if (this.removed || !this.moving()) return;
+      if (this.needsFrame()) this.map.triggerRepaint();
+      else this.watch = requestAnimationFrame(tick);
+    };
+    this.watch = requestAnimationFrame(tick);
   }
 
   private loc(name: string) {
@@ -431,10 +513,13 @@ export class PanelLayer implements CustomLayerInterface {
     this.pixelQueries(gl, now);
 
     gl.bindVertexArray(null);
-    // transition, requête d'occlusion en cours ou surface qui bouge seule : une image de plus
-    const anim = ready.some((p) => now - p.openedAt < fx.transitionMs) || this.pixelRequests.length > 0 || this.moving();
+    // transition ou requête d'occlusion en cours : une image de plus ; surface qui bouge seule : une
+    // image de plus seulement quand son objet s'est assez déplacé à l'écran (guet)
+    const anim = ready.some((p) => now - p.openedAt < fx.transitionMs) || this.pixelRequests.length > 0;
+    this.noteDrawn(wall);
     this.opt.onRender(performance.now() - t0, latencies);
     if (anim) map.triggerRepaint();
+    else if (this.moving()) this.wake();
   }
 
   private scale() {

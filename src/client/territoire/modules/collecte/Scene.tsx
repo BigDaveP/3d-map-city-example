@@ -10,14 +10,16 @@
  *    au garage ou rentré n'a pas de fiche (démontée, pas garée : plus de redessin, plus de focus).
  *  - Classique : marqueurs DOM équivalents, replacés toutes les 250 ms.
  * Pendant une relecture (`replay.ts`), les fiches des camions en direct laissent la place à une seule :
- * celle du camion rejoué (`ReplayCard`, surface mobile sur l'horloge de la relecture, ou marqueur DOM
- * replacé à chaque image), soumise aux mêmes règles (zone libre, 8 au plus) ; le fantôme a son point.
+ * celle du camion rejoué (`ReplayCard`, surface mobile sur l'horloge de la relecture pendant la lecture,
+ * fixe en pause et replacée à chaque déplacement du curseur ; ou marqueur DOM replacé à chaque image de
+ * la lecture), soumise aux mêmes règles (zone libre, 8 au plus) ; le fantôme a son point.
  * Avec `?hicTest=moving` (vérifications de bout en bout), seulement les surfaces de test : deux hôtes
  * HTML-in-Canvas ne peuvent pas coexister (même couche `hic-panels`).
  */
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useStore } from "zustand";
 import type { Map as MlMap } from "maplibre-gl";
 import { positionAt, type Run } from "@/lib/collecte/run";
 import { metersPerPixel, placePanel, pxPerMeter, type PanelPlacement } from "../../../hic3d/geometry";
@@ -28,7 +30,7 @@ import { useTerritoire } from "../../useTerritoire";
 import type { SceneCtx } from "../types";
 import { freeArea } from "./camera";
 import { followReplay, ReplayCard, ReplayPin, useReplay, useReplayRuns, useReplayT } from "./Ghost";
-import { replayNow } from "./replay";
+import { replayNow, replayStore } from "./replay";
 import { pickCards, type CollecteModel, type Rect } from "./live";
 import { useCollecteSel, useTrucks, type TruckView } from "./state";
 import { CARD_SIZE, cardKey, TruckCard } from "./TruckCard";
@@ -107,6 +109,8 @@ const REPLAY_KEY = "truck:relecture";
 
 function HicCards({ ctx, m, views, replay }: { ctx: SceneCtx; m: CollecteModel; views: readonly TruckView[]; replay: { main: Run; ghost: Run | null } | null }) {
   const { ml, map, metrics } = ctx;
+  // relecture en pause : fiche fixe, à l'heure du curseur (-1 pendant la lecture)
+  const paused = useStore(replayStore, (s) => (s.playing ? -1 : s.t));
   // positions des fiches fixes (camions à l'arrêt), lues par la couche à chaque image
   const fixed = useMemo(() => new Map<string, LngLat>(), []);
   const options = useMemo(() => layerOptions(ml, map, fixed), [ml, map, fixed]);
@@ -117,8 +121,14 @@ function HicCards({ ctx, m, views, replay }: { ctx: SceneCtx; m: CollecteModel; 
   const replayAnchor = useMemo(() => (main ? followReplay(m, main) : null), [m, main]);
   const surfaces = useMemo<SurfaceSpec[]>(() => {
     fixed.clear();
-    if (main && replayAnchor)
-      return [{ key: REPLAY_KEY, ...CARD_SIZE, version: 0, focusable: true, moving: true, anchorAt: replayAnchor, render: () => <ReplayCard m={m} main={main} ghost={ghost} drawable cardKey={REPLAY_KEY} /> }];
+    if (main && replayAnchor) {
+      const playing = paused < 0;
+      if (!playing) {
+        const at = replayAnchor(Date.now());
+        if (at) fixed.set(REPLAY_KEY, at);
+      }
+      return [{ key: REPLAY_KEY, ...CARD_SIZE, version: 0, focusable: true, ...(playing ? { moving: true, anchorAt: replayAnchor } : {}), render: () => <ReplayCard m={m} main={main} ghost={ghost} drawable cardKey={REPLAY_KEY} /> }];
+    }
     return views.map((v) => {
       const key = cardKey(v.id);
       if (!v.moving) fixed.set(key, v.pos.at);
@@ -126,7 +136,11 @@ function HicCards({ ctx, m, views, replay }: { ctx: SceneCtx; m: CollecteModel; 
       if (!anchorAt) follows.set(v.run, (anchorAt = follow(m, v.run)));
       return { key, ...CARD_SIZE, version: 0, focusable: true, ...(v.moving ? { moving: true, anchorAt } : {}), render: () => <TruckCard view={v} drawable /> };
     });
-  }, [views, m, fixed, follows, main, ghost, replayAnchor]);
+  }, [views, m, fixed, follows, main, ghost, replayAnchor, paused]);
+  // curseur déplacé en pause : la fiche fixe change de place, une image
+  useEffect(() => {
+    if (paused >= 0) map.triggerRepaint();
+  }, [paused, map]);
   return <HicHost ml={ml} map={map} metrics={metrics} surfaces={surfaces} layerOptions={options} onFallback={hicFallback} onActive={hicActive} />;
 }
 
