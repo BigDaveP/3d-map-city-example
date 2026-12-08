@@ -11,6 +11,7 @@
  * démontage), le fil principal termine le worker ; « cancel » fait seulement taire une demande qui
  * attend encore les rues.
  */
+import { collecteDataUrl } from "@/lib/collecte/dataUrl";
 import { decodeGraph, type Graph, type NodeRef, type RawRues } from "@/lib/collecte/graph";
 import type { TruckType } from "@/lib/collecte/costs";
 import { optimize, requiredArcs, type Route } from "@/lib/collecte/optimize";
@@ -41,7 +42,7 @@ const scope = self as unknown as WorkerScope;
 let graph: Promise<Graph> | null = null;
 /** Réseau des rues, demandé une seule fois par worker. */
 function load(): Promise<Graph> {
-  graph ??= fetch("/api/collecte/rues").then(async (r) => {
+  graph ??= fetch(collecteDataUrl("rues")).then(async (r) => {
     if (!r.ok) throw new Error(`les rues n'ont pas pu être chargées (HTTP ${r.status})`);
     return decodeGraph((await r.json()) as RawRues);
   });

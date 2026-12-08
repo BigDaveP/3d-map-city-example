@@ -26,6 +26,7 @@
  * oubliés marqués, exécution du jour d'une tournée, carte des lenteurs. Avec `?hicTest=moving`, rien n'est monté : la scène ne porte que les surfaces de test.
  */
 import type { Map as MlMap, MapMouseEvent } from "maplibre-gl";
+import { collecteDataUrl, type CollecteFile } from "@/lib/collecte/dataUrl";
 import type { RawRues } from "@/lib/collecte/graph";
 import { positionAt, type Run, type TourneesData } from "@/lib/collecte/run";
 import { COLLECTE_MAP_ATTRIBUTION, COLLECTE_MAP_SIM_CREDIT } from "@/lib/territoire/about";
@@ -320,8 +321,8 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
 /** Charge les rues et les tournées, puis rend le module (un par page, voir `loadModule`). */
 export async function loadCollecte(): Promise<EnvModule> {
   const [rues, tournees] = await Promise.all(
-    ["rues", "tournees"].map(async (f) => {
-      const r = await fetch(`/api/collecte/${f}`);
+    (["rues", "tournees"] as CollecteFile[]).map(async (f) => {
+      const r = await fetch(collecteDataUrl(f));
       if (!r.ok) throw new Error(`Les ${f === "rues" ? "rues" : "tournées"} de la collecte n'ont pas pu être chargées (HTTP ${r.status}).`);
       return r.json() as Promise<unknown>;
     }),

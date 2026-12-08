@@ -6,6 +6,7 @@
  * l'horloge défait donc les décisions prises plus tard, sans les oublier.
  */
 import { createStore } from "zustand/vanilla";
+import { collecteDataUrl } from "@/lib/collecte/dataUrl";
 import type { ResumeData } from "@/lib/collecte/resume";
 import { actionsUpTo, type EnvAction } from "@/lib/territoire/day";
 import type { EnvFocus, EnvId } from "@/lib/territoire/envs";
@@ -198,7 +199,7 @@ export function loadResume(now = Date.now()): Promise<void> {
   if (resumeLoad) return resumeLoad;
   if (now - resumeTriedAt < FORECAST_RETRY_MS) return Promise.resolve();
   resumeTriedAt = now;
-  resumeLoad = fetch("/api/collecte/resume")
+  resumeLoad = fetch(collecteDataUrl("resume"))
     .then((r) => (r.ok ? (r.json() as Promise<ResumeData>) : null))
     .then(
       (resume) => (resume && Array.isArray(resume.daySets) ? resume : null),

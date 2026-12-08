@@ -647,3 +647,12 @@ test("matinée de démo (C14) : mar-ord-3 tombe en panne à 9 h 21, en retard d�
   assert.equal(positionAt(g, run, at("10:00")).state, "panne");
   assert.ok(Math.abs(run.breakdown![0] - x.breakdown.start) < 3_000 && Math.abs(run.breakdown![1] - x.breakdown.end) < 3_000, "même panne que le résumé (au dixième de minute)");
 });
+
+test("adresses des données de la collecte : marquées de leur version (cache d'un jour), sans version en développement", async () => {
+  const { collecteDataUrl } = await import("../src/lib/collecte/dataUrl");
+  assert.equal(collecteDataUrl("resume", "abc123"), "/api/collecte/resume?v=abc123");
+  assert.equal(collecteDataUrl("rues", undefined), "/api/collecte/rues");
+  // next.config.ts pose l'empreinte des trois fichiers
+  const config = readFileSync(new URL("../next.config.ts", import.meta.url), "utf8");
+  assert.match(config, /COLLECTE_DATA_VERSION: collecteVersion/);
+});
