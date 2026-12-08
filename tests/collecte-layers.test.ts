@@ -140,20 +140,20 @@ const raw = JSON.parse(readFileSync(new URL("../data/collecte/rues.json", import
 const tournees = JSON.parse(readFileSync(new URL("../data/collecte/tournees.json", import.meta.url), "utf8")) as TourneesData;
 const model = buildModel(raw, tournees);
 
-test("todayIds : les tournées du jour (mardi de référence, semaine paire) : 10 d'ordures et 5 de recyclage", () => {
+test("todayIds : les tournées du jour (mardi de référence, semaine impaire) : 10 d'ordures et 5 de recyclage", () => {
   const ids = todayIds(model, at("10:00"));
   assert.equal(ids.length, 15);
   assert.equal(ids.filter((id) => id.startsWith("mar-ord-")).length, 10);
-  assert.equal(ids.filter((id) => id.startsWith("mar-rec-p-")).length, 5);
+  assert.equal(ids.filter((id) => id.startsWith("mar-rec-i-")).length, 5);
 });
 
 test("liveRun : départ à 7 h, les retours du visiteur posés avant t comptent, ceux d'après non", () => {
-  const id = "mar-ord-3";
+  const id = "mar-ord-7";
   const run = liveRun(model, id, at("10:00"), []);
   assert.equal(run.start, at("07:00"));
   assert.equal(liveRun(model, id, at("11:00"), []), run, "même jour, mêmes conditions : même exécution (mémorisée)");
   const bin = run.forgotten[0];
-  assert.ok(bin, "mar-ord-3 a un bac oublié cette semaine");
+  assert.ok(bin, "mar-ord-7 a un bac oublié cette semaine");
   // décidé 10 min après le passage du camion sur le bac (garde des retours de `simulateRun`)
   const pass = passLeg(run, bin)!.t1;
   const acts: EnvAction[] = [{ at: pass + 10 * 60_000, kind: "retour", tour: id, bin }];

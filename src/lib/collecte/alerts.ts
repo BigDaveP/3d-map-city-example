@@ -3,8 +3,8 @@
  * (data/collecte/resume.json), sans les rues ni le parcours : le moteur d'alertes, l'accueil et la
  * cloche s'en servent sans charger l'environnement. Module pur.
  *
- * Tournées du jour de t : le jeu d'ordures du jour (`daySetOf`) et le jeu de recyclage de la parité de
- * la semaine ISO, à la case de la rotation de la semaine (`weekSlot`). Chaque tournée part à 7 h.
+ * Tournées du jour de t : le jeu d'ordures du jour (`daySetOf`) et le jeu de recyclage de la parité du
+ * compte des semaines (C13), à la case de la rotation de la semaine (`weekSlot`). Chaque tournée part à 7 h.
  * - Fin projetée : la fin de l'exécution aléas compris, avec la neige de la nuit connue à 7 h
  *   (`plannedFor`), plus `returnMin` pour chaque bac oublié dont le visiteur a planifié le retour
  *   (action « retour » déjà posée à t, `actionsUpTo`). Les vidages et passages qui suivent la décision

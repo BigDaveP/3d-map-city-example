@@ -13,14 +13,14 @@ import type { SnowSource } from "../src/lib/territoire/neige";
 
 /**
  * Résumé de démonstration (tests/fixtures/collecte-resume.json), pour le mardi de référence (jeu 1,
- * semaine ISO 48 : case 0, parité paire) :
+ * semaine 151 du compte continu : case 7, parité impaire) :
  * - mar-ord-3 : fin aléas compris 14 h 20, plan nominal 13 h 56 (24 min de retard ; neige B : 14 h 44
  *   contre 14 h 20) ; deux bacs oubliés, rue des Forges à 9 h 00 (neige B : 9 h 12, retour 3 min) et rue
  *   Hart à 10 h 00 (neige B : 10 h 15, retour 2 min) ;
  *   vidages de 11 h 30 à 12 h 06 (camion plein) et de 13 h 45 à 14 h 16 (fin de tournée) ;
  * - mar-ord-4 : 18 min de retard ; un bac oublié rue Bonaventure, passage 10 h 40, retour 4 min ;
- * - mar-rec-p-1 : recyclage de la semaine paire, à l'heure ;
- * - lun-ord-1 (lundi) et mar-rec-i-1 (semaine impaire), très en retard : ils ne doivent jamais compter.
+ * - mar-rec-i-1 : recyclage de la semaine impaire, à l'heure ;
+ * - lun-ord-1 (lundi) et mar-rec-p-1 (semaine paire), très en retard : ils ne doivent jamais compter.
  */
 const resume = JSON.parse(readFileSync(new URL("./fixtures/collecte-resume.json", import.meta.url), "utf8")) as ResumeData;
 const at = (h: string) => atHour(SCENARIO_DAY, h);
@@ -29,10 +29,10 @@ const retour = (h: string, bin: string): EnvAction => ({ at: at(h), kind: "retou
 const BIN3 = "mar-ord-3:1200:L";
 const BIN4 = "mar-ord-4:2200:R";
 
-test("journée de référence : jeu du mardi, semaine paire, case 0 de la rotation", () => {
-  assert.deepEqual(daySetOf(at("10:00")), { day: 1, parity: 0 });
-  assert.equal(weekSlot(at("10:00")), 0);
-  assert.deepEqual(toursOn(at("10:00"), [], resume, null).map((x) => x.id), ["mar-ord-3", "mar-ord-4", "mar-rec-p-1"]);
+test("journée de référence : jeu du mardi, semaine impaire, case 7 de la rotation", () => {
+  assert.deepEqual(daySetOf(at("10:00")), { day: 1, parity: 1 });
+  assert.equal(weekSlot(at("10:00")), 7);
+  assert.deepEqual(toursOn(at("10:00"), [], resume, null).map((x) => x.id), ["mar-ord-3", "mar-ord-4", "mar-rec-i-1"]);
 });
 
 test("Équipe N : le numéro de la tournée, sans nom de personne", () => {
@@ -80,7 +80,7 @@ test("tournée en retard : à 10:00, une alerte attention, titre exact, focus su
 });
 
 test("retard mesuré contre le plan nominal avec la neige connue à 7 h (C6) : la neige seule ne met pas en retard", () => {
-  // neige B : fin 14 h 44 contre un plan de 14 h 20, toujours 24 min ; mar-rec-p-1 ralenti par A reste à l'heure
+  // neige B : fin 14 h 44 contre un plan de 14 h 20, toujours 24 min ; mar-rec-i-1 ralenti par A reste à l'heure
   const snowy = collecteAlerts(at("10:00"), [], resume, ["A", "B"]).filter((a) => a.id.startsWith("collecte-retard"));
   assert.deepEqual(snowy.map((a) => a.title), ["Tournée mar-ord-3 en retard de 24 min"]);
   assert.ok(collecteAlerts(at("14:30"), [], resume, ["B"]).some((a) => a.id === "collecte-retard-mar-ord-3"));
@@ -202,7 +202,7 @@ test("neige de la nuit : alerte info de 7 h à 11 h, zones nommées", () => {
   assert.equal(snow(at("11:30"), ["A", "B"]), undefined);
   assert.equal(snow(at("08:00"), null), undefined);
   assert.equal(snow(at("08:00"), ["A"])?.title, "Neige de la nuit : collecte ralentie dans la zone A");
-  assert.deepEqual(snow(at("08:00"), ["A"])?.focus, { env: "collecte", kind: "tour", id: "mar-rec-p-1" });
+  assert.deepEqual(snow(at("08:00"), ["A"])?.focus, { env: "collecte", kind: "tour", id: "mar-rec-i-1" });
   // aucune tournée du jour dans la zone C : rien à ralentir, pas d'alerte
   assert.equal(snow(at("08:00"), ["C"]), undefined);
 });

@@ -7,7 +7,6 @@ import { decodeGraph, type DirEdge, type RawRues } from "../src/lib/collecte/gra
 import { cityRoute, requiredArcs } from "../src/lib/collecte/optimize";
 import {
   daySetOf,
-  isoWeek,
   nominalFor,
   packSteps,
   passLeg,
@@ -20,6 +19,7 @@ import {
   snowSlowZones,
   unpackSteps,
   weekLabel,
+  weekIndex,
   weekSeed,
   weekSlot,
   weekStartOf,
@@ -76,11 +76,11 @@ function distToEdge(p: [number, number], de: DirEdge): number {
 
 const legAt = (run: Run, t: number) => run.legs.findLast((l) => l.t0 <= t)!;
 
-test("weekSeed : propre à la tournée et à la case de la rotation (semaine ISO mod 8)", () => {
+test("weekSeed : propre à la tournée et à la case de la rotation (compte continu des semaines mod 8)", () => {
   const w = weekStartOf(SCENARIO_DAY);
   const week = 7 * 24 * HOUR;
-  assert.equal(weekSlot(w), 48 % ROTATION);
-  assert.equal(weekSeed("lun-ord-1", w), slotSeed("lun-ord-1", 0));
+  assert.equal(weekSlot(w), 151 % ROTATION);
+  assert.equal(weekSeed("lun-ord-1", w), slotSeed("lun-ord-1", 7));
   assert.equal(weekSeed("lun-ord-1", w), weekSeed("lun-ord-1", weekStartOf(w - 8 * week + 2 * 24 * HOUR)), "8 semaines plus tôt : même case");
   assert.notEqual(weekSeed("lun-ord-1", w), weekSeed("lun-ord-2", w));
   assert.notEqual(weekSeed("lun-ord-1", w), weekSeed("lun-ord-1", weekStartOf(w - week + 2 * 24 * HOUR)));
@@ -89,7 +89,7 @@ test("weekSeed : propre à la tournée et à la case de la rotation (semaine ISO
 });
 
 test("pastWeeks : historique relatif à la date réelle, libellés relatifs", () => {
-  // mardi 24 novembre 2026 (semaine 48, paire)
+  // mardi 24 novembre 2026 (151 semaines après le lundi 1er janvier 2024 : case 7, impaire)
   const ord = pastWeeks(SCENARIO_DAY, null);
   assert.equal(ord.length, 8);
   assert.deepEqual(ord.map((w) => w.weeksAgo), [8, 7, 6, 5, 4, 3, 2, 1]);
@@ -97,39 +97,60 @@ test("pastWeeks : historique relatif à la date réelle, libellés relatifs", ()
   assert.equal(ord.at(-1)!.label, "semaine dernière");
   assert.equal(ord[0].label, "il y a 8 semaines");
   assert.equal(ord[0].weekStart, Date.UTC(2026, 8, 28, 4)); // lundi 28 septembre, heure avancée
-  assert.deepEqual(ord.map((w) => w.slot), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(ord.map((w) => w.slot), [7, 0, 1, 2, 3, 4, 5, 6]);
   assert.deepEqual(ord.map((w) => w.slot), ord.map((w) => weekSlot(w.weekStart)));
-  // recyclage : les 4 passages précédents de la parité ISO réelle
+  // recyclage : les 4 passages précédents de la parité du compte des semaines
   const pair = pastWeeks(SCENARIO_DAY, 0);
-  assert.deepEqual(pair.map((w) => w.weeksAgo), [8, 6, 4, 2]);
-  assert.deepEqual(pair.map((w) => isoWeek(w.weekStart) % 2), [0, 0, 0, 0]);
+  assert.deepEqual(pair.map((w) => w.weeksAgo), [7, 5, 3, 1]);
+  assert.deepEqual(pair.map((w) => weekIndex(w.weekStart) % 2), [0, 0, 0, 0]);
   const impair = pastWeeks(SCENARIO_DAY, 1);
-  assert.deepEqual(impair.map((w) => w.weeksAgo), [7, 5, 3, 1]);
+  assert.deepEqual(impair.map((w) => w.weeksAgo), [8, 6, 4, 2]);
   assert.deepEqual(impair.map((w) => w.slot % 2), [1, 1, 1, 1]);
   assert.equal(weekLabel(0), "cette semaine");
   assert.equal(weekLabel(3), "il y a 3 semaines");
-  // au passage de l'année (2026 a 53 semaines) : les cases suivent la semaine ISO réelle
+  // au passage de l'année (2026 a 53 semaines ISO, la 53e commence le 28 décembre) : les cases se suivent
   const jan = pastWeeks(Date.UTC(2027, 0, 13, 17), null);
-  assert.deepEqual(jan.slice(-3).map((w) => isoWeek(w.weekStart)), [52, 53, 1]);
-  assert.deepEqual(jan.slice(-3).map((w) => w.slot), [4, 5, 1]);
+  assert.deepEqual(jan.slice(-3).map((w) => w.weekStart), [Date.UTC(2026, 11, 21, 5), Date.UTC(2026, 11, 28, 5), Date.UTC(2027, 0, 4, 5)]);
+  assert.deepEqual(jan.slice(-3).map((w) => w.slot), [3, 4, 5]);
 });
 
-test("semaines : lundi local, semaine ISO, jeux de la fin de semaine", () => {
+test("compte des semaines (C13) : lundis depuis le 1er janvier 2024, continu ; case = compte mod 8, parité = compte mod 2", () => {
+  const at = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d, 17);
+  assert.equal(weekIndex(at(2024, 1, 1)), 0, "lundi de référence");
+  assert.equal(weekIndex(at(2024, 1, 7)), 0, "son dimanche");
+  assert.equal(weekIndex(at(2024, 1, 8)), 1);
+  assert.equal(weekIndex(SCENARIO_DAY), 151);
+  assert.equal(weekIndex(at(2026, 12, 28)), 156, "semaine ISO 53 de 2026");
+  assert.equal(weekIndex(at(2027, 1, 4)), 157, "semaine ISO 1 de 2027 : la suivante");
+  // aucune collision au passage de l'année ni au changement d'heure : chaque semaine avance d'une case
+  // et change de parité, sur trois ans
+  const week = 7 * 24 * HOUR;
+  let prev = weekStartOf(at(2025, 6, 2));
+  for (let n = 0; n < 160; n++) {
+    const next = weekStartOf(prev + week + 2 * 24 * HOUR);
+    assert.equal(weekIndex(next), weekIndex(prev) + 1);
+    assert.equal(weekSlot(next), (weekSlot(prev) + 1) % ROTATION, new Date(next).toISOString());
+    assert.notEqual(daySetOf(next).parity, daySetOf(prev).parity, new Date(next).toISOString());
+    prev = next;
+  }
+  // avant la référence : toujours une case de 0 à 7
+  assert.equal(weekSlot(at(2023, 12, 25)), 7);
+  assert.equal(daySetOf(at(2023, 12, 25)).parity, 1);
+});
+
+test("semaines : lundi local, parité du compte des semaines, jeux de la fin de semaine", () => {
   const monday = weekStartOf(SCENARIO_DAY);
   assert.equal(monday, Date.UTC(2026, 10, 23, 5, 0)); // lundi 23 novembre 2026, minuit à Montréal
   assert.equal(weekStartOf(monday), monday);
   assert.equal(weekStartOf(monday + 7 * 24 * HOUR - 1), monday);
-  assert.equal(isoWeek(SCENARIO_DAY), 48);
-  assert.equal(isoWeek(Date.UTC(2027, 0, 1, 17)), 53); // vendredi 1er janvier 2027 : semaine 53 de 2026
-  assert.equal(isoWeek(Date.UTC(2026, 0, 1, 17)), 1);
   // changement d'heure (dimanche 1er novembre 2026) : la semaine commence au lundi 26 octobre
   assert.equal(weekStartOf(Date.UTC(2026, 10, 1, 15)), Date.UTC(2026, 9, 26, 4, 0));
   const at = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d, 17);
-  assert.deepEqual(daySetOf(at(2026, 11, 23)), { day: 0, parity: 0 }); // lundi, semaine 48
-  assert.deepEqual(daySetOf(at(2026, 11, 27)), { day: 4, parity: 0 }); // vendredi
-  assert.deepEqual(daySetOf(at(2026, 11, 28)), { day: 0, parity: 0 }); // samedi reprend lundi
-  assert.deepEqual(daySetOf(at(2026, 11, 29)), { day: 1, parity: 0 }); // dimanche reprend mardi
-  assert.deepEqual(daySetOf(at(2026, 12, 1)), { day: 1, parity: 1 }); // mardi, semaine 49
+  assert.deepEqual(daySetOf(at(2026, 11, 23)), { day: 0, parity: 1 }); // lundi, semaine 151
+  assert.deepEqual(daySetOf(at(2026, 11, 27)), { day: 4, parity: 1 }); // vendredi
+  assert.deepEqual(daySetOf(at(2026, 11, 28)), { day: 0, parity: 1 }); // samedi reprend lundi
+  assert.deepEqual(daySetOf(at(2026, 11, 29)), { day: 1, parity: 1 }); // dimanche reprend mardi
+  assert.deepEqual(daySetOf(at(2026, 12, 1)), { day: 1, parity: 0 }); // mardi, semaine 152
 });
 
 test("packSteps / unpackSteps : aller-retour exact", () => {

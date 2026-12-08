@@ -177,6 +177,13 @@
       "B"
      ],
      "slots": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
       {
        "plannedStartMin": 420,
        "plannedEndMin": 860,
@@ -235,20 +242,20 @@
        "nominalSnow": {
         "B": 860
        }
-      },
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null
+      }
      ]
     },
     {
      "id": "mar-ord-4",
      "snowZones": [],
      "slots": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
       {
        "plannedStartMin": 420,
        "plannedEndMin": 830,
@@ -276,14 +283,7 @@
        "snow": {},
        "nominalEndMin": 812,
        "nominalSnow": {}
-      },
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null
+      }
      ]
     }
    ]
@@ -291,14 +291,21 @@
   {
    "day": 1,
    "stream": "recyclage",
-   "parity": 0,
+   "parity": 1,
    "tours": [
     {
-     "id": "mar-rec-p-1",
+     "id": "mar-rec-i-1",
      "snowZones": [
       "A"
      ],
      "slots": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
       {
        "plannedStartMin": 420,
        "plannedEndMin": 800,
@@ -330,14 +337,7 @@
        "nominalSnow": {
         "A": 810
        }
-      },
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null
+      }
      ]
     }
    ]
@@ -345,13 +345,12 @@
   {
    "day": 1,
    "stream": "recyclage",
-   "parity": 1,
+   "parity": 0,
    "tours": [
     {
-     "id": "mar-rec-i-1",
+     "id": "mar-rec-p-1",
      "snowZones": [],
      "slots": [
-      null,
       {
        "plannedStartMin": 420,
        "plannedEndMin": 900,
@@ -371,6 +370,7 @@
        "nominalEndMin": 820,
        "nominalSnow": {}
       },
+      null,
       null,
       null,
       null,

@@ -72,7 +72,7 @@ export function buildModel(raw: RawRues, tournees: TourneesData): CollecteModel 
 /** Départ des tournées du jour de t (7 h). */
 export const departOf = (t: number) => atHour(dayStartOf(t), DAY_TIMES.collecteStart);
 
-/** Tournées du jour de t : ordures, puis recyclage de la parité de la semaine ISO (case non vide). */
+/** Tournées du jour de t : ordures, puis recyclage de la parité du compte des semaines (case non vide). */
 export function todayIds(m: CollecteModel, t: number): string[] {
   const { day, parity } = daySetOf(t);
   const slot = weekSlot(t);

@@ -2,7 +2,7 @@
  * Exécution d'une tournée (Simulation) : le parcours planifié, roulé à partir d'une heure de départ, avec
  * des aléas déterministes tirés d'une graine (rue fermée pour deux heures, bacs oubliés, ralentissements,
  * heure de la pause prévue), la neige de la nuit précédente et les retours planifiés par le visiteur. Les graines tournent
- * sur 8 semaines (semaine ISO mod 8, décision C5). Position du camion à un instant et forme du fichier
+ * sur 8 semaines (compte continu des semaines mod 8, décisions C5 et C13). Position du camion à un instant et forme du fichier
  * tournees.json. Le calendrier (semaines, jeux, libellés) et le résumé (resume.json, `plannedFor`,
  * `nominalFor`) sont dans resume.ts, réexportés ici. Module pur, utilisable dans un Web Worker.
  */
@@ -13,7 +13,7 @@ import { atHour, dayStartOf, DAY_TIMES, type ZoneId } from "../territoire/day";
 import { weekSlot } from "./resume";
 
 // calendrier et résumé : déplacés dans resume.ts (léger, sans graphe), réexportés pour les appelants
-export { daySetOf, isoWeek, nominalFor, pastWeeks, plannedFor, ROTATION, snowKey, snowSlowZones, weekLabel, weekSlot, weekStartOf } from "./resume";
+export { daySetOf, nominalFor, pastWeeks, plannedFor, ROTATION, snowKey, snowSlowZones, weekLabel, weekSlot, weekIndex, weekStartOf } from "./resume";
 export type { ResumeData, ResumeSlot, ResumeTimes } from "./resume";
 /** Aléas d'une exécution : constantes dans costs.ts, réexportées */
 export { HAZARDS, RETURN_PASS_TOLERANCE_MS } from "./costs";

@@ -1,6 +1,6 @@
 /**
  * Résumé de la collecte (data/collecte/resume.json) et calendrier des tournées, sans les rues ni le
- * parcours : semaines (lundi local, semaine ISO, case de la rotation, jeux de la fin de semaine,
+ * parcours : semaines (lundi local, compte continu des semaines, case de la rotation, jeux de la fin de semaine,
  * libellés relatifs), ralentissement par la neige de la nuit, forme de resume.json et lectures du plan
  * (`plannedFor`, `nominalFor`). Module pur et léger, sans `graph` ni `run` : la cloche, l'accueil et
  * les alertes de la collecte n'importent que lui. `run.ts` le réexporte.
@@ -12,7 +12,7 @@ import { snowPlan, snowSource } from "../territoire/neige";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** Semaines de la rotation des aléas : la graine d'une semaine est celle de sa semaine ISO mod 8. */
+/** Semaines de la rotation des aléas : la graine d'une semaine est celle de son compte mod 8 (C13). */
 export const ROTATION = 8;
 
 /** Jour de la semaine local (0 dimanche … 6 samedi) de l'instant t. */
@@ -24,26 +24,30 @@ export function weekStartOf(t: number): number {
   return dayStartOf(dayStartOf(t) + 12 * HOUR - back * DAY);
 }
 
-/** Numéro de semaine ISO 8601 de la date locale de t. */
-export function isoWeek(t: number): number {
-  const noon = new Date(dayStartOf(t) + 12 * HOUR);
-  const date = Date.UTC(noon.getUTCFullYear(), noon.getUTCMonth(), noon.getUTCDate());
-  const thursday = date + (3 - ((new Date(date).getUTCDay() + 6) % 7)) * DAY;
-  const yearStart = Date.UTC(new Date(thursday).getUTCFullYear(), 0, 1);
-  return 1 + Math.floor((thursday - yearStart) / (7 * DAY));
+/** Lundi de référence du compte des semaines (C13) : lundi 1er janvier 2024, heure locale. */
+const EPOCH_MONDAY = weekStartOf(Date.UTC(2024, 0, 1, 17));
+
+/**
+ * Compte continu des semaines (décision C13) : nombre de lundis entre le lundi de référence (1er janvier
+ * 2024) et le lundi de la semaine de t, heure locale. Contrairement au numéro ISO, il avance d'une unité
+ * chaque semaine, même au passage d'une année de 53 semaines ; négatif avant la référence.
+ */
+export function weekIndex(t: number): number {
+  // arrondi : la semaine du changement d'heure dure une heure de plus ou de moins
+  return Math.round((weekStartOf(t) - EPOCH_MONDAY) / (7 * DAY));
 }
 
-/** Case de la rotation de la semaine de t : semaine ISO mod 8. */
-export const weekSlot = (t: number) => isoWeek(t) % ROTATION;
+/** Case de la rotation de la semaine de t : compte des semaines mod 8 (0 à 7, même avant la référence). */
+export const weekSlot = (t: number) => ((weekIndex(t) % ROTATION) + ROTATION) % ROTATION;
 
 /**
  * Jeu de secteurs du jour de t (spec 5.8) : lundi à vendredi, 0 à 4 ; samedi reprend lundi et dimanche
- * mardi. Recyclage : parité de la semaine ISO réelle (0 paire, 1 impaire).
+ * mardi. Recyclage : parité du compte des semaines (0 paire, 1 impaire ; C13).
  */
 export function daySetOf(t: number): { day: 0 | 1 | 2 | 3 | 4; parity: 0 | 1 } {
   const wd = localWeekday(t);
   const day = wd === 6 ? COSTS.weekendDaySet.samedi : wd === 0 ? COSTS.weekendDaySet.dimanche : wd - 1;
-  return { day: day as 0 | 1 | 2 | 3 | 4, parity: (isoWeek(t) % 2) as 0 | 1 };
+  return { day: day as 0 | 1 | 2 | 3 | 4, parity: (((weekIndex(t) % 2) + 2) % 2) as 0 | 1 };
 }
 
 /** Libellé relatif d'une semaine : « cette semaine », « semaine dernière », « il y a 3 semaines ». */
@@ -56,7 +60,7 @@ const weeksBefore = (w: number, n: number) => weekStartOf(w - n * 7 * DAY + 2 * 
 
 /**
  * Historique relatif à `now` : les 8 semaines précédentes (ordures, `parity` null) ou les 4 passages
- * précédents de la parité ISO réelle `parity` (recyclage), de la plus ancienne à la plus récente, avec
+ * précédents de la parité `parity` du compte des semaines (recyclage), de la plus ancienne à la plus récente, avec
  * leur lundi réel, leur case de la rotation et leur libellé.
  */
 export function pastWeeks(now: number, parity: 0 | 1 | null): { weekStart: number; slot: number; weeksAgo: number; label: string }[] {
@@ -64,7 +68,7 @@ export function pastWeeks(now: number, parity: 0 | 1 | null): { weekStart: numbe
   const out: { weekStart: number; slot: number; weeksAgo: number; label: string }[] = [];
   for (let n = 1; out.length < (parity === null ? 8 : 4); n++) {
     const w = weeksBefore(current, n);
-    if (parity === null || isoWeek(w) % 2 === parity) out.push({ weekStart: w, slot: weekSlot(w), weeksAgo: n, label: weekLabel(n) });
+    if (parity === null || daySetOf(w).parity === parity) out.push({ weekStart: w, slot: weekSlot(w), weeksAgo: n, label: weekLabel(n) });
   }
   return out.reverse();
 }

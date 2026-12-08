@@ -28,7 +28,7 @@ const UNREACHABLE_M = 1e6;
 export interface DaySet {
   day: 0 | 1 | 2 | 3 | 4;
   stream: Stream;
-  /** recyclage : parité de la semaine ISO (0 paire, 1 impaire) ; ordures : null, chaque semaine */
+  /** recyclage : parité du compte continu des semaines (0 paire, 1 impaire ; C13) ; ordures : null, chaque semaine */
   parity: 0 | 1 | null;
   tours: { id: string; edges: number[] }[];
 }
@@ -205,7 +205,7 @@ const byWestToEast = (g: Graph) => (p: number[], q: number[]) => centerOf(g, p)[
  * Jeux de jours : la ville est d'abord partagée en 5 régions (lundi à vendredi), d'ouest en est,
  * équilibrées pour les ordures. Chaque région est partagée en `COSTS.fleet.ordures` tournées d'ordures
  * (10, chargement arrière, chaque semaine) ; pour le recyclage (bras, aux deux semaines), elle est coupée en deux
- * moitiés, semaines ISO paires et impaires, chacune partagée en `COSTS.fleet.recyclage` tournées (5).
+ * moitiés, semaines paires et impaires du compte continu (C13), chacune partagée en `COSTS.fleet.recyclage` tournées (5).
  * Identifiants : « lun-ord-3 », « ven-rec-p-1 » (semaine paire), « ven-rec-i-1 » (impaire).
  */
 export function daySets(g: Graph, seed = 1): DaySet[] {

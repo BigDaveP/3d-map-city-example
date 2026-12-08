@@ -31,7 +31,8 @@ export const COSTS = {
   daySets: 5,
   weekendDaySet: { samedi: 0, dimanche: 1 },
   /**
-   * recyclage aux deux semaines : chaque jour a deux jeux, semaines ISO paires (0) et impaires (1),
+   * recyclage aux deux semaines : chaque jour a deux jeux, semaines paires (0) et impaires (1) du compte
+   * continu des semaines (C13),
    * qui couvrent chacun la moitié des rues du jour
    */
   recyclageParities: 2,
