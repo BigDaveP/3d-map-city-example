@@ -203,9 +203,9 @@ const byWestToEast = (g: Graph) => (p: number[], q: number[]) => centerOf(g, p)[
 
 /**
  * Jeux de jours : la ville est d'abord partagée en 5 régions (lundi à vendredi), d'ouest en est,
- * équilibrées pour les ordures. Chaque région est partagée en 8 tournées d'ordures (chargement
- * arrière, chaque semaine) ; pour le recyclage (bras, aux deux semaines), elle est coupée en deux
- * moitiés, semaines ISO paires et impaires, chacune partagée en 4 tournées (`COSTS.fleet`).
+ * équilibrées pour les ordures. Chaque région est partagée en `COSTS.fleet.ordures` tournées d'ordures
+ * (10, chargement arrière, chaque semaine) ; pour le recyclage (bras, aux deux semaines), elle est coupée en deux
+ * moitiés, semaines ISO paires et impaires, chacune partagée en `COSTS.fleet.recyclage` tournées (5).
  * Identifiants : « lun-ord-3 », « ven-rec-p-1 » (semaine paire), « ven-rec-i-1 » (impaire).
  */
 export function daySets(g: Graph, seed = 1): DaySet[] {
