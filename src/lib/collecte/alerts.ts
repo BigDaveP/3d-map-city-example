@@ -212,7 +212,7 @@ export function collecteAlerts(t: number, actions: readonly EnvAction[], resume:
         env: "collecte",
         severity: "attention",
         title: `Tournée ${x.id} en retard de ${lateMinutes(x.lateMin)} min`,
-        detail: `${x.crew} · ${x.stream} : ${x.breakdown && t >= x.breakdown.start ? `panne de ${Math.round(x.breakdown.minutes)} min à ${clock(day, x.breakdown.start)} ; ` : ""}fin prévue vers ${clock(day, x.end)}, plan ${clock(day, x.planEnd)} (Simulation).`,
+        detail: `${x.crew} · ${x.stream} : ${x.breakdown && t >= x.breakdown.start ? `panne de ${Math.round(x.breakdown.minutes)} min à ${clock(day, Math.floor(x.breakdown.start / MIN) * MIN)} ; ` : ""}fin prévue vers ${clock(day, x.end)}, plan ${clock(day, x.planEnd)} (Simulation).`,
         at: x.lateSince,
         focus: { env: "collecte", kind: "tour", id: x.id },
       });

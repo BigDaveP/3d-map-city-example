@@ -1685,11 +1685,11 @@ async function collecte(b: Browser) {
   const status = await p.locator('.tr-envcard[data-env="collecte"] .tr-status').innerText().catch(() => "");
   check("accueil à 10:00 : alerte « Neige de la nuit : collecte ralentie », carte « N camions en tournée · … (simulé) »", snow && /^\d+ camions en tournée · (\d+ en retard|aucun en retard) \(simulé\)$/.test(status), status);
   const late = await p.locator(".tr-alert", { hasText: /Tournée [a-z]+-[a-z-]+\d+ en retard de \d+ min/ }).allInnerTexts();
-  // C12 : la pause est au plan nominal ; C14 : la panne de la matinée de démo (mar-ord-3, 9 h 21) est
+  // C12 : la pause est au plan nominal ; C14 : la panne de la matinée de démo (mar-ord-3, 9 h 20) est
   // la seule tournée en retard, depuis le début de la panne
   check(
-    "accueil à 10:00 : une tournée en retard, mar-ord-3, en panne depuis 9 h 21 (C6, C12, C14) ; carte « 1 en retard »",
-    late.length === 1 && /Tournée mar-ord-3 en retard de \d+ min/.test(late[0]) && late[0].includes("panne de 47 min à 9 h 21") && /· 1 en retard \(simulé\)$/.test(status),
+    "accueil à 10:00 : une tournée en retard, mar-ord-3, en panne depuis 9 h 20 (C6, C12, C14) ; carte « 1 en retard »",
+    late.length === 1 && /Tournée mar-ord-3 en retard de \d+ min/.test(late[0]) && late[0].includes("panne de 47 min à 9 h 20") && late[0].includes("depuis 9 h 20") && /· 1 en retard \(simulé\)$/.test(status),
     late.join(" | ").replace(/\n/g, " ") + ` / ${status}`,
   );
   // C8 : une seule alerte de bacs oubliés pour la journée, « N bacs oubliés signalés dans N tournées (simulé) »
@@ -1727,7 +1727,7 @@ async function collecte(b: Browser) {
   const focused = await p.locator('[data-testid="inspector"]').innerText({ timeout: 5_000 }).catch(() => "");
   check(
     "focus de la cloche : la fiche de la tournée en retard s'ouvre, « Panne — arrêt 47 min »",
-    focused.startsWith("Équipe 3 · ordures") && /Panne — arrêt 47 min, reprise vers 10 h 0\d/.test(focused) && /panne de 47 min à 9 h 21/.test(focused),
+    focused.startsWith("Équipe 3 · ordures") && focused.includes("Panne — arrêt 47 min, reprise vers 10 h 07") && focused.includes("panne de 47 min à 9 h 20"),
     focused.split("\n").slice(0, 4).join(" | "),
   );
   const card = await p.locator('.cl-card[aria-label^="Équipe 3 · ordures"]').first().innerText().catch(() => "");

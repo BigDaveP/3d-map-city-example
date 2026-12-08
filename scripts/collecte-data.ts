@@ -738,7 +738,8 @@ async function tournees() {
   };
   // matinée de démo documentée (preuves, vidéo) : mardi de SCENARIO_DAY, sa case, neige de la nuit dans toutes les zones de la tournée
   const caseDemo = weekSlot(SCENARIO_DAY);
-  const hm = (m: number) => `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`;
+  // à la minute entamée, comme les heures de l'interface (« depuis 9 h 20 »)
+  const hm = (m: number) => `${Math.floor(m / 60)} h ${String(Math.floor(m % 60)).padStart(2, "0")}`;
   const demo = resume.daySets
     .filter((d) => d.day === 1)
     .flatMap((d) => d.tours.map((t) => ({ id: t.id, x: t.slots[caseDemo], key: t.snowZones.join("") })))

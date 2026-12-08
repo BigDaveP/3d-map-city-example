@@ -621,13 +621,13 @@ test("panne (C14) : 30 des 600 cases (5 %), arrêt de 30 à 60 min sans travail 
   assert.ok(n / 20_000 > 0.03 && n / 20_000 < 0.05, `${n} pannes sur 20 000`);
 });
 
-test("matinée de démo (C14) : mar-ord-3 tombe en panne à 9 h 21, en retard dès ce moment et jusqu'à la fin de sa tournée", () => {
+test("matinée de démo (C14) : mar-ord-3 tombe en panne à 9 h 20, en retard dès ce moment et jusqu'à la fin de sa tournée", () => {
   const at = (hhmm: string) => atHour(day, hhmm);
   const late = (t: number) => toursOn(t, [], resumeData, snowSlowZones(t, [])).filter((x) => x.lateSince !== null && t >= x.lateSince && t < x.end);
   const x = toursOn(at("10:00"), [], resumeData, snowSlowZones(at("10:00"), [])).find((y) => y.id === "mar-ord-3")!;
   assert.ok(x.breakdown, "panne de la matinée de démo");
-  // minutes du résumé au dixième : 9 h 20,8
-  assert.ok(Math.abs(x.breakdown.start - at("09:21")) < 60_000, new Date(x.breakdown.start).toISOString());
+  // minutes du résumé au dixième : 9 h 20,8, lue « 9 h 20 » (minute entamée, comme « depuis »)
+  assert.ok(x.breakdown.start >= at("09:20") && x.breakdown.start < at("09:21"), new Date(x.breakdown.start).toISOString());
   assert.ok(Math.abs(x.breakdown.minutes - 47) < 1e-6, `${x.breakdown.minutes} min`);
   assert.equal(x.lateSince, x.breakdown.start, "le retard se déclare au début de la panne");
   assert.deepEqual(late(at("10:00")).map((y) => y.id), ["mar-ord-3"]);
@@ -640,7 +640,7 @@ test("matinée de démo (C14) : mar-ord-3 tombe en panne à 9 h 21, en retard d�
   // l'alerte de la cloche, avec la panne
   const alert = collecteAlerts(at("10:00"), [], resumeData, snowSlowZones(at("10:00"), [])).find((a) => a.id === "collecte-retard-mar-ord-3")!;
   assert.equal(alert.at, x.breakdown.start);
-  assert.match(alert.detail, /panne de 47 min à 9 h 21/);
+  assert.match(alert.detail, /panne de 47 min à 9 h 20/);
   // en direct : le camion est arrêté à 10 h 00 (exécution du jour, neige de la nuit comprise)
   const c = resumeSlots.find((y) => y.tour.id === "mar-ord-3" && y.slot === weekSlot(SCENARIO_DAY))!;
   const run = simulateRun(g, c.route, seven, weekSeed("mar-ord-3", SCENARIO_DAY), { slowZones: snowSlowZones(at("10:00"), []), returns: [] });
