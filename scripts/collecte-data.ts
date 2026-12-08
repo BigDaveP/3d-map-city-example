@@ -14,11 +14,11 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { DatabaseSync } from "node:sqlite";
-import { COSTS } from "../src/lib/collecte/costs";
+import { COSTS, HAZARDS } from "../src/lib/collecte/costs";
 import { decodeGraph, type RawEdge, type RawRues, type StreetClass } from "../src/lib/collecte/graph";
 import { lngLatToMtq, mtqToLngLat } from "../src/lib/collecte/mtq";
 import { cityRoute, requiredArcs, serviceEstimate } from "../src/lib/collecte/optimize";
-import { packSteps, passLeg, ROTATION, simulateRun, slotSeed, weekStartOf, type ResumeData, type ResumeSlot, type Run, type RunTotals, type TourneesData, type TourRoute, type TourSlot, type WeekTotals } from "../src/lib/collecte/run";
+import { packSteps, passLeg, ROTATION, simulateRun, slotSeed, weekSlot, weekStartOf, type ResumeData, type ResumeSlot, type ResumeTimes, type Run, type RunTotals, type TourneesData, type TourRoute, type TourSlot, type WeekTotals } from "../src/lib/collecte/run";
 import { daySets, nearestNode, SITES } from "../src/lib/collecte/sectors";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import { atHour, dayStartOf, DAY_TIMES, type ZoneId } from "../src/lib/territoire/day";
@@ -634,6 +634,8 @@ async function tournees() {
   const none = { slowZones: null, returns: [] };
   const resume: ResumeData = { version: 2, daySets: [] };
   const ecarts: number[] = [];
+  /** écarts des exécutions sans panne (C14) : les bornes de C5 valent pour elles */
+  const ecartsSansPanne: number[] = [];
   const durees: number[] = [];
 
   for (const set of data.daySets) {
@@ -662,11 +664,17 @@ async function tournees() {
         const run = simulateRun(g, route, start, slotSeed(tour.id, k), { slowZones: null, returns });
         // écart au plan nominal, pause prévue comprise (C12)
         ecarts.push((run.totals.seconds - (nominalEnd - start) / 1000) / 60);
+        if (!run.breakdown) ecartsSansPanne.push(ecarts[ecarts.length - 1]);
         durees.push(run.totals.seconds / 3600);
         return { returns: returns.map((x) => ({ bin: x.bin, atMin: min(x.at) })), totals: totaux(run.totals) };
       });
 
-      const times = (run: Run) => ({ endMin: min(run.end), dumps: vidages(run).map(([a, b]): [number, number] => [min(a), min(b)]), passMin: run.forgotten.map((id) => min(passage(run, id))) });
+      const times = (run: Run): ResumeTimes => ({
+        endMin: min(run.end),
+        dumps: vidages(run).map(([a, b]): [number, number] => [min(a), min(b)]),
+        passMin: run.forgotten.map((id) => min(passage(run, id))),
+        ...(run.breakdown && { breakdown: [min(run.breakdown[0]), min(run.breakdown[1])] as [number, number] }),
+      });
       resumeTours.push({
         id: tour.id,
         snowZones,
@@ -686,6 +694,7 @@ async function tournees() {
                 const avec = simulateRun(g, route, start, seed, { slowZones: null, returns: [{ bin: id, at: passage(run, id) }] });
                 return { id, street: g.edges[Number(id.split(":")[1])].name, passMin: base.passMin[i], returnMin: +((avec.totals.seconds - run.totals.seconds) / 60).toFixed(1) };
               }),
+              ...(base.breakdown && { breakdown: base.breakdown }),
             },
             dumps: base.dumps,
             snow: Object.fromEntries(parties(snowZones).map((zs) => [zs.join(""), times(simulateRun(g, route, start, seed, { slowZones: zs, returns: [] }))])),
@@ -714,9 +723,32 @@ async function tournees() {
   console.log(lignes.join("\n"));
   const nominaux = resume.daySets.flatMap((d) => d.tours.flatMap((t) => t.slots.filter((x): x is ResumeSlot => x !== null)));
   const retards = (100 * nominaux.filter((x) => x.plannedEndMin - x.nominalEndMin > COSTS.lateAlertMinutes).length) / nominaux.length;
-  const stats = { retardsPct: +retards.toFixed(1), ecartMedianMin: +mediane(ecarts).toFixed(1), ecartMaxMin: +Math.max(...ecarts).toFixed(1), ecartMinMin: +Math.min(...ecarts).toFixed(1), dureeMaxH: +Math.max(...durees).toFixed(2), executions: ecarts.length };
+  const pannes = nominaux.filter((x) => x.hazards.breakdown);
+  const retardsSansPanne = nominaux.filter((x) => !x.hazards.breakdown && x.plannedEndMin - x.nominalEndMin > COSTS.lateAlertMinutes).length;
+  const stats = {
+    retardsPct: +retards.toFixed(1),
+    pannes: pannes.length,
+    pannesPct: +((100 * pannes.length) / nominaux.length).toFixed(1),
+    ecartMedianMin: +mediane(ecarts).toFixed(1),
+    ecartMaxMin: +Math.max(...ecarts).toFixed(1),
+    ecartMaxSansPanneMin: +Math.max(...ecartsSansPanne).toFixed(1),
+    ecartMinMin: +Math.min(...ecarts).toFixed(1),
+    dureeMaxH: +Math.max(...durees).toFixed(2),
+    executions: ecarts.length,
+  };
+  // matinée de démo documentée (preuves, vidéo) : mardi de SCENARIO_DAY, sa case, neige de la nuit dans toutes les zones de la tournée
+  const caseDemo = weekSlot(SCENARIO_DAY);
+  const hm = (m: number) => `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`;
+  const demo = resume.daySets
+    .filter((d) => d.day === 1)
+    .flatMap((d) => d.tours.map((t) => ({ id: t.id, x: t.slots[caseDemo], key: t.snowZones.join("") })))
+    .filter((t) => t.x?.hazards.breakdown)
+    .map(({ id, x, key }) => {
+      const [a, b] = (key ? x!.snow[key].breakdown : x!.hazards.breakdown)!;
+      return `\`${id}\` en panne de ${hm(a)} à ${hm(b)} (${Math.round(b - a)} min)`;
+    });
   const taille = (f: string) => statSync(`data/collecte/${f}`).size;
-  console.log({ ...stats, tourneesOctets: taille("tournees.json"), resumeOctets: taille("resume.json") });
+  console.log({ ...stats, demo, tourneesOctets: taille("tournees.json"), resumeOctets: taille("resume.json") });
   const source = readFileSync("data/collecte/SOURCE.md", "utf8");
   const debut = source.indexOf(TITRE_TOURNEES);
   writeFileSync(
@@ -728,13 +760,14 @@ ${TITRE_TOURNEES}
 - **Fichiers** : \`tournees.json\` (parcours et historique, ajoutés à chaque tournée) et \`resume.json\`, produits par \`npm run collecte:data -- tournees\` ; la zone de chaque arête vient de l'étape \`zones\`.
 - **Zones de nuit** : chaque arête de \`rues.json\` porte la zone de stationnement de nuit (A, B, C, ou aucune) qui contient son milieu (\`data/territoire/stationnement-nuit.json\`, Ville de Trois-Rivières). Elle sert au ralentissement de la collecte après une nuit d'interdiction : vitesses × ${fr(COSTS.snow.speedFactor)} et temps d'arrêt × ${fr(COSTS.snow.stopFactor, 2)} dans les zones touchées, jusqu'à ${COSTS.snow.untilHour} h.
 - **Parcours planifié (simulation)** : celui de la Ville, de proche en proche (\`cityRoute\`), en étapes compactes : (2 × arête + sens) × 4 + côté servi (0 aucun, 1 gauche, 2 droite, 3 les deux).
-- **Exécution (simulation)** : le parcours roulé à partir de 7 h, avec des aléas tirés d'une graine par tournée et par case de rotation : 0 à 2 rues fermées pendant une même fenêtre de 2 h et contournées, 0 à 3 bacs oubliés, 5 à 25 % des rues (le plus souvent près de 5 %, quelques semaines chargées) ralenties de 5 à 15 %. La pause de ${COSTS.pause.seconds / 60} min est du travail prévu, pas un aléa : le plan la place à ${COSTS.pause.plannedAfterH} h 00 de tournée, l'équipe la prend entre 2 h 45 et 3 h 15 selon la semaine. Vidage : 12 min sur place.
+- **Exécution (simulation)** : le parcours roulé à partir de 7 h, avec des aléas tirés d'une graine par tournée et par case de rotation : 0 à 2 rues fermées pendant une même fenêtre de 2 h et contournées, 0 à 3 bacs oubliés, 5 à 25 % des rues (le plus souvent près de 5 %, quelques semaines chargées) ralenties de 5 à 15 %. Rarement, une panne (bris mécanique, décision C14) : ${stats.pannes} des ${nominaux.length} cases (${fr(stats.pannesPct)} %), un arrêt de ${HAZARDS.breakdown.minutes[0]} à ${HAZARDS.breakdown.minutes[1]} min (à la minute) au premier pas après ${Math.round(HAZARDS.breakdown.atShare[0] * 100)} à ${Math.round(HAZARDS.breakdown.atShare[1] * 100)} % de la durée du plan nominal, sans travail prévu accompli. La pause de ${COSTS.pause.seconds / 60} min est du travail prévu, pas un aléa : le plan la place à ${COSTS.pause.plannedAfterH} h 00 de tournée, l'équipe la prend entre 2 h 45 et 3 h 15 selon la semaine. Vidage : 12 min sur place.
+- **Panne de la matinée de démo (choix délibéré)** : la panne est tirée de la graine de la case avec un sel à part (\`HAZARDS.breakdown.salt\` = ${HAZARDS.breakdown.salt}), sans toucher aux autres aléas. Ce sel a été choisi parmi les premiers qui donnent 3,5 à 7 % de cases en panne et une seule panne le mardi de la case ${caseDemo}, celle de la journée de démo documentée (mardi 24 novembre 2026, preuves et vidéo), commencée entre 8 h 20 et 9 h 40 sur une équipe d'ordures visible dans « Aujourd'hui » : ${demo.join(" ; ") || "aucune"}, avec la neige de la nuit. Le retard se déclare au début de la panne et dure jusqu'à la fin de la tournée.
 - **Rotation des semaines** : on compte les semaines sans interruption depuis le lundi 1er janvier 2024 (heure locale), et la graine d'une semaine est celle de ce compte modulo ${ROTATION} ; la parité du recyclage est ce compte modulo 2. Un numéro de semaine ISO ferait se suivre deux semaines de même case au passage d'une année de 53 semaines (2026 en a 53). Les fichiers portent les ${ROTATION} cases (recyclage : les 4 de sa parité). La semaine en cours prend la case de la date réelle, et l'historique les semaines précédentes, avec des libellés relatifs (« cette semaine », « semaine dernière », « il y a 3 semaines »).
 - **Historique** : chaque case, telle qu'elle s'est passée, sans neige : totaux (km, km à vide, durée, vidages, bacs, carburant et CO₂ estimés) et retours, chaque bac oublié ayant eu son retour en chemin, décidé ${RETOUR_APRES_MIN} min après le passage (au plus tard au départ du dernier vidage) et fait au point du parcours restant le plus proche du bac. Le client rejoue une semaine depuis le parcours, la graine et les retours.
-- **Résumé** (\`resume.json\`) : pour chaque case, sans retour : départ et fin prévue (minutes depuis minuit), bacs oubliés (rue, passage, minutes qu'ajoute un retour), première rue fermée et sa fenêtre, fenêtres de vidage ; et les mêmes moments avec la neige de chaque combinaison des zones qui ralentissent la tournée. Plus la fin du parcours nominal, sans aucun aléa (ni ralentissement, ni fermeture, ni bac oublié), avec la pause de ${COSTS.pause.seconds / 60} min prévue à ${COSTS.pause.plannedAfterH} h 00 de tournée (décision C12), sans neige et avec chaque combinaison : c'est le plan du répartiteur, qui tient compte de la neige connue à 7 h ; une tournée est en retard quand la fin projetée de son exécution le dépasse de plus de ${COSTS.lateAlertMinutes} min (${fr(retards)} % des cases sans neige ni retour). Les alertes et l'accueil le lisent sans charger \`rues.json\`.
+- **Résumé** (\`resume.json\`) : pour chaque case, sans retour : départ et fin prévue (minutes depuis minuit), bacs oubliés (rue, passage, minutes qu'ajoute un retour), première rue fermée et sa fenêtre, fenêtres de vidage ; et les mêmes moments avec la neige de chaque combinaison des zones qui ralentissent la tournée. Plus la fin du parcours nominal, sans aucun aléa (ni ralentissement, ni fermeture, ni bac oublié), avec la pause de ${COSTS.pause.seconds / 60} min prévue à ${COSTS.pause.plannedAfterH} h 00 de tournée (décision C12), sans neige et avec chaque combinaison : c'est le plan du répartiteur, qui tient compte de la neige connue à 7 h ; une tournée est en retard quand la fin projetée de son exécution le dépasse de plus de ${COSTS.lateAlertMinutes} min (${fr(retards)} % des cases sans neige ni retour, ${retardsSansPanne ? `dont ${retardsSansPanne} sans panne` : "toutes sur une panne : les autres aléas d'une semaine restent sous ce seuil"}). Les alertes et l'accueil le lisent sans charger \`rues.json\`.
 - **Identifiants des bacs oubliés** : « tournée:arête:côté » (par exemple \`mar-ord-7:5722:L\`), où l'arête est son **indice** dans \`rues.json\` (et non l'\`IdRte\` d'AQréseau) et le côté L (gauche) ou R (droite) dans le sens de l'arête, de a vers b. Régénérer \`rues.json\` change ces indices : \`tournees.json\` et \`resume.json\` doivent alors être régénérés avec lui (\`npm run collecte:data\`).
 - **Carburant et CO₂ (estimation)** : ${fr(COSTS.fuel.litresPerKm, 2)} L par km roulé, plus ${fr(COSTS.fuel.litresPerHour)} L par heure de collecte, de vidage ou de pause ; ${fr(COSTS.co2KgPerLitre, 2)} kg de CO₂ par litre.
-- **Écart de l'exécution au planifié** (plan nominal, pause prévue comprise ; ${stats.executions} exécutions de l'historique) : médiane ${fr(stats.ecartMedianMin)} min, de ${fr(stats.ecartMinMin)} à ${fr(stats.ecartMaxMin)} min ; exécution la plus longue ${fr(stats.dureeMaxH, 2)} h.
+- **Écart de l'exécution au planifié** (plan nominal, pause prévue comprise ; ${stats.executions} exécutions de l'historique) : médiane ${fr(stats.ecartMedianMin)} min, de ${fr(stats.ecartMinMin)} à ${fr(stats.ecartMaxMin)} min ; sans panne, au plus ${fr(stats.ecartMaxSansPanneMin)} min ; exécution la plus longue ${fr(stats.dureeMaxH, 2)} h. Bornes de la décision C5 : médiane au plus 25 min, écart au plus 60 min, exécution au plus 9 h ; elles tiennent, sauf l'écart d'une exécution en panne, que la panne peut porter jusqu'à 60 + ${HAZARDS.breakdown.minutes[1]} min.
 
 | Jour | Matière | Semaines | Durée exécutée (historique) | Écart au planifié | Neige de la nuit (toutes ses zones) | CO₂ par exécution |
 |---|---|---|---|---|---|---|

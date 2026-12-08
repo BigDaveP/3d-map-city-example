@@ -112,4 +112,11 @@ export const HAZARDS = {
    */
   pauseSeconds: COSTS.pause.seconds,
   pauseAfterH: [2.75, 3.25] as const,
+  /**
+   * panne (bris mécanique, décision C14) : rare, sur 4 % des exécutions environ ; le camion s'arrête de
+   * 30 à 60 min (à la minute) au premier pas après une part de 15 à 85 % de la durée de son plan nominal.
+   * Tirée de la graine avec un sel à part (`salt`), sans toucher aux autres tirages ; le sel est choisi
+   * pour que la matinée de démo documentée ait sa panne (voir data/collecte/SOURCE.md).
+   */
+  breakdown: { chance: 0.04, minutes: [30, 60] as const, atShare: [0.15, 0.85] as const, salt: 40 },
 };

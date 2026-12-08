@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
-import { co2Kg, COSTS, fuelLitres, type Stream, type TruckType } from "../src/lib/collecte/costs";
+import { co2Kg, COSTS, fuelLitres, HAZARDS, type Stream, type TruckType } from "../src/lib/collecte/costs";
+import { collecteAlerts, toursOn } from "../src/lib/collecte/alerts";
 import { decodeGraph, type DirEdge, type RawRues } from "../src/lib/collecte/graph";
 import { cityRoute, requiredArcs } from "../src/lib/collecte/optimize";
 import {
+  breakdownOf,
   daySetOf,
   nominalFor,
   packSteps,
@@ -385,21 +387,27 @@ test("tournees.json : une case de l'historique se rejoue à l'identique, sans re
   }
 });
 
-test("exécutions plausibles (C5) : écart au planifié médian ≤ 25 min, max ≤ 60 min, aucune au-delà de 9 h", () => {
+test("exécutions plausibles (C5, C14) : écart au planifié médian ≤ 25 min, max ≤ 60 min (60 + 60 avec une panne), aucune au-delà de 9 h", () => {
   const gaps: number[] = [];
+  const withBreakdown: number[] = [];
   let longest = 0;
   for (const h of history) {
     const run = h.replay();
     assert.equal(Math.round(run.totals.seconds), h.slot.totals.seconds, `${h.tour.id} case ${h.k}`);
     assert.equal(run.totals.seconds, (run.end - run.start) / 1000, `${h.tour.id} case ${h.k} : retours en chemin`);
     // contre le plan nominal, pause prévue comprise (C12)
-    gaps.push((run.totals.seconds - h.tour.route.seconds - COSTS.pause.seconds) / 60);
+    const gap = (run.totals.seconds - h.tour.route.seconds - COSTS.pause.seconds) / 60;
+    (run.breakdown ? withBreakdown : gaps).push(gap);
     longest = Math.max(longest, run.totals.seconds / 3600);
   }
+  const all = [...gaps, ...withBreakdown].sort((a, b) => a - b);
   gaps.sort((a, b) => a - b);
-  const median = gaps[Math.floor(gaps.length / 2)];
+  const median = all[Math.floor(all.length / 2)];
   assert.ok(median <= 25, `écart médian ${median.toFixed(1)} min`);
-  assert.ok(gaps.at(-1)! <= 60, `écart max ${gaps.at(-1)!.toFixed(1)} min`);
+  assert.ok(gaps.at(-1)! <= 60, `écart max sans panne ${gaps.at(-1)!.toFixed(1)} min`);
+  // une panne ajoute 30 à 60 min d'arrêt : au plus 60 + 60
+  assert.ok(Math.max(...withBreakdown) <= 60 + HAZARDS.breakdown.minutes[1], `écart max avec une panne ${Math.max(...withBreakdown).toFixed(1)} min`);
+  assert.ok(withBreakdown.length > 0, "l'historique a des pannes");
   assert.ok(gaps[0] > 0, "l'exécution n'est jamais plus courte que le planifié");
   assert.ok(longest <= 9, `exécution la plus longue ${longest.toFixed(2)} h`);
 });
@@ -555,9 +563,12 @@ test("nominalFor : concorde avec le parcours nominal rejoué, sans neige et avec
   }
 });
 
-test("retards (C6, C12) : la pause prévue au plan, les aléas seuls restent sous 20 min ; des retours planifiés peuvent faire passer le seuil", () => {
+test("retards (C6, C12, C14) : sans panne, les aléas seuls restent sous 20 min ; une panne met en retard ; des retours planifiés peuvent faire passer le seuil", () => {
   for (const zones of [null, ["A"], ["A", "B"], ["A", "B", "C"]] as (ZoneId[] | null)[]) {
-    const gaps = resumeSlots.map((c) => plannedFor(c.entry, c.rt.snowZones, zones).endMin - nominalFor(c.entry, c.rt.snowZones, zones));
+    const plans = resumeSlots.map((c) => ({ p: plannedFor(c.entry, c.rt.snowZones, zones), nominal: nominalFor(c.entry, c.rt.snowZones, zones) }));
+    // une panne de 30 à 60 min fait passer le seuil, quelle que soit la neige
+    for (const { p, nominal } of plans.filter((x) => x.p.breakdown)) assert.ok(p.endMin - nominal > COSTS.lateAlertMinutes, `panne sans retard : ${(p.endMin - nominal).toFixed(1)} min`);
+    const gaps = plans.filter((x) => !x.p.breakdown).map(({ p, nominal }) => p.endMin - nominal);
     // l'exécution n'est pas en avance sur le plan nominal, pause comprise (à une minute près : un bac oublié
     // raccourcit un passage), et ses aléas seuls ne la mettent jamais en retard
     assert.ok(Math.min(...gaps) > -1, `neige ${zones?.join("") ?? "aucune"} : ${Math.min(...gaps).toFixed(1)} min`);
@@ -566,4 +577,73 @@ test("retards (C6, C12) : la pause prévue au plan, les aléas seuls restent sou
   // avec tous ses retours planifiés, une case peut passer le seuil : l'alerte reste atteignable
   const withReturns = resumeSlots.filter((c) => c.entry.plannedEndMin + c.entry.hazards.bins.reduce((v, b) => v + b.returnMin, 0) - c.entry.nominalEndMin > COSTS.lateAlertMinutes);
   assert.ok(withReturns.length >= 1, "aucune case ne peut passer en retard");
+});
+
+test("panne (C14) : 30 des 600 cases (5 %), arrêt de 30 à 60 min sans travail prévu, toutes en retard", () => {
+  const broken = resumeSlots.filter((c) => c.entry.hazards.breakdown);
+  assert.equal(resumeSlots.length, 600);
+  assert.equal(broken.length, 30);
+  const late = resumeSlots.filter((c) => c.entry.plannedEndMin - c.entry.nominalEndMin > COSTS.lateAlertMinutes);
+  assert.deepEqual(late.map((c) => `${c.tour.id}#${c.slot}`), broken.map((c) => `${c.tour.id}#${c.slot}`));
+  const pct = (100 * late.length) / resumeSlots.length;
+  assert.ok(pct >= 3 && pct <= 8, `${pct} % en retard`);
+  for (const c of broken.slice(0, 6)) {
+    const run = c.run();
+    const legs = run.legs.filter((l) => l.halt === "panne");
+    assert.equal(legs.length, 1, c.tour.id);
+    const [leg] = legs;
+    assert.deepEqual(run.breakdown, [leg.t0, leg.t1]);
+    const min = (leg.t1 - leg.t0) / 60_000;
+    assert.ok(Number.isInteger(min) && min >= 30 && min <= 60, `${min} min`);
+    assert.equal(leg.work, 0, "une panne n'accomplit aucun travail prévu");
+    assert.equal(positionAt(g, run, (leg.t0 + leg.t1) / 2).state, "panne");
+    // sans aléa, aucune panne
+    assert.equal(c.run({ slowZones: null, hazards: false }).breakdown, null);
+    // la panne ne change aucun autre tirage de la graine
+    const salt = HAZARDS.breakdown.salt;
+    try {
+      (HAZARDS.breakdown as { salt: number }).salt = salt + 1;
+      const other = c.run();
+      assert.deepEqual([other.forgotten, other.blocked, other.closure], [run.forgotten, run.blocked, run.closure]);
+    } finally {
+      (HAZARDS.breakdown as { salt: number }).salt = salt;
+    }
+  }
+  // tirage : rare, borné, et sans panne pour une graine qui n'en tire pas
+  let n = 0;
+  for (let seed = 0; seed < 20_000; seed++) {
+    const b = breakdownOf(seed, 6 * 3600);
+    if (!b) continue;
+    n++;
+    assert.ok(b.afterS >= 0.15 * 6 * 3600 && b.afterS <= 0.85 * 6 * 3600);
+    assert.ok(b.seconds >= 30 * 60 && b.seconds <= 60 * 60 && b.seconds % 60 === 0);
+  }
+  assert.ok(n / 20_000 > 0.03 && n / 20_000 < 0.05, `${n} pannes sur 20 000`);
+});
+
+test("matinée de démo (C14) : mar-ord-3 tombe en panne à 9 h 21, en retard dès ce moment et jusqu'à la fin de sa tournée", () => {
+  const at = (hhmm: string) => atHour(day, hhmm);
+  const late = (t: number) => toursOn(t, [], resumeData, snowSlowZones(t, [])).filter((x) => x.lateSince !== null && t >= x.lateSince && t < x.end);
+  const x = toursOn(at("10:00"), [], resumeData, snowSlowZones(at("10:00"), [])).find((y) => y.id === "mar-ord-3")!;
+  assert.ok(x.breakdown, "panne de la matinée de démo");
+  // minutes du résumé au dixième : 9 h 20,8
+  assert.ok(Math.abs(x.breakdown.start - at("09:21")) < 60_000, new Date(x.breakdown.start).toISOString());
+  assert.ok(Math.abs(x.breakdown.minutes - 47) < 1e-6, `${x.breakdown.minutes} min`);
+  assert.equal(x.lateSince, x.breakdown.start, "le retard se déclare au début de la panne");
+  assert.deepEqual(late(at("10:00")).map((y) => y.id), ["mar-ord-3"]);
+  assert.deepEqual(late(at("14:05")).map((y) => y.id), ["mar-ord-3"]);
+  // avant la panne, personne ne la connaît : à l'heure, fin projetée sans elle
+  const before = toursOn(at("09:00"), [], resumeData, snowSlowZones(at("09:00"), [])).find((y) => y.id === "mar-ord-3")!;
+  assert.deepEqual(late(at("09:00")), []);
+  assert.ok(before.lateMin <= COSTS.lateAlertMinutes && Math.abs(x.lateMin - before.lateMin - 47) < 1e-6, `${before.lateMin} → ${x.lateMin}`);
+  assert.ok(Math.abs(before.end - (x.end - 47 * 60_000)) < 1, "fin projetée sans la panne");
+  // l'alerte de la cloche, avec la panne
+  const alert = collecteAlerts(at("10:00"), [], resumeData, snowSlowZones(at("10:00"), [])).find((a) => a.id === "collecte-retard-mar-ord-3")!;
+  assert.equal(alert.at, x.breakdown.start);
+  assert.match(alert.detail, /panne de 47 min à 9 h 21/);
+  // en direct : le camion est arrêté à 10 h 00 (exécution du jour, neige de la nuit comprise)
+  const c = resumeSlots.find((y) => y.tour.id === "mar-ord-3" && y.slot === weekSlot(SCENARIO_DAY))!;
+  const run = simulateRun(g, c.route, seven, weekSeed("mar-ord-3", SCENARIO_DAY), { slowZones: snowSlowZones(at("10:00"), []), returns: [] });
+  assert.equal(positionAt(g, run, at("10:00")).state, "panne");
+  assert.ok(Math.abs(run.breakdown![0] - x.breakdown.start) < 3_000 && Math.abs(run.breakdown![1] - x.breakdown.end) < 3_000, "même panne que le résumé (au dixième de minute)");
 });

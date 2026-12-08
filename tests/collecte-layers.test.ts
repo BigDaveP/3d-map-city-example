@@ -40,7 +40,7 @@ function fakeMap() {
 
 /** Tronçon de parcours factice : arête e, de t0 à t1 (min après 7 h), service ou non. */
 const leg = (e: number, m0: number, m1: number, serving: boolean, halt?: "vidage" | "pause"): Leg => ({ t0: at("07:00") + m0 * 60_000, t1: at("07:00") + m1 * 60_000, de: { e, dir: 1 }, serving, side: serving ? "LR" : undefined, fill0: 0, fill1: 0, halt, work: (m1 - m0) * 60 });
-const fakeRun = (legs: Leg[]): Run => ({ tourId: "t", start: legs[0].t0, end: legs[legs.length - 1].t1, legs, forgotten: [], blocked: [], closure: null, totals: { km: 0, deadKm: 0, seconds: 0, dumps: 0, bins: 0, litres: 0, co2: 0 } });
+const fakeRun = (legs: Leg[]): Run => ({ tourId: "t", start: legs[0].t0, end: legs[legs.length - 1].t1, legs, forgotten: [], blocked: [], closure: null, breakdown: null, totals: { km: 0, deadKm: 0, seconds: 0, dumps: 0, bins: 0, litres: 0, co2: 0 } });
 
 test("streetStates : faite après son dernier passage de service, en cours dès le premier, à faire avant ; rues roulées à vide ignorées", () => {
   // arête 1 servie de 7 h 10 à 7 h 12 ; arête 2 : un côté à 7 h 20, l'autre (autre tournée) à 8 h 00 ; arête 3 à vide

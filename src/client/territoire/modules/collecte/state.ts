@@ -127,5 +127,6 @@ export const STATE_LABEL: Record<TruckPosition["state"], string> = {
   collecte: "En collecte",
   vidage: "Au site de dépôt",
   pause: "À l'arrêt",
+  panne: "En panne",
   fini: "Tournée terminée",
 };

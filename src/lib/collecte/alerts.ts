@@ -10,10 +10,11 @@
  *   (action « retour » déjà posée à t, `actionsUpTo`). Les vidages et passages qui suivent la décision
  *   d'un retour sont décalés d'autant. Un retour décidé avant le passage signalé du camion sur le bac
  *   (à une minute près) ne compte pas, comme dans `simulateRun`.
+ * - Panne (C14) : la fin projetée ne la compte qu'à partir de son début ; avant, personne ne la connaît.
  * - En retard (décisions C6, C12) : fin projetée plus de 20 min (`COSTS.lateAlertMinutes`) après la fin
  *   du plan nominal, pause prévue comprise, avec la même neige (`nominalFor`). L'alerte est datée du moment où la tournée devient
- *   en retard (C7) : le départ, ou la décision du retour qui fait passer le seuil ; elle dure jusqu'à la
- *   fin projetée.
+ *   en retard (C7) : le départ, le début d'une panne, ou la décision du retour qui fait passer le seuil ;
+ *   elle dure jusqu'à la fin projetée.
  * - Bacs oubliés (décision C8) : une seule alerte pour la journée, « 18 bacs oubliés signalés dans 11
  *   tournées (simulé) », du premier passage du camion sur un bac oublié jusqu'à minuit ; elle compte les
  *   bacs passés sans retour planifié et leurs tournées, et disparaît à 0. Focus : la liste des bacs
@@ -61,8 +62,10 @@ export interface TourToday {
   planEnd: number;
   /** écart de la fin projetée au plan (min) */
   lateMin: number;
-  /** instant où l'écart a dépassé 20 min (départ, ou décision d'un retour) ; null : à l'heure */
+  /** instant où l'écart a dépassé 20 min (départ, début d'une panne, ou décision d'un retour) ; null : à l'heure */
   lateSince: number | null;
+  /** panne (C14) : début et fin de l'arrêt, et minutes ; null sans panne. Connue de tous dès son début. */
+  breakdown: { start: number; end: number; minutes: number } | null;
   /** la neige de la nuit retarde son plan (min, 0 sans neige utile) */
   snowMin: number;
   /** vidages [début, fin] ; le dernier est celui de fin de tournée */
@@ -105,25 +108,31 @@ export function toursOn(t: number, actions: readonly EnvAction[], resume: Resume
       const added = (ms: number) => decided.filter((d) => d.at <= ms).reduce((v, d) => v + d.bin.returnMin, 0);
       const shift = (m: number) => at(m) + added(at(m)) * MIN;
       const extra = decided.reduce((v, d) => v + d.bin.returnMin, 0);
-      const lateMin = plan.endMin + extra - nominal;
-      // en retard dès le départ (aléas de la semaine), ou à la décision du retour qui fait passer le seuil
+      // panne (C14) : comptée dans la fin projetée seulement à partir de son début
+      const bd = plan.breakdown ? { start: at(plan.breakdown[0]), end: at(plan.breakdown[1]), minutes: plan.breakdown[1] - plan.breakdown[0] } : null;
+      const unknown = bd && t < bd.start ? bd.minutes : 0;
+      const lateMin = plan.endMin - unknown + extra - nominal;
+      // en retard dès le départ (aléas de la semaine), au début d'une panne, ou à la décision du retour qui
+      // fait passer le seuil, dans l'ordre où ils arrivent
       let lateSince: number | null = null;
-      let gap = plan.endMin - nominal;
+      let gap = plan.endMin - (bd?.minutes ?? 0) - nominal;
       if (gap > COSTS.lateAlertMinutes) lateSince = at(s.plannedStartMin);
-      for (const d of decided) {
+      const events = [...decided.map((d) => ({ at: d.at, min: d.bin.returnMin })), ...(bd ? [{ at: bd.start, min: bd.minutes }] : [])].sort((a, b) => a.at - b.at);
+      for (const ev of events) {
         if (lateSince !== null) break;
-        gap += d.bin.returnMin;
-        if (gap > COSTS.lateAlertMinutes) lateSince = d.at;
+        gap += ev.min;
+        if (gap > COSTS.lateAlertMinutes) lateSince = ev.at;
       }
       out.push({
         id: tour.id,
         stream: ds.stream,
         crew: crewOf(tour.id),
         start: at(s.plannedStartMin),
-        end: at(plan.endMin) + extra * MIN,
+        end: at(plan.endMin) + (extra - unknown) * MIN,
         planEnd: at(nominal),
         lateMin,
         lateSince,
+        breakdown: bd,
         snowMin: nominal - s.nominalEndMin,
         dumps: plan.dumps.map(([a, b]): [number, number] => [shift(a), shift(b)]),
         bins: s.hazards.bins.map((b, i) => ({ id: b.id, street: b.street, pass: shift(plan.passMin[i]), returnAt: decided.find((d) => d.bin.id === b.id)?.at ?? null })),
@@ -203,7 +212,7 @@ export function collecteAlerts(t: number, actions: readonly EnvAction[], resume:
         env: "collecte",
         severity: "attention",
         title: `Tournée ${x.id} en retard de ${lateMinutes(x.lateMin)} min`,
-        detail: `${x.crew} · ${x.stream} : fin prévue vers ${clock(day, x.end)}, plan ${clock(day, x.planEnd)} (Simulation).`,
+        detail: `${x.crew} · ${x.stream} : ${x.breakdown && t >= x.breakdown.start ? `panne de ${Math.round(x.breakdown.minutes)} min à ${clock(day, x.breakdown.start)} ; ` : ""}fin prévue vers ${clock(day, x.end)}, plan ${clock(day, x.planEnd)} (Simulation).`,
         at: x.lateSince,
         focus: { env: "collecte", kind: "tour", id: x.id },
       });

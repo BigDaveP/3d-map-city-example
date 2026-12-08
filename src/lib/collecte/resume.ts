@@ -95,6 +95,8 @@ export interface ResumeTimes {
   dumps: [startMin: number, endMin: number][];
   /** passage du camion sur chaque bac oublié, dans l'ordre de `hazards.bins` */
   passMin: number[];
+  /** panne (C14) : début et fin de l'arrêt ; absente sans panne */
+  breakdown?: [startMin: number, endMin: number];
 }
 
 /**
@@ -112,6 +114,8 @@ export interface ResumeSlot {
     closure: [startMin: number, endMin: number] | null;
     /** bacs oubliés : rue, passage du camion, et minutes qu'ajoute un retour décidé à ce passage */
     bins: { id: string; street: string; passMin: number; returnMin: number }[];
+    /** panne (C14) : début et fin de l'arrêt, sans neige ; absente sans panne */
+    breakdown?: [startMin: number, endMin: number];
   };
   dumps: [startMin: number, endMin: number][];
   /**
@@ -150,11 +154,15 @@ export function snowKey(slowZones: readonly ZoneId[] | null, snowZones: readonly
 /**
  * Exécution prévue d'une tournée (décision C5) : fin, vidages et passages sur les bacs oubliés, aléas
  * de la case compris, avec la neige de la nuit connue à 7 h (`snowSlowZones`). C'est la projection de
- * l'exécution en direct sans retour ; « en retard » se mesure contre `nominalFor` (C6).
+ * l'exécution en direct sans retour, panne comprise (C14 ; `toursOn` ne la compte qu'à partir de son
+ * début) ; « en retard » se mesure contre `nominalFor` (C6).
  */
 export function plannedFor(slot: ResumeSlot, snowZones: readonly ZoneId[], slowZones: readonly ZoneId[] | null): ResumeTimes {
   const key = snowKey(slowZones, snowZones);
-  return key ? slot.snow[key] : { endMin: slot.plannedEndMin, dumps: slot.dumps, passMin: slot.hazards.bins.map((b) => b.passMin) };
+  if (key) return slot.snow[key];
+  const base: ResumeTimes = { endMin: slot.plannedEndMin, dumps: slot.dumps, passMin: slot.hazards.bins.map((b) => b.passMin) };
+  if (slot.hazards.breakdown) base.breakdown = slot.hazards.breakdown;
+  return base;
 }
 
 /**

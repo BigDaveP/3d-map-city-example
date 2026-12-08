@@ -66,7 +66,7 @@ export interface Leg {
   side?: Side;
   fill0: number;
   fill1: number;
-  halt?: "vidage" | "pause";
+  halt?: Halt;
   /**
    * Travail prévu accompli pendant ce tronçon (s) : la durée nominale de son pas du parcours (sans aléa
    * ni neige, virage compris, tous ses bacs), d'un vidage (12 min) ou de la pause (15 min) ; un pas
@@ -102,10 +102,15 @@ export interface Run {
   blocked: number[];
   /** fenêtre de fermeture [début, fin) (ms), ou null sans rue fermée */
   closure: [number, number] | null;
+  /** panne (C14) : [début, fin) de l'arrêt (ms), ou null */
+  breakdown: [number, number] | null;
   totals: RunTotals;
 }
 
-export type TruckState = "avant" | "route" | "collecte" | "vidage" | "pause" | "fini";
+/** Arrêt : vidage au site de dépôt, pause prévue, ou panne (aléa rare, C14). */
+export type Halt = "vidage" | "pause" | "panne";
+
+export type TruckState = "avant" | "route" | "collecte" | "vidage" | "pause" | "panne" | "fini";
 
 export interface TruckPosition {
   at: [number, number];
@@ -136,6 +141,21 @@ function hash01(seed: number, n: number): number {
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Panne de la graine `seed` (décision C14), ou null : avec une chance de `HAZARDS.breakdown.chance`,
+ * un arrêt de 30 à 60 min (à la minute) qui commence au premier pas après `afterS` secondes de tournée,
+ * une part de 15 à 85 % de `plannedSeconds` (durée du plan nominal). Tirages sans état, salés à part :
+ * les autres aléas de la graine n'en dépendent pas.
+ */
+export function breakdownOf(seed: number, plannedSeconds: number): { afterS: number; seconds: number } | null {
+  const b = HAZARDS.breakdown;
+  const s = (seed ^ Math.imul(b.salt + 1, 0x27d4eb2f)) >>> 0;
+  if (hash01(s, 0) >= b.chance) return null;
+  const share = b.atShare[0] + (b.atShare[1] - b.atShare[0]) * hash01(s, 1);
+  const minutes = b.minutes[0] + Math.floor(hash01(s, 2) * (b.minutes[1] - b.minutes[0] + 1));
+  return { afterS: share * plannedSeconds, seconds: minutes * 60 };
 }
 
 /** Graine d'une tournée pour une case de la rotation (0 à 7) : FNV-1a de « tournée#case ». */
@@ -177,7 +197,9 @@ const sideBins = (g: Graph, e: number, side: Side) => (side === "L" ? g.edges[e]
  * - de 5 à 25 % des rues (le plus souvent près de 5 %) ralenties de 5 à 15 % (le même facteur à
  *   chaque passage) ;
  * - la pause de 15 min, prévue au plan (décision C12), prise au premier pas après 2 h 45 à 3 h 15 de
- *   tournée selon la semaine.
+ *   tournée selon la semaine ;
+ * - rarement, une panne (C14, `breakdownOf`) : 30 à 60 min d'arrêt, sans travail prévu accompli, à un
+ *   moment de la tournée qui ne dépend que de la durée (comme la pause, quel que soit le parcours).
  * Avec `hazards: false`, aucun de ces aléas : le parcours nominal (C6) que planifie un répartiteur,
  * pause comprise au premier pas après 3 h 00 de tournée (C12) ; sans neige, il dure `Route.seconds`
  * plus la pause (pour une tournée de plus de 3 h).
@@ -280,6 +302,8 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
   let prev: DirEdge | null = null;
   let afterDump = false;
   let paused = false;
+  let broken = false;
+  let breakdown: [number, number] | null = null;
 
   const dumps = new Set(route.dumpAt);
   /** Durée nominale du pas i (s) : sans aléa ni neige, tous ses bacs, virage depuis le pas précédent du parcours. */
@@ -310,11 +334,12 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     prev = de;
     afterDump = false;
   };
-  const halt = (kind: "vidage" | "pause", seconds: number) => {
+  const halt = (kind: Halt, seconds: number) => {
     // au départ (aucun pas encore), le camion se tient au début du premier pas
     const de = prev ?? { e: steps[0].de.e, dir: (-steps[0].de.dir) as 1 | -1 };
     const fill1 = kind === "vidage" ? 0 : fill;
-    legs.push({ t0: clock, t1: clock + seconds * 1000, de, serving: false, fill0: fill, fill1, halt: kind, work: seconds });
+    // une panne n'accomplit aucun travail prévu ; un vidage ou la pause, toute leur durée
+    legs.push({ t0: clock, t1: clock + seconds * 1000, de, serving: false, fill0: fill, fill1, halt: kind, work: kind === "panne" ? 0 : seconds });
     clock += seconds * 1000;
     fill = fill1;
     if (kind === "vidage") afterDump = true;
@@ -355,6 +380,10 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     return best;
   };
 
+  // panne (C14) : à une part de la durée du plan nominal (pas, vidages et pause prévue)
+  const plannedSeconds = steps.reduce((v, _, i) => v + nominalStep(i), 0) + route.dumpAt.length * COSTS.unloadOnSiteSeconds + HAZARDS.pauseSeconds;
+  const failure = on ? breakdownOf(seed, plannedSeconds) : null;
+
   let nextReturn = 0;
   const planned: { bin: { de: DirEdge; side: "L" | "R" }; at: number }[] = [];
   for (let i = 0; i <= steps.length; i++) {
@@ -362,6 +391,11 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     if (i < steps.length && !paused && clock - start >= pauseAfter) {
       halt("pause", HAZARDS.pauseSeconds);
       paused = true;
+    }
+    if (i < steps.length && failure && !broken && clock - start >= failure.afterS * 1000) {
+      breakdown = [clock, clock + failure.seconds * 1000];
+      halt("panne", failure.seconds);
+      broken = true;
     }
     // retours décidés : chacun attend la frontière de son parcours restant la plus proche du bac
     for (; nextReturn < returns.length && returns[nextReturn].at <= clock; nextReturn++) {
@@ -417,6 +451,7 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     forgotten: [...forgotten].map((s) => `${tourId}:${s}`),
     blocked: [...blocked],
     closure,
+    breakdown,
     totals: { km, deadKm, seconds: (clock - start - gapMs) / 1000, dumps: legs.filter((l) => l.halt === "vidage").length, bins, litres, co2: co2Kg(litres) },
   };
 }
@@ -489,7 +524,7 @@ function along(g: Graph, de: DirEdge, f: number): { at: [number, number]; bearin
 /**
  * Position du camion à l'instant t : avant le départ, au début du premier pas (« avant ») ; après la
  * fin, à la fin du dernier (« fini ») ; pendant un arrêt, à l'arrivée de son arête (« vidage »,
- * « pause ») ; sinon sur la géométrie du pas en cours, au prorata du temps (« collecte » ou « route »).
+ * « pause », « panne ») ; sinon sur la géométrie du pas en cours, au prorata du temps (« collecte » ou « route »).
  * En attendant un retour planifié après la fin, le camion est à l'arrêt (« pause »).
  */
 export function positionAt(g: Graph, run: Run, t: number): TruckPosition {

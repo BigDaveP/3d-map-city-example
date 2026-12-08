@@ -205,7 +205,7 @@ function runOf(parts: { from: number; to: number; work?: number; pause?: boolean
     return leg;
   });
   const end = parts[parts.length - 1].to;
-  return { tourId: "x", start: s, end: s + end * MIN, legs, forgotten: [], blocked: [], closure: null, totals: { km: 0, deadKm: 0, seconds: end * 60, dumps: 0, bins: 0, litres: 0, co2: 0 } };
+  return { tourId: "x", start: s, end: s + end * MIN, legs, forgotten: [], blocked: [], closure: null, breakdown: null, totals: { km: 0, deadKm: 0, seconds: end * 60, dumps: 0, bins: 0, litres: 0, co2: 0 } };
 }
 
 /** Une exécution décalée de `min` minutes : le même parcours, parti plus tard (ou attendu au départ). */
