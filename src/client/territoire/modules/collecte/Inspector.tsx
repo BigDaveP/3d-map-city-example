@@ -93,6 +93,9 @@ function WeekChart({ bars, plan, week, title }: { bars: WeekBar[]; plan: number;
   );
 }
 
+/** Heure à la minute la plus proche (comme l'alerte de la cloche) : la panne du résumé est au dixième de minute. */
+const minuteLabel = (t: number) => hourLabel(Math.round(t / 60_000) * 60_000);
+
 function TourCard({ m, v, t }: { m: CollecteModel; v: TruckView; t: number }) {
   const { week } = useCollecteSel();
   const actions = useTerritoire((s) => s.actions);
@@ -112,7 +115,7 @@ function TourCard({ m, v, t }: { m: CollecteModel; v: TruckView; t: number }) {
   let status: string;
   if (v.pos.state === "avant") status = STATE_LABEL.avant;
   else if (v.pos.state === "fini") status = `Tournée terminée à ${hourLabel(v.run.end)}`;
-  else if (v.pos.state === "panne" && v.run.breakdown) status = `Panne — arrêt ${breakdownMinutes(v)} min, reprise vers ${hourLabel(v.run.breakdown[1])} · ${progressLine(v)}`;
+  else if (v.pos.state === "panne" && v.run.breakdown) status = `Panne — arrêt ${breakdownMinutes(v)} min, reprise vers ${minuteLabel(v.run.breakdown[1])} · ${progressLine(v)}`;
   else status = `${STATE_LABEL[v.pos.state]} · ${progressLine(v)}`;
   const T = sel.totals;
   // chiffres de la semaine choisie : ceux d'aujourd'hui sont une prévision tant que la tournée roule
@@ -135,7 +138,7 @@ function TourCard({ m, v, t }: { m: CollecteModel; v: TruckView; t: number }) {
           {x.breakdown && t >= x.breakdown.start && (
             <>
               {" "}
-              · panne de <span className="aq-num">{Math.round(x.breakdown.minutes)}</span> min à <span className="aq-num">{hourLabel(x.breakdown.start)}</span> (simulé)
+              · panne de <span className="aq-num">{Math.round(x.breakdown.minutes)}</span> min à <span className="aq-num">{minuteLabel(x.breakdown.start)}</span> (simulé)
             </>
           )}
         </p>
