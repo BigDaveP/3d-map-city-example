@@ -1720,8 +1720,8 @@ async function collecte(b: Browser) {
   check("focus de la cloche : la fiche de la tournée en retard s'ouvre", /^Équipe \d+ · (ordures|recyclage)/.test(focused), focused.split("\n")[0]);
   const text = await p.locator(".cl-panel").innerText().catch(() => "");
   check(
-    "panneau « Collecte » : état des tournées (simulé), mention de simulation, attributions AQréseau et RQA",
-    /camions? en tournée/.test(text) && text.includes("(simulé)") && text.includes("Simulation : camions, tournées") && text.includes("Réseau routier : AQréseau") && text.includes("Adresses : Référentiel québécois des adresses"),
+    "panneau « Collecte » : état des tournées (simulé), une ligne « Simulation · AQréseau et RQA » ; « simulé » visible sur la carte des lenteurs",
+    /camions? en tournée/.test(text) && text.includes("(simulé)") && text.includes("Simulation · AQréseau et RQA (MRNF), CC-BY 4.0") && text.includes("Carte des lenteurs (8 semaines) · simulé"),
     text.slice(0, 160).replace(/\n/g, " | "),
   );
   const attrib = (await p.locator(".maplibregl-ctrl-attrib").textContent().catch(() => "")) ?? "";
@@ -2405,6 +2405,14 @@ async function collecteBins(b: Browser) {
   const before = await binAlerts(p);
   check("cloche : une seule alerte « N bacs oubliés signalés dans N tournées (simulé) »", before.length === 1 && /^\d+ bacs? oubliés? signalés? dans \d+ tournées? \(simulé\)$/.test(before[0]), before.join(" | "));
   const closed = await p.locator('[data-testid="bins"]').evaluate((e) => (e as HTMLDetailsElement).open).catch(() => null);
+  // matin de neige avec des bacs oubliés, 1440 × 860 : le pied compact laisse « Aujourd'hui » lisible
+  const today = await p.evaluate(() => {
+    const body = document.querySelector<HTMLElement>(".cl-today")!.closest<HTMLElement>(".tr-envpanel-body") ?? document.querySelector<HTMLElement>(".cl-panel")!;
+    const r = body.getBoundingClientRect();
+    const rows = [...document.querySelectorAll<HTMLElement>(".cl-today tbody tr:not(.cl-group)")];
+    return { visible: rows.filter((e) => { const q = e.getBoundingClientRect(); return q.top >= r.top - 0.5 && q.bottom <= r.bottom + 0.5; }).length, snow: !!document.querySelector('[data-testid="snow-note"]') };
+  });
+  check("10:30, neige de la nuit et bacs oubliés, 1440 × 860 : « Aujourd'hui » montre au moins 4 tournées sans défiler", today.snow && today.visible >= 4, JSON.stringify(today));
   // l'alerte du jour (focus C8 { collecte, report, bacs }) déplie la liste dans le panneau
   await p.locator(".tr-bell-btn").click();
   await p.locator(".tr-bell-item", { hasText: /oubliés? signalés? dans/ }).click();
@@ -2483,8 +2491,8 @@ async function collecteBins(b: Browser) {
   const slow = await p.evaluate(() => (window as any).__territoire.collecte.slow());
   const legend = await p.locator(".cl-legend").innerText().catch(() => "");
   check(
-    "carte des lenteurs (8 semaines) : rues tracées, des rues lentes, état des rues caché ; légende « ≥ 30 s … » au lieu de « À faire »",
-    slow.on && slow.edges > 100 && slow.slow > 10 && slow.streets === "none" && /≥ 30 s/.test(legend) && !/À faire/.test(legend),
+    "carte des lenteurs (8 semaines) : rues tracées, des rues lentes, état des rues caché ; légende « < 30 s » (gris), « ≥ 30 s … » au lieu de « À faire »",
+    slow.on && slow.edges > 100 && slow.slow > 10 && slow.streets === "none" && /< 30 s/.test(legend) && /≥ 30 s/.test(legend) && !/À faire/.test(legend),
     JSON.stringify({ ...slow, legend: legend.split("\n").slice(0, 4).join(" | ") }),
   );
   await p.waitForTimeout(2000);

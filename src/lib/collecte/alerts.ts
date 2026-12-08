@@ -158,6 +158,19 @@ function clock(day: number, ms: number): string {
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
 }
 
+/**
+ * Neige de la nuit qui ralentit la collecte à l'heure t : les zones ralenties et le nombre de tournées
+ * du jour qui y roulent, de 7 h à 11 h seulement ; null sinon (pas de neige, aucune tournée du jour
+ * dans ces zones, hors de la plage, ou résumé pas encore chargé). L'alerte et la note du panneau
+ * s'en servent toutes deux.
+ */
+export function snowSlowed(t: number, actions: readonly EnvAction[], resume: ResumeData | null, slow: readonly ZoneId[] | null): { zones: ZoneId[]; tours: number } | null {
+  const day = dayStartOf(t);
+  if (!resume || !slow?.length || t < atHour(day, DAY_TIMES.collecteStart) || t >= atHour(day, `${COSTS.snow.untilHour}:00`)) return null;
+  const n = toursOn(t, actions, resume, slow).filter((x) => x.snowMin > 0).length;
+  return n ? { zones: [...slow], tours: n } : null;
+}
+
 /** Alertes de la Collecte à l'heure t (voir l'en-tête) ; aucune avant 7 h ni sans résumé. */
 export function collecteAlerts(t: number, actions: readonly EnvAction[], resume: ResumeData | null, slow: readonly ZoneId[] | null): Alert[] {
   const day = dayStartOf(t);

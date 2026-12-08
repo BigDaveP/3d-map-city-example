@@ -32,6 +32,8 @@ export const ROADS_ATTRIBUTION = "Réseau routier : AQréseau, ministère des Re
 export const ADDRESSES_ATTRIBUTION = "Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0";
 /** Les attributions de la Collecte, en plus du fond de carte (lignes de « À propos » et du contrôle de la carte). */
 export const COLLECTE_ATTRIBUTIONS = [ROADS_ATTRIBUTION, ADDRESSES_ATTRIBUTION] as const;
+/** Ligne courte du pied du panneau de la Collecte (la complète : attribution de la carte, « À propos »). */
+export const COLLECTE_SHORT_ATTRIBUTION = "AQréseau et RQA (MRNF), CC-BY 4.0";
 /**
  * Les deux attributions de la Collecte en une ligne, pour le contrôle d'attribution de la carte : en
  * entier, elles débordent sur deux lignes à 1440 px et passent sous le sélecteur d'environnement. Les

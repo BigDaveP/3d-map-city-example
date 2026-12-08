@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
-import { collecteAlerts, crewOf, forgottenLabel, forgottenOpen, gapLabel, lateMinutes, toursOn } from "../src/lib/collecte/alerts";
+import { collecteAlerts, crewOf, forgottenLabel, forgottenOpen, gapLabel, lateMinutes, snowSlowed, toursOn } from "../src/lib/collecte/alerts";
 import { COSTS } from "../src/lib/collecte/costs";
 import { daySetOf, snowSlowZones, weekSlot, type ResumeData } from "../src/lib/collecte/resume";
 import { allAlerts } from "../src/lib/territoire/alerts";
@@ -205,6 +205,16 @@ test("neige de la nuit : alerte info de 7 h à 11 h, zones nommées", () => {
   assert.deepEqual(snow(at("08:00"), ["A"])?.focus, { env: "collecte", kind: "tour", id: "mar-rec-i-1" });
   // aucune tournée du jour dans la zone C : rien à ralentir, pas d'alerte
   assert.equal(snow(at("08:00"), ["C"]), undefined);
+});
+
+test("snowSlowed : la note de neige du panneau suit l'alerte (de 7 h à 11 h, une tournée du jour ralentie)", () => {
+  assert.deepEqual(snowSlowed(at("08:00"), [], resume, ["A", "B"]), { zones: ["A", "B"], tours: 2 });
+  assert.deepEqual(snowSlowed(at("08:00"), [], resume, ["A"]), { zones: ["A"], tours: 1 });
+  assert.equal(snowSlowed(at("06:30"), [], resume, ["A", "B"]), null, "avant le départ");
+  assert.equal(snowSlowed(at("11:00"), [], resume, ["A", "B"]), null, "après 11 h");
+  assert.equal(snowSlowed(at("08:00"), [], resume, ["C"]), null, "aucune tournée du jour dans la zone C");
+  assert.equal(snowSlowed(at("08:00"), [], resume, null), null);
+  assert.equal(snowSlowed(at("08:00"), [], null, ["A"]), null, "résumé pas encore chargé");
 });
 
 test("allAlerts : la nuit de neige (interdiction de la veille en vigueur) ralentit la collecte du matin", () => {

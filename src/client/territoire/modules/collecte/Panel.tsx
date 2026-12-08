@@ -12,17 +12,18 @@
  *  - « Tournée » : la tournée sélectionnée, la semaine dont le parcours est tracé et sa légende, le choix
  *    du fantôme et « Rejouer la tournée » ; pendant une relecture, ses commandes (`ReplaySection`) ;
  *  - « Optimiser » : l'optimiseur (heuristique, Web Worker) et la comparaison réel / planifié / optimisé ;
- *  - pied : légende des rues (ou de la carte des lenteurs, qui la remplace quand elle est allumée) et
- *    des camions, mention de simulation et attributions.
+ *  - pied, compact pour laisser « Aujourd'hui » visible : légende des rues (ou de la carte des lenteurs,
+ *    qui la remplace quand elle est allumée) et des camions, la bascule de la carte des lenteurs, et une
+ *    ligne : mention de simulation et attribution courte (la complète est dans l'attribution de la carte
+ *    et la page « À propos »).
  */
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { useStore } from "zustand";
-import { forgottenLabel, gapLabel } from "@/lib/collecte/alerts";
+import { forgottenLabel, gapLabel, snowSlowed } from "@/lib/collecte/alerts";
 import { COSTS, type Stream } from "@/lib/collecte/costs";
 import { snowSlowZones } from "@/lib/collecte/resume";
-import { ADDRESSES_ATTRIBUTION, ROADS_ATTRIBUTION } from "@/lib/territoire/about";
-import { atHour, dayStartOf } from "@/lib/territoire/day";
+import { COLLECTE_SHORT_ATTRIBUTION } from "@/lib/territoire/about";
 import { collecteStatus, ENV_REALITY, envHref, hourLabel } from "@/lib/territoire/home";
 import { act } from "../../store";
 import { EnvPanel } from "../../shell/EnvPanel";
@@ -157,6 +158,9 @@ function Legend() {
       </h3>
       {slow ? (
         <ul className="cl-legend-row" aria-label="Carte des lenteurs : temps perdu par rue sur 8 semaines, par rapport à son passage le plus rapide (simulé)">
+          <li>
+            <span className="cl-sw" data-slow={0} aria-hidden="true" /> &lt; {secondsLabel(SLOW_STEPS[0])}
+          </li>
           {SLOW_STEPS.map((x, i) => (
             <li key={x}>
               <span className="cl-sw" data-slow={i + 1} aria-hidden="true" /> ≥ {secondsLabel(x)}
@@ -176,10 +180,6 @@ function Legend() {
           </li>
         </ul>
       )}
-      <label className="cl-check cl-slow-toggle">
-        <input type="checkbox" checked={slow} onChange={(e) => setSlow(e.target.checked)} data-testid="slow-toggle" />
-        Carte des lenteurs (8 semaines)
-      </label>
       <ul className="cl-legend-row" aria-label="Camions">
         <li>
           <span className="cl-dot" aria-hidden="true" /> Camion
@@ -191,34 +191,39 @@ function Legend() {
           <span className="cl-bin-dot" aria-hidden="true" /> Bac oublié
         </li>
       </ul>
-      <p className="cl-sim-note">Simulation : camions, tournées, aléas et bacs par côté de rue</p>
-      <p className="cl-credit">{ROADS_ATTRIBUTION}</p>
-      <p className="cl-credit">{ADDRESSES_ATTRIBUTION}</p>
+      <label className="cl-check cl-slow-toggle">
+        <input type="checkbox" checked={slow} onChange={(e) => setSlow(e.target.checked)} data-testid="slow-toggle" />
+        Carte des lenteurs (8 semaines) · <span className="cl-sim">simulé</span>
+      </label>
+      <p className="cl-credit">
+        <span className="cl-sim-note">Simulation</span> · {COLLECTE_SHORT_ATTRIBUTION}
+      </p>
     </section>
   );
 }
 
 /**
  * Neige de la nuit (spec 5.6, point 5 ; 5.8) : si l'interdiction de la veille était en vigueur, la
- * collecte du matin est ralentie dans ces zones jusqu'à 11 h ; lien vers le Déneigement.
+ * collecte du matin est ralentie dans ces zones jusqu'à 11 h ; lien vers le Déneigement. Montrée comme
+ * l'alerte (`snowSlowed`) : de 7 h à 11 h, et seulement si une tournée du jour roule dans une zone
+ * ralentie. Deux lignes au plus.
  */
 function SnowNote({ t }: { t: number }) {
   const actions = useTerritoire((s) => s.actions);
   const mode = useTerritoire((s) => s.mode);
-  const zones = snowSlowZones(t, actions);
-  if (!zones || t >= atHour(dayStartOf(t), `${COSTS.snow.untilHour}:00`)) return null;
+  const resume = useResume();
+  const s = snowSlowed(t, actions, resume, snowSlowZones(t, actions));
+  if (!s) return null;
   return (
-    <div className="cl-snow" data-testid="snow-note">
-      <p className="cl-snow-t">
-        Neige de la nuit : collecte ralentie ({zones.length > 1 ? "zones" : "zone"} {zones.join(", ")})
-      </p>
-      <p className="cl-hint">
-        Jusqu&apos;à {COSTS.snow.untilHour} h, plans ajustés (simulé) ·{" "}
-        <Link href={envHref("deneigement", mode)} scroll={false}>
-          Voir le Déneigement
-        </Link>
-      </p>
-    </div>
+    <p className="cl-snow" data-testid="snow-note">
+      <b className="cl-snow-t">
+        Neige de la nuit : collecte ralentie ({s.zones.length > 1 ? "zones" : "zone"} {s.zones.join(", ")})
+      </b>{" "}
+      jusqu&apos;à {COSTS.snow.untilHour} h, plans ajustés (simulé) ·{" "}
+      <Link href={envHref("deneigement", mode)} scroll={false}>
+        Voir le Déneigement
+      </Link>
+    </p>
   );
 }
 

@@ -27,8 +27,8 @@
 .cl-review-t { margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink-2); }
 
 /* neige de la nuit : une ligne et son détail, lien vers le Déneigement */
-.cl-snow { display: grid; gap: 1px; padding: 4px 8px; border-left: 3px solid var(--sev-info); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--sev-info-soft); }
-.cl-snow-t { margin: 0; font-size: var(--tr-text-xs); font-weight: 600; line-height: 1.35; color: var(--tr-ink); }
+.cl-snow { margin: 0; padding: 4px 8px; border-left: 3px solid var(--sev-info); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--sev-info-soft); font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink-2); }
+.cl-snow-t { font-weight: 600; color: var(--tr-ink); }
 .cl-snow a { color: var(--tr-accent); font-weight: 500; }
 .cl-snow a:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; border-radius: 2px; }
 
@@ -86,8 +86,8 @@
 .cl-sw-arrow { width: 7px; height: 7px; margin: 0 4px; border-top: 2px solid var(--tr-ink); border-right: 2px solid var(--tr-ink); transform: rotate(45deg); }
 
 /* légende : rues et camions sur deux rangées, mention de simulation et attributions toujours visibles */
-.cl-legend { padding: 8px 16px 12px; }
-.cl-legend-row { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 2px; padding: 0; list-style: none; font-size: var(--tr-text-xs); color: var(--tr-ink); }
+.cl-legend { display: grid; gap: 3px; padding: 6px 16px 8px; }
+.cl-legend-row { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0; list-style: none; font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink); }
 .cl-legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .cl-sw { flex: none; width: 16px; height: 3px; border-radius: 2px; }
 .cl-sw[data-state="todo"] { background: var(--state-off); }
@@ -99,12 +99,14 @@
 /* même symbole que la couche cl-bins : point ambre cerclé de blanc */
 .cl-bin-dot { flex: none; width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; background: var(--sev-attention); box-shadow: 0 0 0 1.5px var(--tr-surface), 0 0 0 2.5px var(--tr-line-strong); }
 /* carte des lenteurs : mêmes jetons que la couche cl-slow */
+.cl-sw[data-slow="0"] { height: 2px; background: var(--state-off); opacity: 0.6; }
 .cl-sw[data-slow="1"] { background: var(--sev-attention); }
 .cl-sw[data-slow="2"] { height: 4px; background: var(--state-active); }
 .cl-sw[data-slow="3"] { height: 5px; background: var(--sev-critique); }
-.cl-slow-toggle { margin: 2px 0 4px; }
-.cl-sim-note { margin: 6px 0 0; font-size: var(--tr-text-xs); font-weight: 500; color: var(--state-simulated); }
-.cl-credit { margin: 4px 0 0; font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink-3); }
+.cl-slow-toggle { margin: 0; }
+.cl-sim { font-weight: 500; color: var(--state-simulated); }
+.cl-sim-note { font-weight: 500; color: var(--state-simulated); }
+.cl-credit { margin: 0; font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink-3); }
 
 /* ---------------------------------------------------------------- fiches des camions */
 .cl-card { display: grid; grid-template-rows: auto auto auto; align-content: center; gap: 1px; margin: 0; padding: 6px 10px; border: 1.5px solid var(--tr-line-strong); border-radius: var(--r-md); background: var(--tr-surface); font-family: var(--tr-font); color: var(--tr-ink); text-align: left; white-space: nowrap; cursor: pointer; }
