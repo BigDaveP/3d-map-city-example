@@ -12,7 +12,9 @@
  *   (HTML-in-Canvas) à 10:30, à 23:30 avec les zones A et B en vigueur (feux allumés en phase haute,
  *   puis basse du clignotement), puis la fiche de la zone A ;
  *   SHOT_DN_METEO_OFF / SHOT_DN_SNOW=chemin.png : Déneigement (classique) à 23:30, météo en panne,
- *   puis jour de neige réel avec avertissement.
+ *   puis jour de neige réel avec avertissement ;
+ *   SHOT_CL_OPT / SHOT_CL_OPTROUTE / SHOT_CL_GHOST=chemin.png : Collecte à 10:00, comparaison après
+ *   l'optimiseur, parcours optimisé tracé, relecture avec le fantôme de la semaine dernière.
  * Chaque page de l'application a son horloge épinglée à 12:00 de la journée de référence
  * (`pin`) : les vérifications ne dépendent pas de l'heure du lancement.
  * Sortie : une ligne OK/ÉCHEC par point de contrôle ; code de sortie 1 si un échec.
@@ -2107,6 +2109,237 @@ async function collecteLive(b: Browser) {
   await ctx2.close();
 }
 
+/** Tournée la plus longue du mardi de référence (149 arcs) : la recherche dure assez pour qu'on change d'environnement pendant. */
+const OPT_TOUR = "mar-ord-7";
+
+/** État de l'optimiseur côté page : workers créés et terminés, messages reçus (même ignorés). */
+const optLog = (p: Page) =>
+  p.evaluate(() => structuredClone((window as any).__collecteOpt ?? { created: 0, terminated: 0, terminatedAt: [], messages: [] }) as { created: number; terminated: number; terminatedAt: number[]; messages: { type: string; id: number; at: number }[] });
+
+/** Nombre de points d'une source GeoJSON de la carte (-1 : source absente). */
+const featureCount = (p: Page, source: string) =>
+  p.evaluate(async (id) => {
+    const src = (window as any).__territoire.map.getSource(id);
+    return src ? ((await src.getData()) as { features: unknown[] }).features.length : -1;
+  }, source);
+
+/**
+ * Optimiseur en Web Worker, comparaison, relecture et course fantôme (spec 5.2, 5.6, 5.8) : un premier
+ * résultat en moins de 1 s, le final en moins de 6 s, la page répond pendant la recherche (la cloche
+ * s'ouvre en moins de 300 ms) ; « Annuler » termine le worker ; relecture avec le fantôme de la semaine
+ * dernière (deux camions, écart en minutes, horloge commune intacte), « Revenir au direct » ; changer
+ * d'environnement pendant une recherche termine le worker (aucun « done » ensuite).
+ */
+async function collecteOptim(b: Browser) {
+  console.log(`\n== /carte/collecte?mode=hic à 10:00 (optimiseur en worker sur ${OPT_TOUR}, comparaison, relecture, course fantôme)`);
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await openCollecte(p, "hic", "10:00");
+  await p.getByRole("button", { name: new RegExp(`tournée ${OPT_TOUR}$`) }).click();
+  await p.locator('[data-testid="optimizer"]').waitFor({ timeout: 5000 });
+  // le worker est créé à la sélection et lit les rues aussitôt (hors du fil principal)
+  await p.waitForFunction(() => (window as any).__collecteOpt?.created >= 1, null, { timeout: 5000 }).catch(() => {});
+  await p.waitForTimeout(1500);
+  const clock0 = await p.evaluate(() => structuredClone((window as any).__territoire.store.getState().clock));
+
+  // clic sur « Optimiser » ; dans la page : premier résultat, cloche ouverte pendant la recherche, résultat final
+  const run = await p.evaluate(
+    () =>
+      new Promise<{ partial: number; done: number; bell: number; bellDuring: boolean; state: string }>((resolve) => {
+        // (pas de fonction nommée ici : la page ne connaît pas l'assistant `__name` de tsx)
+        const go = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="optimizer"] button')].find((x) => x.textContent === "Optimiser")!;
+        const t0 = performance.now();
+        go.click();
+        let partial = -1;
+        let bell = -1;
+        let bellAt = -1;
+        let bellDuring = false;
+        const id = setInterval(() => {
+          const s = document.querySelector<HTMLElement>('[data-testid="opt-status"]');
+          const now = performance.now();
+          if (partial < 0 && s?.dataset.partial !== undefined) {
+            partial = now - t0;
+            bellDuring = s.dataset.state === "running";
+            bellAt = now;
+            document.querySelector<HTMLButtonElement>(".tr-bell-btn")!.click();
+          }
+          if (bellAt >= 0 && bell < 0 && document.querySelector(".tr-bell-pop")) {
+            bell = now - bellAt;
+            document.querySelector<HTMLButtonElement>(".tr-bell-btn")!.click();
+          }
+          if (s?.dataset.state === "done" || s?.dataset.state === "error" || now - t0 > 8000) {
+            clearInterval(id);
+            resolve({ partial, done: now - t0, bell, bellDuring, state: s?.dataset.state ?? "" });
+          }
+        }, 4);
+      }),
+  );
+  check("optimiseur : premier résultat (partiel) en moins de 1 s", run.partial >= 0 && run.partial < 1000, `${Math.round(run.partial)} ms`);
+  check("optimiseur : résultat final en moins de 6 s", run.state === "done" && run.done < 6000, `${run.state} en ${Math.round(run.done)} ms`);
+  check("pendant la recherche, la page répond : la cloche s'ouvre en moins de 300 ms", run.bellDuring && run.bell >= 0 && run.bell < 300, `${Math.round(run.bell)} ms, recherche en cours : ${run.bellDuring}`);
+  const cmp = await p.evaluate(() => {
+    const t = document.querySelector('[data-testid="opt-compare"]');
+    const rows = [...(t?.querySelectorAll("tbody tr") ?? [])].map((r) => ({ key: (r as HTMLElement).dataset.key, cells: [...r.querySelectorAll("td")].map((c) => c.textContent ?? "") }));
+    return { cols: [...(t?.querySelectorAll("thead th") ?? [])].map((x) => x.textContent), rows, text: document.querySelector('[data-testid="optimizer"]')?.textContent ?? "" };
+  });
+  const minutes = (x: string) => {
+    const m = /(\d+) h (\d+)/.exec(x);
+    return m ? +m[1] * 60 + +m[2] : NaN;
+  };
+  const dur = cmp.rows.find((r) => r.key === "seconds")?.cells ?? [];
+  check(
+    "comparaison : réel (cette semaine), planifié, optimisé ; km, km à vide, durée, vidages, virages à gauche, CO₂ ; « heuristique » et « Simulation »",
+    cmp.cols.join("|").replace(/\*/g, "") === "Réel|Planifié|Optimisé" && cmp.rows.map((r) => r.key).join() === "km,deadKm,seconds,dumps,leftTurns,co2" && /heuristique/i.test(cmp.text) && /Simulation/.test(cmp.text),
+    `${cmp.cols.join("|")} ; ${cmp.rows.map((r) => r.key).join()}`,
+  );
+  check("comparaison : des écarts (optimisé − planifié), pas une note ; l'optimisé ne dure pas plus que le planifié", cmp.rows.every((r) => /[−+=]/.test(r.cells[2])) && minutes(dur[2]) <= minutes(dur[1]) && !/score|note/i.test(cmp.text), dur.join(" | "));
+  const traced = await p.evaluate(() => (window as any).__territoire.collecte.optimised());
+  check("carte : parcours optimisé tracé pour la tournée sélectionnée (cl-opt)", traced?.tour === OPT_TOUR && traced.features > 0, JSON.stringify(traced));
+  if (process.env.SHOT_CL_OPT) {
+    await p.locator('[data-testid="opt-compare"]').scrollIntoViewIfNeeded();
+    await p.screenshot({ path: process.env.SHOT_CL_OPT });
+  }
+  if (process.env.SHOT_CL_OPTROUTE) {
+    // le secteur servi du parcours optimisé, de près : réel (encre) et optimisé (accent) côte à côte
+    await p.evaluate(async () => {
+      const map = (window as any).__territoire.map;
+      const fc = (await map.getSource("cl-opt").getData()) as { features: { geometry: { coordinates: [number, number][] }; properties: { serving: boolean } }[] };
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (const f of fc.features) if (f.properties.serving) for (const [x, y] of f.geometry.coordinates) xs.push(x), ys.push(y);
+      map.fitBounds([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], { padding: { left: 360, right: 380, top: 70, bottom: 190 }, duration: 0 });
+    });
+    await p.waitForTimeout(2500);
+    await p.screenshot({ path: process.env.SHOT_CL_OPTROUTE });
+  }
+
+  // « Annuler » : la recherche s'arrête, le worker est terminé, aucun résultat n'arrive ensuite
+  const before = await optLog(p);
+  await p.getByRole("button", { name: "Relancer" }).click();
+  await p.getByRole("button", { name: "Annuler" }).click();
+  const cancelAt = await p.evaluate(() => Date.now());
+  const st = await p.locator('[data-testid="opt-status"]').getAttribute("data-state");
+  await p.waitForTimeout(2500);
+  const after = await optLog(p);
+  const late = after.messages.filter((x) => x.at > cancelAt);
+  check(
+    "« Annuler » : recherche arrêtée (état « idle »), worker terminé, aucun message après, tracé retiré",
+    st === "idle" && after.terminated === before.terminated + 1 && late.length === 0 && (await p.evaluate(() => (window as any).__territoire.collecte.optimised())) === null,
+    JSON.stringify({ st, terminated: [before.terminated, after.terminated], late: late.map((x) => x.type) }),
+  );
+
+  // relecture avec le fantôme de la semaine dernière
+  await p.locator(".cl-tour").scrollIntoViewIfNeeded();
+  await p.locator(".cl-replay-start select").selectOption("w1");
+  await p.getByRole("button", { name: "Rejouer la tournée" }).click();
+  await p.locator('[data-testid="replay"]').waitFor({ timeout: 5000 });
+  await p.waitForTimeout(400);
+  const live0 = await featureCount(p, "cl-trucks");
+  const rp = await p.evaluate(() => (window as any).__territoire.collecte.replay());
+  check("relecture : deux camions (rejoué et fantôme de la semaine dernière), camions en direct cachés", rp.active && rp.dots === 2 && rp.ghost?.week === 1 && (await featureCount(p, "cl-replay")) === 2 && live0 === 0, JSON.stringify({ ...rp, live: live0 }));
+  // au milieu de la tournée, en pause : un écart en minutes, dans le panneau et sur la fiche du camion rejoué
+  await p.getByRole("button", { name: "Mettre la relecture en pause" }).click();
+  const [lo, hi] = await p.evaluate(() => {
+    const r = document.querySelector<HTMLInputElement>(".cl-replay-range")!;
+    return [+r.min, +r.max];
+  });
+  await p.locator(".cl-replay-range").fill(String(Math.round(lo + (hi - lo) * 0.55)));
+  await p.waitForTimeout(2600);
+  const gap = await p.evaluate(() => ({
+    panel: document.querySelector('[data-testid="replay-gap"]')?.textContent ?? "",
+    n: Number(document.querySelector<HTMLElement>('[data-testid="replay-gap"]')?.dataset.gap),
+    time: document.querySelector('[data-testid="replay-time"]')?.textContent ?? "",
+    head: document.querySelector("#cl-replay-h")?.textContent ?? "",
+    card: document.querySelector('[data-panel="truck:relecture"] .cl-card-fig')?.textContent ?? null,
+    cards: document.querySelectorAll('[data-panel^="truck:"]').length,
+    frise: document.querySelector(".aq-timeline .cl-tl-replay")?.textContent ?? "",
+    hook: (window as any).__territoire.collecte.replay(),
+  }));
+  check(
+    "écart au fantôme en minutes dans le panneau (« en avance / en retard de N min » ou « à égalité »)",
+    Number.isFinite(gap.n) && (gap.n === 0 ? /À égalité/.test(gap.panel) : new RegExp(`en (avance|retard) de ${Math.abs(gap.n)} min`).test(gap.panel)) && Math.abs(Math.round(gap.hook.gapMin) - gap.n) <= 1,
+    gap.panel,
+  );
+  check("fiche du camion rejoué : seule fiche dans la scène, écart en minutes mis en avant", gap.cards === 1 && !!gap.card && /^([+−]\d+ min|à égalité)$/.test(gap.card), `${gap.cards} fiche(s), « ${gap.card} »`);
+  check("heure de la relecture : une heure du jour (« 9 h 42 ») et la semaine, jamais une date ; frise « Relecture · … »", /^\d{1,2} h \d{2}$/.test(gap.time) && gap.head === "Relecture · cette semaine" && gap.frise === "Relecture · cette semaine", `${gap.time} · ${gap.head} · frise « ${gap.frise} »`);
+  // clavier : lecture au clavier, vitesse
+  await p.getByRole("button", { name: "Reprendre la relecture" }).focus();
+  await p.keyboard.press("Space");
+  await p.getByRole("group", { name: "Vitesse de la relecture" }).getByRole("button", { name: "1 h/s" }).click();
+  await p.waitForTimeout(500);
+  const kb = await p.evaluate(() => (window as any).__territoire.collecte.replay());
+  check("commandes au clavier : Espace relance la lecture, vitesse 1 h/s", kb.playing === true && kb.speed === 60, JSON.stringify({ playing: kb.playing, speed: kb.speed }));
+  if (process.env.SHOT_CL_GHOST) {
+    await p.getByRole("button", { name: "Mettre la relecture en pause" }).click();
+    await p.locator(".cl-replay-range").fill(String(Math.round(lo + (hi - lo) * 0.4)));
+    await p.waitForTimeout(2600);
+    await p.screenshot({ path: process.env.SHOT_CL_GHOST });
+  }
+  const clock1 = await p.evaluate(() => structuredClone((window as any).__territoire.store.getState().clock));
+  check("la relecture ne déplace pas l'horloge commune (égalité profonde)", JSON.stringify(clock1) === JSON.stringify(clock0), `${JSON.stringify(clock0)} → ${JSON.stringify(clock1)}`);
+  await p.getByRole("button", { name: "Revenir au direct" }).click();
+  await p.waitForTimeout(800);
+  const back = await trucksState(p);
+  const rp2 = await p.evaluate(() => (window as any).__territoire.collecte.replay());
+  check("« Revenir au direct » : relecture effacée, camions en direct rendus (points et fiches)", !rp2.active && (await featureCount(p, "cl-replay")) === 0 && back.dots === back.onDuty && back.onDuty >= 8 && !back.cards.includes("truck:relecture"), JSON.stringify({ ...back, cards: back.cards.length }));
+
+  // changement d'environnement pendant une recherche : le worker est terminé au changement d'URL (le
+  // module démonté disparaît dans le même rendu), aucun « done » n'arrive ensuite
+  await p.locator(".tr-switcher-btn").click();
+  const dialog = p.getByRole("dialog", { name: "Changer d'environnement" });
+  await dialog.waitFor({ timeout: 5000 });
+  await p.evaluate(() => {
+    const w = window as any;
+    // dans la page : instant du changement d'URL, et l'état de la recherche juste avant
+    w.__clSwitch = { navAt: 0, stateBefore: "" };
+    const id = setInterval(() => {
+      if (location.pathname.startsWith("/carte/aqueduc")) {
+        w.__clSwitch.navAt = Date.now();
+        clearInterval(id);
+      } else w.__clSwitch.stateBefore = document.querySelector<HTMLElement>('[data-testid="opt-status"]')?.dataset.state ?? "";
+    }, 2);
+    [...document.querySelectorAll<HTMLButtonElement>('[data-testid="optimizer"] button')].find((x) => x.textContent === "Relancer" || x.textContent === "Optimiser")!.click();
+  });
+  await p.waitForFunction(() => document.querySelector<HTMLElement>('[data-testid="opt-status"]')?.dataset.partial !== undefined, null, { timeout: 3000 }).catch(() => {});
+  await dialog.getByRole("button", { name: /Aqueduc/ }).click();
+  await p.waitForURL("**/carte/aqueduc**", { timeout: 10_000 }).catch(() => {});
+  await p.waitForTimeout(6000);
+  const sw = await optLog(p);
+  const nav = await p.evaluate(() => (window as any).__clSwitch as { navAt: number; stateBefore: string });
+  const doneAfter = sw.messages.filter((x) => x.type === "done" && x.at > nav.navAt);
+  const lastStop = Math.max(...sw.terminatedAt);
+  check(
+    "changement d'environnement pendant la recherche : worker terminé au changement d'URL, aucun « done » ensuite",
+    nav.navAt > 0 && nav.stateBefore === "running" && sw.created === sw.terminated && lastStop - nav.navAt < 200 && doneAfter.length === 0,
+    JSON.stringify({ stateBefore: nav.stateBefore, created: sw.created, terminated: sw.terminated, stopMsAfterNav: lastStop - nav.navAt, doneAfter: doneAfter.length }),
+  );
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+
+  // mode classique : la fiche du camion rejouée en marqueur DOM, replacée à chaque image
+  console.log("\n== /carte/collecte?mode=classic à 10:00 (relecture en marqueur DOM)");
+  const ctx2 = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const q = await ctx2.newPage();
+  const errors2 = collectErrors(q);
+  await openCollecte(q, "classic", "10:00");
+  await q.getByRole("button", { name: new RegExp(`tournée ${OPT_TOUR}$`) }).click();
+  await q.getByRole("button", { name: "Rejouer la tournée" }).click();
+  await q.locator('[data-testid="replay"]').waitFor({ timeout: 5000 });
+  await q.waitForTimeout(1200);
+  const pin = () => q.evaluate(() => ({ replay: document.querySelectorAll(".cl-pin .cl-card[data-replay]").length, all: document.querySelectorAll(".cl-pin").length, at: document.querySelector<HTMLElement>(".cl-pin")?.style.transform ?? "" }));
+  const p1 = await pin();
+  await q.waitForTimeout(600);
+  const p2 = await pin();
+  check("classique : relecture en marqueur DOM (le seul), qui avance à chaque image", p1.replay === 1 && p1.all === 1 && p2.at !== p1.at, JSON.stringify({ p1: { ...p1, at: undefined }, moved: p2.at !== p1.at }));
+  await q.getByRole("button", { name: "Revenir au direct" }).click();
+  await q.waitForTimeout(1500);
+  const p3 = await pin();
+  check("classique : « Revenir au direct » rend les marqueurs des camions en direct", p3.replay === 0 && p3.all >= 1 && p3.all <= 8, JSON.stringify({ ...p3, at: undefined }));
+  check("aucune erreur console", errors2.length === 0, errors2.join(" | "));
+  await ctx2.close();
+}
+
 const b = await chromium.launch();
 try {
   await homeWithoutJs(b);
@@ -2117,6 +2350,7 @@ try {
   await bellInScene(b);
   await collecte(b);
   await collecteLive(b);
+  await collecteOptim(b);
   await movingHic(b);
   await deneigement(b, "hic");
   await deneigement(b, "classic");

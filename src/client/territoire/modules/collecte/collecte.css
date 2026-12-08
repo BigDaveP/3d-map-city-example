@@ -111,3 +111,58 @@
 .cl-axis-plan { display: flex; align-items: center; gap: 4px; color: var(--tr-ink-2); }
 .cl-axis-plan::before { content: ""; width: 14px; border-top: 1px dashed var(--tr-ink-2); }
 .cl-kv > div { padding: 6px 0; }
+
+/* ---------------------------------------------------------------- relecture et course fantôme */
+.cl-replay-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cl-ghost-pick { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.cl-ghost-pick select { min-height: 28px; max-width: 168px; padding: 2px 6px; border: 1px solid var(--tr-line); border-radius: var(--r-sm); background: var(--tr-surface); font: 500 var(--tr-text-xs) var(--tr-font); color: var(--tr-ink); }
+.cl-ghost-pick select:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 1px; }
+.cl-replay { display: grid; gap: 8px; padding: 8px 16px 12px; border-bottom: 1px solid var(--tr-line); background: color-mix(in srgb, var(--tr-accent-soft) 55%, transparent); }
+.cl-replay .cl-h { margin: 0; color: var(--tr-accent); }
+.cl-replay > .aq-btn { justify-self: start; min-height: 28px; }
+.cl-replay-sub { margin: -4px 0 0; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.cl-replay-clock { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 8px; }
+.cl-replay-time { min-width: 52px; font-size: var(--tr-text-lg); font-weight: 600; color: var(--tr-ink); }
+.cl-play { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--tr-line); border-radius: 50%; background: var(--tr-surface); color: var(--tr-ink); cursor: pointer; }
+.cl-play:hover { border-color: var(--tr-line-strong); }
+.cl-play:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
+.cl-replay-range { width: 100%; min-width: 0; margin: 0; accent-color: var(--tr-accent); }
+.cl-replay-range:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
+.cl-replay-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cl-replay-opts .aq-seg button { padding: 2px 8px; font-size: var(--tr-text-xs); }
+.cl-replay-gap { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink); }
+.cl-replay-gap b { font-weight: 600; }
+.cl-replay-dur { color: var(--tr-ink-3); }
+.cl-ghost-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: color-mix(in srgb, var(--tr-accent) 45%, transparent); box-shadow: 0 0 0 1.5px var(--tr-surface); transform: translateY(1px); }
+/* mêmes symboles que la couche cl-replay */
+.cl-dot[data-replay] { box-shadow: 0 0 0 2.5px var(--tr-accent); }
+.cl-dot[data-ghost] { background: color-mix(in srgb, var(--tr-accent) 45%, transparent); box-shadow: 0 0 0 2px var(--tr-surface), 0 0 0 3px var(--tr-line); }
+/* fiche du camion rejoué : liseré d'accent */
+.cl-card[data-replay] { border-color: var(--tr-accent); }
+/* frise : étendue de la tournée rejouée et son curseur (la frise garde le curseur de l'horloge commune) */
+.cl-tl-replay { color: var(--tr-accent); }
+.cl-tl-band { position: absolute; top: 34%; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--tr-accent) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tr-accent) 45%, transparent); pointer-events: none; }
+.cl-tl-cursor { position: absolute; top: -5px; bottom: -5px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--tr-accent); }
+
+/* ---------------------------------------------------------------- optimiseur */
+.cl-opt { display: grid; gap: 8px; padding: 8px 16px 12px; border-bottom: 1px solid var(--tr-line); }
+.cl-opt .cl-h { margin: 0; }
+.cl-opt-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.cl-opt-row .aq-btn { min-height: 28px; }
+.cl-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tr-text-xs); color: var(--tr-ink); cursor: pointer; }
+.cl-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--tr-accent); }
+.cl-opt-status { margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink-2); }
+.cl-opt-status:empty { display: none; }
+.cl-opt-status[data-state="running"]::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--state-progress); animation: cl-pulse 1.2s ease-in-out infinite; }
+@keyframes cl-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .cl-opt-status[data-state="running"]::before { animation: none; } }
+.cl-cmp { width: 100%; border-collapse: collapse; font-size: var(--tr-text-xs); }
+.cl-cmp th,
+.cl-cmp td { padding: 4px 0 4px 6px; text-align: right; vertical-align: top; white-space: nowrap; border-bottom: 1px solid var(--tr-line); }
+.cl-cmp thead th { font-weight: 500; color: var(--tr-ink-2); }
+.cl-cmp tbody th { padding-left: 0; font-weight: 500; text-align: left; color: var(--tr-ink); white-space: normal; }
+.cl-cmp-opt { font-weight: 600; }
+.cl-cmp-d { display: block; font-size: 11px; font-weight: 500; color: var(--tr-ink-3); }
+.cl-cmp-d[data-sign="-"] { color: var(--state-ok); }
+.cl-cmp-d[data-sign="+"] { color: var(--sev-attention-text); }
+.cl-sw-line[data-opt] { height: 5px; background: var(--tr-accent); opacity: 0.6; }

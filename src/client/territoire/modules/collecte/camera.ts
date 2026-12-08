@@ -56,14 +56,14 @@ export function toTruck(map: MlMap, at: [number, number]) {
   map.easeTo({ center: at, zoom: Math.max(map.getZoom(), TRUCK_ZOOM), offset, duration: 900 });
 }
 
-/** Emprise [ouest, sud, est, nord] des pas roulés d'une exécution. */
-export function runBounds(g: Graph, run: Run): [number, number, number, number] | null {
+/** Emprise [ouest, sud, est, nord] des pas roulés d'une exécution (`serving` : seulement ceux qui collectent). */
+export function runBounds(g: Graph, run: Run, serving = false): [number, number, number, number] | null {
   let w = Infinity;
   let s = Infinity;
   let e = -Infinity;
   let n = -Infinity;
   for (const l of run.legs) {
-    if (l.halt) continue;
+    if (l.halt || (serving && !l.serving)) continue;
     for (const [x, y] of g.edges[l.de.e].geom) {
       if (x < w) w = x;
       if (x > e) e = x;
@@ -74,9 +74,9 @@ export function runBounds(g: Graph, run: Run): [number, number, number, number] 
   return w <= e ? [w, s, e, n] : null;
 }
 
-/** Cadre tout le parcours de l'exécution dans la zone libre. */
-export function toRun(map: MlMap, g: Graph, run: Run) {
-  const b = runBounds(g, run);
+/** Cadre tout le parcours de l'exécution dans la zone libre (`serving` : seulement le secteur servi). */
+export function toRun(map: MlMap, g: Graph, run: Run, serving = false) {
+  const b = runBounds(g, run, serving);
   if (!b) return;
   const padding = narrow(map) ? 32 : FREE;
   map.fitBounds([b[0], b[1], b[2], b[3]], { padding, maxZoom: 15.5, duration: 1000 });

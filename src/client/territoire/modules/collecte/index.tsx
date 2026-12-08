@@ -8,9 +8,17 @@
  * minuterie (250 ms : points des camions ; chaque seconde : état des rues, parcours tracé), le
  * démontage retire tout (couches, sources, image, minuterie, écouteurs, sélection, pilotage).
  *
+ * Relecture et course fantôme (`replay.ts`, `Ghost.tsx`) : une horloge propre à la Collecte, jamais
+ * l'horloge commune ; pendant une relecture, les camions en direct sont cachés, le camion rejoué et son
+ * fantôme ont leurs points (`cl-replay`), redessinés à chaque image de la relecture. Optimiseur
+ * (`useOptimizer`, Web Worker) : le meilleur parcours trouvé pour la tournée sélectionnée est tracé
+ * (`cl-opt`). Une autre tournée sélectionnée (ou aucune) arrête la relecture ; une autre semaine
+ * choisie dans la fiche devient la semaine rejouée.
+ *
  * Pilotage (vérifications de bout en bout) : `window.__territoire.collecte = { trucks(), tours(),
- * route(), camera() }` : camions du jour (position et état), tournées du jour, parcours tracé (tournée,
- * semaine, nombre de tracés), cadrage des secteurs du jour. Avec `?hicTest=moving`, rien n'est monté : la scène ne porte que les surfaces de test.
+ * route(), camera(), replay(), optimised() }` : camions du jour (position et état), tournées du jour,
+ * parcours tracé (tournée, semaine, nombre de tracés), cadrage des secteurs du jour, relecture en cours
+ * (heure, points tracés, écart au fantôme), parcours optimisé tracé. Avec `?hicTest=moving`, rien n'est monté : la scène ne porte que les surfaces de test.
  */
 import type { Map as MlMap, MapMouseEvent } from "maplibre-gl";
 import type { RawRues } from "@/lib/collecte/graph";
@@ -20,11 +28,14 @@ import { setFocus, simNow, territoireStore, type Focus } from "../../store";
 import type { EnvModule, SceneCtx } from "../types";
 import { cameraFor, toRun, toTruck } from "./camera";
 import { TourInspector } from "./Inspector";
-import { applyCollecteLayers, removeCollecteLayers, routeFeatures, setRoute, setStreets, setStreetStates, setTrucks, type TruckDot } from "./layers";
+import { collecteTimeline } from "./Ghost";
+import { applyCollecteLayers, optFeatures, removeCollecteLayers, routeFeatures, setOptRoute, setReplayDots, setRoute, setStreets, setStreetStates, setTrucks, type TruckDot } from "./layers";
 import { buildModel, liveRun, runsToday, sectorBounds, streetStates, streetTimes, todayIds, weekRun, type CollecteModel, type StreetState } from "./live";
 import { CollectePanel } from "./Panel";
 import { CollecteScene, movingTest } from "./Scene";
+import { boundsOf, gapMinutes, replayRuns, replayStore, stop as stopReplay } from "./replay";
 import { collecteStore, selectTour, trucksAt } from "./state";
+import { optStore } from "./useOptimizer";
 import "./collecte.css";
 
 /** Cadence des points des camions (horloge réelle) ; l'état des rues et le parcours, chaque seconde. */
@@ -41,6 +52,8 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
   let applied = new Map<number, StreetState>();
   let lateIds = new Set<string>();
   let dotsSig = "";
+  // signature qu'aucun jeu de points n'a : force le prochain dessin (même vide)
+  const FORCE = "\u0000";
   let n = 0;
   const syncStreets = (t: number) => {
     const s = territoireStore.getState();
@@ -60,7 +73,9 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
   let routeRun: Run | null = null;
   let routeInfo: { tour: string; week: number; features: number } | null = null;
   const syncRoute = () => {
-    const t = simNow();
+    // pendant une relecture : le jour figé à son lancement
+    const rs = replayStore.getState();
+    const t = rs.active ? rs.at : simNow();
     const { selection, week } = collecteStore.getState();
     if (selection && !todayIds(m, t).includes(selection)) return selectTour(null);
     const run = selection ? weekRun(m, selection, t, territoireStore.getState().actions, week) : null;
@@ -69,6 +84,45 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
     setRoute(map, m.g, run);
     routeInfo = run && selection ? { tour: selection, week, features: routeFeatures(m.g, run).length } : null;
   };
+
+  // --- parcours de l'optimiseur : tracé pour la tournée sélectionnée (partiel, puis final)
+  let optShown: unknown = null;
+  let optInfo: { tour: string; features: number } | null = null;
+  const syncOpt = () => {
+    const o = optStore.getState();
+    const sel = collecteStore.getState().selection;
+    const route = o.best && o.tourId === sel ? o.best : null;
+    if (route === optShown) return;
+    optShown = route;
+    setOptRoute(map, m.g, route);
+    optInfo = route && sel ? { tour: sel, features: optFeatures(m.g, route).length } : null;
+  };
+  const offOpt = optStore.subscribe(syncOpt);
+
+  // --- relecture : camion rejoué et fantôme à l'heure de la relecture, à chaque image
+  let replayInfo: { tour: string; week: number; t: number; dots: number; gapMin: number | null } | null = null;
+  const syncReplay = () => {
+    const s = replayStore.getState();
+    const { main, ghost } = replayRuns(m, s, territoireStore.getState().actions, optStore.getState().best);
+    if (!main || !s.tourId) {
+      if (replayInfo) setReplayDots(map, []);
+      replayInfo = null;
+      return;
+    }
+    const dots = [{ at: positionAt(m.g, main, s.t).at, ghost: false }];
+    if (ghost) dots.push({ at: positionAt(m.g, ghost, s.t).at, ghost: true });
+    setReplayDots(map, dots);
+    replayInfo = { tour: s.tourId, week: s.week, t: s.t, dots: dots.length, gapMin: ghost ? gapMinutes(main, ghost, s.t) : null };
+  };
+  const offReplay = replayStore.subscribe((s, prev) => {
+    syncReplay();
+    // entrée ou sortie de relecture : les camions en direct cachés ou rendus tout de suite
+    if (s.active !== prev.active) {
+      dotsSig = FORCE;
+      n = 0;
+      tick();
+    }
+  });
 
   // --- une minuterie : points des camions (redessinés seulement s'ils ont bougé), rues et parcours
   const tick = () => {
@@ -79,7 +133,9 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
     }
     const sel = collecteStore.getState().selection;
     const dots: TruckDot[] = [];
-    for (const r of runs) {
+    // pendant une relecture, les camions en direct sont cachés
+    const live = replayStore.getState().active ? [] : runs;
+    for (const r of live) {
       const p = positionAt(m.g, r, t);
       if (p.state === "avant" || p.state === "fini") continue;
       dots.push({ id: r.tourId, at: p.at, late: lateIds.has(r.tourId), selected: r.tourId === sel });
@@ -99,14 +155,26 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
       tick();
     }
   });
-  const offSel = collecteStore.subscribe(() => {
+  const offSel = collecteStore.subscribe((c) => {
+    // relecture : une autre tournée (ou aucune) l'arrête ; une autre semaine devient la semaine rejouée
+    const rs = replayStore.getState();
+    if (rs.active && c.selection !== rs.tourId) stopReplay();
+    else if (rs.active && c.week !== rs.week) {
+      const ghost = rs.ghost?.kind === "week" && rs.ghost.week === c.week ? null : rs.ghost;
+      const next = { ...rs, week: c.week, ghost };
+      const r = replayRuns(m, next, territoireStore.getState().actions, optStore.getState().best);
+      if (r.main) replayStore.setState({ week: c.week, ghost, bounds: boundsOf(r.main, r.ghost), t: Math.min(rs.t, boundsOf(r.main, r.ghost)[1]), wall: Date.now() });
+    }
     syncRoute();
-    dotsSig = "";
+    syncOpt();
+    dotsSig = FORCE;
     tick();
   });
 
   // --- clic : le camion sous le pointeur, sinon rien (les fiches ont leur propre clic)
   const onClick = (e: MapMouseEvent) => {
+    // pendant une relecture, aucun camion en direct : un clic sur la carte ne l'interrompt pas
+    if (replayStore.getState().active) return;
     const f = map.queryRenderedFeatures(e.point, { layers: ["cl-trucks"] })[0];
     selectTour(f ? String(f.properties.id) : null);
   };
@@ -146,11 +214,16 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
     tours: () => todayIds(m, simNow()),
     route: () => routeInfo,
     camera: () => cameraFor(sectorBounds(m, simNow())),
+    replay: () => (replayStore.getState().active ? { ...replayInfo, active: true, speed: replayStore.getState().speed, playing: replayStore.getState().playing, ghost: replayStore.getState().ghost } : { active: false }),
+    optimised: () => optInfo,
   };
   if (w.__territoire) w.__territoire.collecte = hook;
 
   return () => {
     clearInterval(timer);
+    stopReplay();
+    offReplay();
+    offOpt();
     offStore();
     offSel();
     offFocus();
@@ -197,5 +270,6 @@ export async function loadCollecte(): Promise<EnvModule> {
     Scene,
     Panel,
     Inspector,
+    timeline: collecteTimeline,
   };
 }

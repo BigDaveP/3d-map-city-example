@@ -7,8 +7,9 @@
  * chaque rue servie à l'heure t, le choix des fiches de camion (8 au plus) et la fin projetée affichée.
  */
 import { lateMinutes, type TourToday } from "@/lib/collecte/alerts";
-import { decodeGraph, type Graph, type RawRues } from "@/lib/collecte/graph";
-import type { Stream, TruckType } from "@/lib/collecte/costs";
+import { decodeGraph, turnKind, type DirEdge, type Graph, type NodeRef, type RawRues } from "@/lib/collecte/graph";
+import { COSTS, type Stream, type TruckType } from "@/lib/collecte/costs";
+import type { Route } from "@/lib/collecte/optimize";
 import { snowKey, weekStartOf } from "@/lib/collecte/resume";
 import { daySetOf, pastWeeks, simulateRun, slotSeed, snowSlowZones, unpackSteps, weekSlot, type Run, type TourneesData, type TourRoute, type TourSlot } from "@/lib/collecte/run";
 import { actionsUpTo, atHour, dayStartOf, DAY_TIMES, type EnvAction, type ZoneId } from "@/lib/territoire/day";
@@ -26,6 +27,10 @@ export interface TourDef {
   parity: SetDef["parity"];
   /** bacs du secteur (estimation) */
   bins: number;
+  /** arêtes du secteur (celles que l'optimiseur doit servir) */
+  edges: number[];
+  /** capacité du camion (bacs) */
+  capacity: number;
   route: TourRoute;
   /** parcours planifié de la Ville : km, km à vide, durée nominale (s), vidages, virages */
   plan: SetDef["tours"][number]["route"];
@@ -36,6 +41,8 @@ export interface CollecteModel {
   g: Graph;
   tours: Map<string, TourDef>;
   sets: { day: SetDef["day"]; stream: Stream; parity: SetDef["parity"]; ids: string[] }[];
+  /** nœuds du garage et du site de dépôt (simulés) */
+  sites: { depot: NodeRef; dump: NodeRef };
 }
 
 export function buildModel(raw: RawRues, tournees: TourneesData): CollecteModel {
@@ -52,12 +59,14 @@ export function buildModel(raw: RawRues, tournees: TourneesData): CollecteModel 
         day: s.day,
         parity: s.parity,
         bins: x.bins,
+        edges: x.edges,
+        capacity: COSTS.capacity[s.stream],
         route: { tourId: x.id, stream: s.stream, steps: unpackSteps(x.route.steps), dumpAt: x.route.dumpAt },
         plan: x.route,
         slots: x.slots,
       });
   }
-  return { g, tours, sets };
+  return { g, tours, sets, sites: { depot: tournees.sites.depot.node, dump: tournees.sites.dump.node } };
 }
 
 /** Départ des tournées du jour de t (7 h). */
@@ -163,6 +172,82 @@ export function weekRun(m: CollecteModel, id: string, t: number, actions: readon
   return memo(`${id}|${start}|hist${w.slot}`, () =>
     simulateRun(m.g, tour.route, start, slotSeed(id, w.slot), { slowZones: null, returns: slot.returns.map((r) => ({ bin: r.bin, at: start + (r.atMin - 420) * MIN })) }),
   );
+}
+
+/**
+ * Parcours planifié de la Ville roulé sans aucun aléa ni neige (décision C6), à partir du départ du jour
+ * de t : la colonne « planifié » de la comparaison, mesurée comme l'optimisé.
+ */
+export function planRun(m: CollecteModel, id: string, t: number): Run {
+  const tour = m.tours.get(id)!;
+  const start = departOf(t);
+  return memo(`${id}|${start}|plan`, () => simulateRun(m.g, tour.route, start, 0, { slowZones: null, returns: [], hazards: false }));
+}
+
+// exécutions des parcours de l'optimiseur : une par parcours et par départ
+const optRuns = new WeakMap<Route, Map<number, Run>>();
+
+/**
+ * Parcours de l'optimiseur roulé sans aléa ni neige, comme le plan (`planRun`), à partir du départ du
+ * jour de t : des totaux comparables à ceux du plan (carburant compté sur les heures de collecte et
+ * d'arrêt, comme pour les autres exécutions).
+ */
+export function optimisedRun(m: CollecteModel, id: string, route: Route, t: number): Run {
+  const tour = m.tours.get(id)!;
+  const start = departOf(t);
+  let byStart = optRuns.get(route);
+  if (!byStart) optRuns.set(route, (byStart = new Map()));
+  let run = byStart.get(start);
+  if (!run) byStart.set(start, (run = simulateRun(m.g, { tourId: id, stream: tour.stream, steps: route.steps, dumpAt: route.dumpAt }, start, 0, { slowZones: null, returns: [], hazards: false })));
+  return run;
+}
+
+/**
+ * Virages à gauche d'une exécution, comptés comme ses pénalités : entre deux pas roulés, sauf au départ
+ * d'un vidage (une pause ne coupe pas l'enchaînement).
+ */
+export function leftTurnsOf(g: Graph, run: Run): number {
+  let n = 0;
+  let prev: DirEdge | null = null;
+  let afterDump = false;
+  for (const l of run.legs) {
+    if (l.halt) {
+      if (l.halt === "vidage") afterDump = true;
+      continue;
+    }
+    if (prev && !afterDump && turnKind(g, prev, l.de) === "left") n++;
+    prev = l.de;
+    afterDump = false;
+  }
+  return n;
+}
+
+export type CompareKey = "km" | "deadKm" | "seconds" | "dumps" | "leftTurns" | "co2";
+
+export interface CompareRow {
+  key: CompareKey;
+  real: number;
+  plan: number;
+  /** null : pas encore de résultat de l'optimiseur */
+  opt: number | null;
+  /** optimisé moins planifié (les deux sans aléa) ; null sans résultat */
+  diff: number | null;
+}
+
+const COMPARE_KEYS: CompareKey[] = ["km", "deadKm", "seconds", "dumps", "leftTurns", "co2"];
+
+/**
+ * Comparaison des parcours : réel (l'exécution de cette semaine, avec ses aléas), planifié et optimisé
+ * (tous deux sans aléa) ; km, km à vide, durée (s), vidages, virages à gauche et CO₂ (kg). L'écart est
+ * celui de l'optimisé au planifié : on montre des différences, pas une note.
+ */
+export function comparison(g: Graph, real: Run, plan: Run, opt: Run | null): CompareRow[] {
+  const value = (r: Run, k: CompareKey) => (k === "leftTurns" ? leftTurnsOf(g, r) : r.totals[k]);
+  return COMPARE_KEYS.map((key) => {
+    const p = value(plan, key);
+    const o = opt ? value(opt, key) : null;
+    return { key, real: value(real, key), plan: p, opt: o, diff: o === null ? null : o - p };
+  });
 }
 
 export type StreetState = "todo" | "current" | "done";

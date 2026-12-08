@@ -9,6 +9,9 @@
  *    (`anchorAt`, horloge commune par `simNow`) ; à l'arrêt (pause, vidage), une surface fixe. Un camion
  *    au garage ou rentré n'a pas de fiche (démontée, pas garée : plus de redessin, plus de focus).
  *  - Classique : marqueurs DOM équivalents, replacés toutes les 250 ms.
+ * Pendant une relecture (`replay.ts`), les fiches des camions en direct laissent la place à une seule :
+ * celle du camion rejoué (`ReplayCard`, surface mobile sur l'horloge de la relecture, ou marqueur DOM
+ * replacé à chaque image), soumise aux mêmes règles (zone libre, 8 au plus) ; le fantôme a son point.
  * Avec `?hicTest=moving` (vérifications de bout en bout), seulement les surfaces de test : deux hôtes
  * HTML-in-Canvas ne peuvent pas coexister (même couche `hic-panels`).
  */
@@ -24,6 +27,8 @@ import { hicActive, hicFallback, simNow } from "../../store";
 import { useTerritoire } from "../../useTerritoire";
 import type { SceneCtx } from "../types";
 import { freeArea } from "./camera";
+import { followReplay, ReplayCard, ReplayPin, useReplay, useReplayRuns, useReplayT } from "./Ghost";
+import { replayNow } from "./replay";
 import { pickCards, type CollecteModel, type Rect } from "./live";
 import { useCollecteSel, useTrucks, type TruckView } from "./state";
 import { CARD_SIZE, cardKey, TruckCard } from "./TruckCard";
@@ -97,15 +102,23 @@ function layerOptions(ml: ML, map: MlMap, fixed: Map<string, LngLat>): HicHostPr
   };
 }
 
-function HicCards({ ctx, m, views }: { ctx: SceneCtx; m: CollecteModel; views: readonly TruckView[] }) {
+/** Clé de la fiche du camion rejoué. */
+const REPLAY_KEY = "truck:relecture";
+
+function HicCards({ ctx, m, views, replay }: { ctx: SceneCtx; m: CollecteModel; views: readonly TruckView[]; replay: { main: Run; ghost: Run | null } | null }) {
   const { ml, map, metrics } = ctx;
   // positions des fiches fixes (camions à l'arrêt), lues par la couche à chaque image
   const fixed = useMemo(() => new Map<string, LngLat>(), []);
   const options = useMemo(() => layerOptions(ml, map, fixed), [ml, map, fixed]);
   // une fonction de suivi par exécution (stable tant que l'exécution ne change pas)
   const follows = useMemo(() => new WeakMap<Run, (now: number) => LngLat | null>(), []);
+  const main = replay?.main ?? null;
+  const ghost = replay?.ghost ?? null;
+  const replayAnchor = useMemo(() => (main ? followReplay(m, main) : null), [m, main]);
   const surfaces = useMemo<SurfaceSpec[]>(() => {
     fixed.clear();
+    if (main && replayAnchor)
+      return [{ key: REPLAY_KEY, ...CARD_SIZE, version: 0, focusable: true, moving: true, anchorAt: replayAnchor, render: () => <ReplayCard m={m} main={main} ghost={ghost} drawable cardKey={REPLAY_KEY} /> }];
     return views.map((v) => {
       const key = cardKey(v.id);
       if (!v.moving) fixed.set(key, v.pos.at);
@@ -113,7 +126,7 @@ function HicCards({ ctx, m, views }: { ctx: SceneCtx; m: CollecteModel; views: r
       if (!anchorAt) follows.set(v.run, (anchorAt = follow(m, v.run)));
       return { key, ...CARD_SIZE, version: 0, focusable: true, ...(v.moving ? { moving: true, anchorAt } : {}), render: () => <TruckCard view={v} drawable /> };
     });
-  }, [views, m, fixed, follows]);
+  }, [views, m, fixed, follows, main, ghost, replayAnchor]);
   return <HicHost ml={ml} map={map} metrics={metrics} surfaces={surfaces} layerOptions={options} onFallback={hicFallback} onActive={hicActive} />;
 }
 
@@ -152,6 +165,10 @@ export function CollecteScene({ ctx, m }: { ctx: SceneCtx; m: CollecteModel }) {
 function Trucks({ ctx, m, hic }: { ctx: SceneCtx; m: CollecteModel; hic: boolean }) {
   const { trucks } = useTrucks(m);
   const { selection } = useCollecteSel();
+  const replay = useReplay();
+  const runs = useReplayRuns(m);
+  // pendant une relecture, quelques rendus par seconde : la fiche suit la zone libre
+  useReplayT();
   useCameraMoves(ctx.map, selection);
   // zone libre de la carte (px du canvas), relue à chaque rendu (chaque seconde, mouvement de caméra,
   // sélection) : la fiche, le panneau replié ou déplié, la frise
@@ -159,21 +176,25 @@ function Trucks({ ctx, m, hic }: { ctx: SceneCtx; m: CollecteModel; hic: boolean
   const cx = (free[0] + free[2]) / 2;
   const cy = (free[1] + free[3]) / 2;
   // fiches candidates : camion en service projeté à l'écran, fiche posée au-dessus (marge comprise)
-  const onDuty = trucks.filter((v) => v.onDuty);
-  const cands = onDuty.map((v) => {
-    const p = ctx.map.project(v.pos.at);
+  const replaying = replay.active && runs.main !== null;
+  const onDuty = replaying ? [] : trucks.filter((v) => v.onDuty);
+  const cand = (id: string, at: [number, number]) => {
+    const p = ctx.map.project(at);
     const rect: Rect = [p.x - CARD_SIZE.w / 2 - GAP_PX, p.y - LIFT_PX - CARD_SIZE.h - GAP_PX, p.x + CARD_SIZE.w / 2 + GAP_PX, p.y - LIFT_PX + GAP_PX];
-    return { id: v.id, d: Math.hypot(p.x - cx, p.y - cy), rect };
-  });
+    return { id, d: Math.hypot(p.x - cx, p.y - cy), rect };
+  };
+  const cands = replaying ? [cand(REPLAY_KEY, positionAt(m.g, runs.main!, replayNow()).at)] : onDuty.map((v) => cand(v.id, v.pos.at));
   // hystérésis : les fiches montées au rendu précédent restent tant qu'elles sont dans la zone libre
   const prev = useRef<string[]>([]);
-  const picked = pickCards(cands, { selected: selection, free, prev: prev.current });
+  const picked = pickCards(cands, { selected: replaying ? REPLAY_KEY : selection, free, prev: prev.current });
   prev.current = picked;
   const ids = picked.join(",");
   // ordre stable (celui du jour) : une fiche ne change pas de rang quand les camions bougent
   const shown = useMemo(() => new Set(ids.split(",")), [ids]);
   const views = onDuty.filter((v) => shown.has(v.id));
-  if (hic) return <HicCards ctx={ctx} m={m} views={views} />;
+  const replayCard = replaying && shown.has(REPLAY_KEY) ? { main: runs.main!, ghost: runs.ghost } : null;
+  if (hic) return <HicCards ctx={ctx} m={m} views={views} replay={replayCard} />;
+  if (replayCard) return <ReplayPin ml={ctx.ml} map={ctx.map} m={m} main={replayCard.main} ghost={replayCard.ghost} />;
   return (
     <>
       {views.map((v) => (

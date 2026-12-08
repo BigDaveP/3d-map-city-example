@@ -9,10 +9,15 @@
  *    s'atténuent pendant qu'un parcours est tracé ;
  *  - `cl-trucks` → `cl-trucks` : un point par camion en service (Simulation), cerclé d'ambre en retard,
  *    plus gros et cerclé de l'accent s'il est sélectionné. Mis à jour au plus toutes les 250 ms.
+ *  - `cl-opt` → `cl-opt-dead`, `cl-opt` : le parcours de l'optimiseur (heuristique) pour la tournée
+ *    sélectionnée, en accent, plein en collecte et en tirets à vide, décalé à côté du parcours exécuté ;
+ *  - `cl-replay` → `cl-replay` : pendant une relecture, le camion rejoué (encre cerclée de l'accent)
+ *    et son fantôme (accent translucide), à l'heure de la relecture ; les camions en direct sont cachés.
  * Couleurs : jetons de territoire/theme.css (lus sur la page, valeurs du thème clair sinon).
  */
 import type { ExpressionSpecification, Map as MlMap } from "maplibre-gl";
 import type { Graph } from "@/lib/collecte/graph";
+import type { Route } from "@/lib/collecte/optimize";
 import type { Run } from "@/lib/collecte/run";
 import { BUILDINGS } from "../../scene/basemap";
 import type { StreetState } from "./live";
@@ -20,8 +25,8 @@ import type { StreetState } from "./live";
 /** Ce que les couches demandent à la carte (une carte factice suffit aux tests). */
 export type CollecteMap = Pick<MlMap, "addSource" | "addLayer" | "getLayer" | "getSource" | "removeLayer" | "removeSource" | "setFeatureState" | "setPaintProperty" | "addImage" | "hasImage" | "removeImage">;
 
-export const COLLECTE_LAYERS = ["cl-trucks", "cl-route-arrows", "cl-route", "cl-route-dead", "cl-streets"] as const;
-export const COLLECTE_SOURCES = ["cl-trucks", "cl-route", "cl-streets"] as const;
+export const COLLECTE_LAYERS = ["cl-replay", "cl-trucks", "cl-route-arrows", "cl-route", "cl-route-dead", "cl-opt", "cl-opt-dead", "cl-streets"] as const;
+export const COLLECTE_SOURCES = ["cl-replay", "cl-trucks", "cl-route", "cl-opt", "cl-streets"] as const;
 const ARROW = "cl-arrow";
 
 /** Jetons du thème (theme.css) et leur valeur claire, utilisée hors navigateur. */
@@ -89,6 +94,11 @@ export function arrowImage(hex: string, size = 20): { width: number; height: num
 
 const streetState: ExpressionSpecification = ["coalesce", ["feature-state", "state"], "todo"];
 const STREETS_OPACITY: ExpressionSpecification = ["match", streetState, "done", 0.75, "current", 0.95, 0.7];
+/**
+ * Parcours optimisé décalé à droite de son sens (px) : à côté du parcours exécuté, qu'il emprunte
+ * souvent, plutôt que dessous.
+ */
+const OPT_OFFSET: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 11, 2, 14, 3.5, 17, 6.5];
 /** Rues du jour atténuées quand un parcours est tracé : le parcours se lit d'abord. */
 const STREETS_DIM = 0.3;
 
@@ -99,6 +109,8 @@ export function applyCollecteLayers(map: CollecteMap, c: CollecteColors = collec
   map.addSource("cl-streets", { type: "geojson", promoteId: "id", data: empty });
   map.addSource("cl-route", { type: "geojson", data: empty });
   map.addSource("cl-trucks", { type: "geojson", data: empty });
+  map.addSource("cl-opt", { type: "geojson", data: empty });
+  map.addSource("cl-replay", { type: "geojson", data: empty });
   if (!map.hasImage(ARROW)) map.addImage(ARROW, arrowImage(c.ink), { pixelRatio: 2 });
   map.addLayer(
     {
@@ -111,6 +123,28 @@ export function applyCollecteLayers(map: CollecteMap, c: CollecteColors = collec
         "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.2, 14, 2.8, 17, 5.5],
         "line-opacity": STREETS_OPACITY,
       },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "cl-opt-dead",
+      type: "line",
+      source: "cl-opt",
+      filter: ["==", ["get", "serving"], false],
+      layout: { "line-join": "round" },
+      paint: { "line-color": c.accent, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.2, 14, 2, 17, 3.5], "line-offset": OPT_OFFSET, "line-dasharray": [1.5, 1.5], "line-opacity": 0.85 },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "cl-opt",
+      type: "line",
+      source: "cl-opt",
+      filter: ["==", ["get", "serving"], true],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": c.accent, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 14, 2.5, 17, 4.5], "line-offset": OPT_OFFSET, "line-opacity": 0.9 },
     },
     before,
   );
@@ -158,6 +192,20 @@ export function applyCollecteLayers(map: CollecteMap, c: CollecteColors = collec
       "circle-pitch-alignment": "viewport",
     },
   });
+  map.addLayer({
+    id: "cl-replay",
+    type: "circle",
+    source: "cl-replay",
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 6, 14, 8.5, 17, 12],
+      "circle-color": ["case", ["get", "ghost"], c.accent, c.ink],
+      "circle-opacity": ["case", ["get", "ghost"], 0.45, 1],
+      "circle-stroke-color": ["case", ["get", "ghost"], c.surface, c.accent],
+      "circle-stroke-width": ["case", ["get", "ghost"], 2, 3],
+      "circle-stroke-opacity": ["case", ["get", "ghost"], 0.8, 1],
+      "circle-pitch-alignment": "viewport",
+    },
+  });
 }
 
 type Data = { setData(d: GeoJSON.FeatureCollection): void };
@@ -198,6 +246,28 @@ export function setTrucks(map: CollecteMap, trucks: readonly TruckDot[]) {
     type: "FeatureCollection",
     features: trucks.map((x) => ({ type: "Feature", geometry: { type: "Point", coordinates: x.at }, properties: { id: x.id, late: x.late, selected: x.selected } })),
   });
+}
+
+/** Camion rejoué et fantôme pendant une relecture (vide : aucune relecture). */
+export function setReplayDots(map: CollecteMap, dots: readonly { at: [number, number]; ghost: boolean }[]) {
+  sourceOf(map, "cl-replay")?.setData({
+    type: "FeatureCollection",
+    // le fantôme d'abord : le camion rejoué se dessine par-dessus quand ils se croisent
+    features: [...dots].sort((a, b) => +b.ghost - +a.ghost).map((d) => ({ type: "Feature", geometry: { type: "Point", coordinates: d.at }, properties: { ghost: d.ghost } })),
+  });
+}
+
+/** Un tracé par pas du parcours de l'optimiseur (service ou à vide), dans le sens parcouru. */
+export function optFeatures(g: Graph, route: Route): GeoJSON.Feature<GeoJSON.LineString>[] {
+  return route.steps.map((s) => {
+    const geom = g.edges[s.de.e].geom;
+    return { type: "Feature", geometry: { type: "LineString", coordinates: s.de.dir === 1 ? geom : [...geom].reverse() }, properties: { serving: s.serve !== null } };
+  });
+}
+
+/** Parcours de l'optimiseur affiché ; null l'efface. */
+export function setOptRoute(map: CollecteMap, g: Graph, route: Route | null) {
+  sourceOf(map, "cl-opt")?.setData({ type: "FeatureCollection", features: route ? optFeatures(g, route) : [] });
 }
 
 /** Un tracé par pas roulé de l'exécution, dans le sens parcouru ; les arrêts (vidage, pause) n'en ont pas. */

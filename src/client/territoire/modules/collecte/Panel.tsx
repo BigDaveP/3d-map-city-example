@@ -2,13 +2,17 @@
 /**
  * Panneau de la Collecte (spec 5.4, 5.8) :
  *  - opérations : l'état des tournées en une ligne ; hors des heures de collecte (avant le départ ou
- *    toutes les tournées rentrées), « Revoir la tournée », bien visible, qui ouvre la fiche d'une
- *    tournée sur son parcours (celui d'aujourd'hui, ou de la semaine précédente avant 7 h) ;
+ *    toutes les tournées rentrées), « Revoir la tournée », bien visible, qui lance la relecture d'une
+ *    tournée (celle d'aujourd'hui, ou de la semaine précédente avant 7 h) avec son fantôme ;
  *  - « Aujourd'hui » : chaque tournée du jour, par matière, avec son avancement, sa fin prévue et son
  *    écart au plan ; une rangée choisie ouvre la fiche et amène la caméra sur le camion ;
- *  - « Tournée » : la tournée sélectionnée, la semaine dont le parcours est tracé et sa légende ;
+ *  - « Tournée » : la tournée sélectionnée, la semaine dont le parcours est tracé et sa légende, le choix
+ *    du fantôme et « Rejouer la tournée » ; pendant une relecture, ses commandes (`ReplaySection`) ;
+ *  - « Optimiser » : l'optimiseur (heuristique, Web Worker) et la comparaison réel / planifié / optimisé ;
  *  - pied : légende des rues et des camions, mention de simulation et attributions.
  */
+import { useEffect } from "react";
+import { useStore } from "zustand";
 import { gapLabel } from "@/lib/collecte/alerts";
 import type { Stream } from "@/lib/collecte/costs";
 import { ADDRESSES_ATTRIBUTION, ROADS_ATTRIBUTION } from "@/lib/territoire/about";
@@ -17,7 +21,10 @@ import { EnvPanel } from "../../shell/EnvPanel";
 import { useResume, useTerritoire } from "../../useTerritoire";
 import type { SceneCtx } from "../types";
 import { toRun, toTruck } from "./camera";
+import { beginReplay, ReplaySection, ReplayStart, useReplay } from "./Ghost";
 import { endLabel, weekRun, weeksOf, type CollecteModel } from "./live";
+import { OptimizeSection } from "./Optimize";
+import { optStore, useOptimizer } from "./useOptimizer";
 import { collecteStore, selectTour, useCollecteSel, useTrucks, type TruckView } from "./state";
 
 const STREAMS: { id: Stream; label: string }[] = [
@@ -123,7 +130,8 @@ function Tour({ ctx, m, t, trucks }: { ctx: SceneCtx; m: CollecteModel; t: numbe
       <button type="button" className="aq-btn" onClick={frame}>
         Cadrer le parcours
       </button>
-      <p className="cl-hint">Choisissez une autre semaine dans la fiche pour comparer.</p>
+      <p className="cl-hint">Choisissez une autre semaine dans la fiche, ou rejouez la tournée contre un fantôme.</p>
+      <ReplayStart map={ctx.map} m={m} id={v.id} week={week} t={t} />
     </section>
   );
 }
@@ -174,10 +182,22 @@ export function CollectePanel({ ctx, m }: { ctx: SceneCtx; m: CollecteModel }) {
     const id = trucks.some((v) => v.id === cur) ? cur! : [...trucks].sort((a, b) => b.run.end - a.run.end)[0].id;
     // avant 7 h : le dernier passage (semaine précédente, ou deux semaines plus tôt pour le recyclage)
     const week = before ? (weeksOf(m, id, t).at(-2)?.weeksAgo ?? 1) : 0;
-    selectTour(id, week);
-    const run = weekRun(m, id, t, actions, week);
-    if (run) toRun(ctx.map, m.g, run);
+    beginReplay(ctx.map, m, id, week, actions);
   };
+  const replay = useReplay();
+  const { selection } = useCollecteSel();
+  const sel = trucks.find((x) => x.id === selection);
+  // un worker pour tout le module : chargé à la première tournée choisie, terminé au démontage ; une
+  // recherche en cours s'arrête quand on choisit une autre tournée
+  const opt = useOptimizer();
+  const forTour = useStore(optStore, (s) => s.tourId);
+  const { warm, cancel } = opt;
+  useEffect(() => {
+    if (!selection) return;
+    warm();
+    const o = optStore.getState();
+    if (o.state === "running" && o.tourId !== selection) cancel();
+  }, [selection, warm, cancel]);
   return (
     <EnvPanel
       env="collecte"
@@ -189,9 +209,9 @@ export function CollectePanel({ ctx, m }: { ctx: SceneCtx; m: CollecteModel }) {
             <span className="cl-dot-s" aria-hidden="true" />
             {status.text}
           </p>
-          {(before || after) && (
+          {(before || after) && !replay.active && (
             <div className="cl-review">
-              <p className="cl-review-t">{before ? "Les camions partent à 7 h. Revoyez le parcours de la semaine précédente." : "Toutes les tournées sont rentrées. Revoyez le parcours d'aujourd'hui."}</p>
+              <p className="cl-review-t">{before ? "Les camions partent à 7 h. Rejouez la tournée de la semaine précédente contre un fantôme." : "Toutes les tournées sont rentrées. Rejouez la tournée d'aujourd'hui contre un fantôme."}</p>
               <button type="button" className="aq-btn aq-pri" onClick={reviewTour}>
                 Revoir la tournée
               </button>
@@ -201,7 +221,8 @@ export function CollectePanel({ ctx, m }: { ctx: SceneCtx; m: CollecteModel }) {
       }
       footer={<Legend />}
     >
-      <Tour ctx={ctx} m={m} t={t} trucks={trucks} />
+      {replay.active ? <ReplaySection m={m} /> : <Tour ctx={ctx} m={m} t={t} trucks={trucks} />}
+      {sel && <OptimizeSection key={sel.id} m={m} v={sel} t={t} opt={opt} forTour={forTour} />}
       <Today ctx={ctx} m={m} trucks={trucks} />
     </EnvPanel>
   );
