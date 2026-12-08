@@ -1,6 +1,6 @@
 {
   "environment": {
-    "date": "2026-12-08T03:08:26.355Z",
+    "date": "2026-12-08T04:42:12.488Z",
     "browser": "Chromium 158.0.8127.36",
     "flags": [
       "--enable-blink-features=CanvasDrawElement"
@@ -20,8 +20,7 @@
     "stamp": "mardi 24 nov., 14 h 05",
     "alerts": [
       "critique · critique : Bris de conduite 13C1949 · Centre-villeChute de pression détectée par le capteu",
-      "attention · à surveiller : 21 bacs oubliés signalés dans 11 tournées (simulé)Tournées mar-ord-1 (3), m",
-      "attention · à surveiller : Tournée mar-rec-p-4 en retard de 22 minÉquipe 4 · recyclage : fin prévue ve"
+      "attention · à surveiller : 19 bacs oubliés signalés dans 11 tournées (simulé)Tournées mar-ord-1 (1), m"
     ],
     "envs": [
       "aqueduc",
@@ -30,7 +29,7 @@
       "zonage (à venir)",
       "evaluation (à venir)"
     ],
-    "collecte": "11 camions en tournée · 1 en retard (simulé)",
+    "collecte": "9 camions en tournée · aucun en retard (simulé)",
     "errors": []
   },
   "aqueduc_hic": {
@@ -158,51 +157,48 @@
         "total": 15,
         "etats": [
           "collecte",
-          "pause"
+          "pause",
+          "route"
         ]
       },
       "fiches": [
         "truck:mar-ord-4",
+        "truck:mar-ord-5",
         "truck:mar-ord-7",
         "truck:mar-ord-9",
-        "truck:mar-ord-10",
-        "truck:mar-rec-p-3",
-        "truck:mar-rec-p-5"
+        "truck:mar-ord-10"
       ],
       "titres": [
         "Équipe 4 · ordures",
+        "Équipe 5 · ordures",
         "Équipe 7 · ordures",
         "Équipe 9 · ordures",
-        "Équipe 10 · ordures",
-        "Équipe 3 · recyclage",
-        "Équipe 5 · recyclage"
+        "Équipe 10 · ordures"
       ],
       "chiffres": [
-        "+17 min",
-        "+19 min",
-        "+14 min",
-        "+15 min",
-        "+18 min",
-        "+18 min"
+        "+6 min",
+        "+7 min",
+        "+4 min",
+        "+4 min",
+        "+2 min"
       ],
       "sur3s": {
         "deplacementPx": [
           0,
+          2.8,
           0,
-          1,
-          1,
-          0,
+          1.4,
           1
         ],
-        "capturesMax": 1
+        "capturesMax": 0
       },
       "panneau": [
         "Collecte",
         "Rues et adresses réelles · camions, tournées et bacs simulés",
-        "15 camions en tournée · 1 en retard (simulé)",
-        "Neige de la nuit : collecte ralentie (zones A, B, C)",
-        "Jusqu'à 11 h, plans ajustés (simulé) · Voir le Déneigement",
-        "Bacs oubliés signalés (simulé)"
+        "15 camions en tournée · aucun en retard (simulé)",
+        "Neige de la nuit : collecte ralentie (zones A, B, C) jusqu'à 11 h, plans ajustés (simulé) · Voir le Déneigement",
+        "Bacs oubliés signalés (simulé)",
+        "5"
       ],
       "attribution": "Camions, tournées et bacs : simulation | Réseau routier (AQréseau) et adresses (RQA) : ministère des Ressources naturelles et des Forêts, CC-BY 4.0 | OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
       "errors": []
@@ -211,19 +207,20 @@
       "file": "docs/territoire/collecte-fiche-tournee.png",
       "clic": {
         "key": "truck:mar-ord-4",
-        "x": 595,
-        "y": 606
+        "x": 590,
+        "y": 593
       },
       "fiche": [
         "Équipe 4 · ordures",
         "Tournée mar-ord-4 · 716 bacs (simulé)",
-        "À l'arrêt · 44 % · bac 58 %",
-        "Fin prévue 13 h 46 · plan 13 h 29 · +17 min",
+        "En collecte · 44 % · bac 58 %",
+        "Fin prévue 13 h 48 · plan 13 h 42 · +6 min",
         "cette semaine",
-        "6 h 46 (prévision)",
+        "6 h 48 (prévision)",
         "29 sept.",
-        "plan sans aléa 5 h 54",
+        "plan sans aléa 6 h 09",
         "cette semaine",
+        "Prévision de la journée · aléas de la semaine compris, fin de tournée simulée",
         "Distance",
         "56,2 km",
         "Dont à vide",
@@ -231,11 +228,11 @@
         "Vidages",
         "1",
         "Bacs ramassés",
-        "715",
+        "716",
         "Retours sur bacs oubliés",
         "0",
         "Carburant (estimation)",
-        "47 L",
+        "48 L",
         "CO₂ (estimation)",
         "127 kg",
         "Simulation : tournée, aléas de la semaine et bacs estimés. Carburant : 0,55 L/km et 3,0 L/h en collecte ou à l'arrêt ; CO₂ : 2,68 kg/L."
@@ -246,22 +243,22 @@
     "masque_hic": {
       "file": "docs/territoire/collecte-masque-hic.png",
       "tournee": "mer-ord-10",
-      "heure": "mercredi 25 nov., 10 h 30",
+      "heure": "mercredi 25 nov., 10 h 35",
       "camera": {
         "center": [
-          -72.542362,
-          46.345822
+          -72.542166,
+          46.344914
         ],
         "zoom": 18,
         "pitch": 75,
-        "bearing": -167.49999999999997
+        "bearing": 167.49999999999997
       },
-      "capRetenu": 192.5,
-      "partMasquee": 0.47,
+      "capRetenu": 167.5,
+      "partMasquee": 0.56,
       "clicMasque": {
         "point": [
-          806,
-          373
+          759,
+          388
         ],
         "elementFromPoint": "canvas",
         "passThrough": 1,
@@ -269,10 +266,10 @@
       },
       "clicDegage": {
         "point": [
-          657,
-          394
+          643,
+          406
         ],
-        "elementFromPoint": "button@truck:mer-ord-10",
+        "elementFromPoint": "span@truck:mer-ord-10",
         "passThrough": 0,
         "fiche": "Équipe 10 · ordures"
       },
@@ -282,7 +279,7 @@
       "file": "docs/territoire/collecte-masque-classic.png",
       "marqueur": {
         "titre": "Équipe 10 · ordures",
-        "batiment": true,
+        "batiment": false,
         "devant": true,
         "id": "mer-ord-10"
       },
@@ -292,8 +289,8 @@
       "file": "docs/territoire/collecte-optimiseur.png",
       "tournee": "mar-ord-7",
       "worker": {
-        "partialMs": 226,
-        "doneMs": 1717,
+        "partialMs": 199,
+        "doneMs": 1021,
         "state": "done"
       },
       "comparaison": {
@@ -303,19 +300,19 @@
           "Optimisé"
         ],
         "lignes": [
-          "Distance | 52,2 km | 52,2 km | 44,6 km−7,6 km",
-          "Dont à vide | 32,6 km | 32,6 km | 25,0 km−7,6 km",
-          "Durée | 7 h 19 | 6 h 25 | 5 h 58−27 min",
+          "Distance | 52,2 km | 52,2 km | 45,1 km−7,1 km",
+          "Dont à vide | 32,6 km | 32,6 km | 25,5 km−7,1 km",
+          "Durée | 7 h 17 | 6 h 40 | 6 h 16−25 min",
           "Vidages | 2 | 2 | 2=",
           "Virages à gauche | 70 | 70 | 33−37",
-          "Carburant (estimation) | 46 L | 44 L | 40 L−4 L",
-          "CO₂ (estimation) | 124 kg | 118 kg | 107 kg−11 kg"
+          "Carburant (estimation) | 46 L | 45 L | 41 L−4 L",
+          "CO₂ (estimation) | 124 kg | 120 kg | 109 kg−11 kg"
         ],
         "etat": "Terminé : meilleur parcours de l'heuristique en 5 s au plus, sans garantie d'optimum."
       },
       "trace": {
         "tour": "mar-ord-7",
-        "features": 361
+        "features": 370
       },
       "errors": []
     },
@@ -326,15 +323,15 @@
       "titre": "Relecture · cette semaine",
       "heure": "8 h 40",
       "jusqua": "jusqu'à 10 h 00",
-      "ecart": "Fantôme (parcours optimisé, mêmes aléas) en avance de 2 min au même nombre de bacs",
-      "ficheScene": "Équipe 7 · ordures\n+2 min\nécart au fantôme",
+      "ecart": "Fantôme (parcours optimisé, mêmes aléas) en avance de 5 min à avancement égal",
+      "ficheScene": "Équipe 7 · ordures\n+5 min\nécart au fantôme",
       "frise": "Relecture · cette semaine",
       "pilotage": {
         "tour": "mar-ord-7",
         "week": 0,
         "t": 1795527600000,
         "dots": 2,
-        "gapMin": 2.000021484375,
+        "gapMin": 5.294060418067391,
         "active": true,
         "speed": 10,
         "playing": false,
@@ -347,41 +344,39 @@
     },
     "bacs": {
       "file": "docs/territoire/collecte-bacs.png",
-      "signales": 10,
+      "signales": 7,
       "etiquettes": [
-        "10 h 24",
-        "9 h 51",
-        "9 h 51",
-        "9 h 50",
-        "9 h 47",
-        "9 h 41",
-        "9 h 01",
-        "8 h 32",
-        "8 h 31",
-        "7 h 29"
+        "10 h 26",
+        "10 h 25",
+        "9 h 34",
+        "9 h 31",
+        "7 h 58",
+        "7 h 49",
+        "7 h 22"
       ],
-      "alerte": "10 bacs oubliés signalés dans 6 tournées (simulé) Tournées mar-ord-5 (2), mar-ord-6 (2), mar-ord-7 (2)… ; signalements citoyens, retour à planifier depuis la Collecte (Simulation). Collecte · 7 h 29",
-      "bac": "mar-ord-7:5722:L",
+      "alerte": "7 bacs oubliés signalés dans 5 tournées (simulé) Tournées mar-ord-8 (1), mar-rec-i-1 (1), mar-rec-i-2 (1)… ; signalements citoyens, retour à planifier depuis la Collecte (Simulation). Collecte · 7 h 22",
+      "bac": "mar-rec-i-3:4894:R",
       "retour": {
         "avant": {
-          "legs": 410,
-          "end": 1795547950659.8145,
-          "bins": 838
+          "legs": 447,
+          "end": 1795546064725.1897,
+          "bins": 832
         },
         "apres": {
-          "legs": 412,
-          "end": 1795548052066.2144,
-          "bins": 839
+          "legs": 449,
+          "end": 1795546259001.1897,
+          "bins": 833
         },
-        "rangee": "Rue P.-E.-Neveu Équipe 7 · ordures · signalé 10 h 24 Retour planifié 10 h 30"
+        "rangee": "Rue Bouchard Équipe 3 · recyclage · signalé 10 h 26 Retour planifié 10 h 30"
       },
-      "restants": 9,
+      "restants": 6,
       "surfaces": [
-        "truck:mar-ord-3",
-        "truck:mar-ord-4",
-        "truck:mar-ord-6",
+        "truck:mar-ord-5",
         "truck:mar-ord-7",
-        "truck:mar-ord-9"
+        "truck:mar-ord-8",
+        "truck:mar-rec-i-1",
+        "truck:mar-rec-i-2",
+        "truck:mar-rec-i-3"
       ],
       "errors": []
     },
@@ -389,22 +384,21 @@
       "file": "docs/territoire/collecte-lenteurs.png",
       "pilotage": {
         "on": true,
-        "edges": 1314,
-        "slow": 850,
+        "edges": 1341,
+        "slow": 922,
         "streets": "none"
       },
       "legende": [
         "Légende",
+        "< 30 s",
         "≥ 30 s",
         "≥ 1 min 30",
         "≥ 4 min",
-        "Carte des lenteurs (8 semaines)",
         "Camion",
         "En retard",
         "Bac oublié",
-        "Simulation : camions, tournées, aléas et bacs par côté de rue",
-        "Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
-        "Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0"
+        "Carte des lenteurs (8 semaines) · simulé",
+        "Simulation · AQréseau et RQA (MRNF), CC-BY 4.0"
       ],
       "errors": []
     }

@@ -18,7 +18,7 @@
  * - collecte-1000-hic.png : Collecte en HTML-in-Canvas à 10:00, camions en tournée et leurs fiches
  *   dans la scène, qui les suivent ; collecte-fiche-tournee.png : la fiche d'une tournée, ouverte d'un
  *   clic sur la fiche d'un camion ;
- * - collecte-masque-{hic,classic}.png : le lendemain à 10:30, la fiche d'un camion au centre-ville à
+ * - collecte-masque-{hic,classic}.png : le lendemain à 10:35, la fiche d'un camion au centre-ville à
  *   moitié masquée par un immeuble (clic traversant sur la partie cachée, fiche ouverte sur la partie
  *   dégagée) ; en classique, à la même caméra, le marqueur DOM reste devant ;
  * - collecte-optimiseur.png, collecte-fantome.png : optimiseur en Web Worker et comparaison, puis
@@ -84,10 +84,10 @@ const AT = {
   bins: atHour(SCENARIO_DAY, "10:30"),
   /** lendemain matin (mercredi), après la nuit d'interdiction : collecte de la vidéo (horloge ×60) */
   nextMorning: atHour(SCENARIO_DAY + 36 * 3_600_000, "10:00"),
-  /** lendemain, 10:30 : un camion collecte au centre-ville, parmi les immeubles (fiche masquée) */
-  downtown: atHour(SCENARIO_DAY + 36 * 3_600_000, "10:30"),
+  /** lendemain, 10:35 : un camion collecte au centre-ville, parmi les immeubles (fiche masquée) */
+  downtown: atHour(SCENARIO_DAY + 36 * 3_600_000, "10:35"),
 };
-/** Tournée de la fiche masquée par un immeuble : à 10:30 le lendemain, elle collecte au centre-ville. */
+/** Tournée de la fiche masquée par un immeuble : à 10:35 le lendemain, elle collecte au centre-ville. */
 const DOWNTOWN_TOUR = "mer-ord-10";
 /** Tournée de l'optimiseur et de la course fantôme (la plus longue du mardi, comme le smoke). */
 const OPT_TOUR = "mar-ord-7";
@@ -679,10 +679,10 @@ async function collecteLive(ctx: BrowserContext) {
 }
 
 /**
- * Fiche mobile masquée par un immeuble : le lendemain à 10:30, un camion collecte au centre-ville. Vue
+ * Fiche mobile masquée par un immeuble : le lendemain à 10:35, un camion collecte au centre-ville. Vue
  * basse (pitch 75, zoom 18) vers le camion, cap cherché de 140° à 200° par pas de 2,5° : celui où la part
  * de la fiche derrière un bâtiment plus proche que le camion est la plus près de la moitié. L'horloge est
- * réépinglée à 10:30 avant chaque vue (le camion est au même endroit). Le pointeur posé sur la partie
+ * réépinglée à 10:35 avant chaque vue (le camion est au même endroit). Le pointeur posé sur la partie
  * masquée traverse vers la carte ; sur la partie dégagée, il ouvre la fiche de la tournée. Même caméra
  * et même heure en classique : le marqueur DOM reste devant l'immeuble.
  */
@@ -740,11 +740,11 @@ async function collecteMasked(ctx: BrowserContext) {
         }),
       key,
     );
-  /** horloge réépinglée à 10:30, caméra basse centrée sur le camion au cap `bearing` */
+  /** horloge réépinglée à 10:35, caméra basse centrée sur le camion au cap `bearing` */
   const view = async (bearing: number) => {
     await setClock(p, AT.downtown);
     const at = await p.evaluate((id) => ((window as any).__territoire.collecte.trucks() as { id: string; at: [number, number] }[]).find((x) => x.id === id)?.at ?? null, DOWNTOWN_TOUR);
-    if (!at) throw new Error(`collecte : ${DOWNTOWN_TOUR} absent à 10:30 le lendemain`);
+    if (!at) throw new Error(`collecte : ${DOWNTOWN_TOUR} absent à 10:35 le lendemain`);
     await p.evaluate((c) => (window as any).__territoire.map.jumpTo(c), { center: at, zoom: 18, pitch: 75, bearing, offset: [170, -60] } as never);
     await p.waitForTimeout(2500);
     return coverage();
@@ -814,7 +814,7 @@ async function collecteMasked(ctx: BrowserContext) {
   }, DOWNTOWN_TOUR);
   await q.close();
   return {
-    hic: { file: `${OUT}/collecte-masque-hic.png`, tournee: DOWNTOWN_TOUR, heure: "mercredi 25 nov., 10 h 30", camera, capRetenu: best.bearing, partMasquee: cov ? Number(cov.share.toFixed(2)) : null, clicMasque, clicDegage, errors },
+    hic: { file: `${OUT}/collecte-masque-hic.png`, tournee: DOWNTOWN_TOUR, heure: "mercredi 25 nov., 10 h 35", camera, capRetenu: best.bearing, partMasquee: cov ? Number(cov.share.toFixed(2)) : null, clicMasque, clicDegage, errors },
     classic: { file: `${OUT}/collecte-masque-classic.png`, marqueur: pin, errors: errorsC },
   };
 }

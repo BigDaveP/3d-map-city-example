@@ -96,7 +96,7 @@ en vidéo » (la vidéo de la visite) et « Comment l'activer ».
 | Fond de carte (style « liberty ») | OpenFreeMap, OpenMapTiles, contributeurs OpenStreetMap | ODbL (données OSM) | Rues, bâtiments 3D, noms de lieux | [openfreemap.org](https://openfreemap.org) |
 
 L'attribution est affichée partout où les données apparaissent : contrôle d'attribution de la
-carte, légende et fiche du Déneigement, panneau de la Collecte, carte météo, crédit des vignettes de
+carte, légende et fiche du Déneigement, panneau de la Collecte (en version courte), carte météo, crédit des vignettes de
 l'accueil, « À propos », et le bandeau de crédits des vidéos exportées (le contrôle de MapLibre est du
 DOM, absent du canvas enregistré) :
 
@@ -109,8 +109,10 @@ DOM, absent du canvas enregistré) :
 
 Dans le contrôle d'attribution de la carte, faute de place, les deux lignes de la Collecte tiennent en
 une : « Réseau routier (AQréseau) et adresses (RQA) : ministère des Ressources naturelles et des Forêts,
-CC-BY 4.0 », suivie de « Camions, tournées et bacs : simulation » ; les lignes complètes sont dans le
-panneau de la Collecte, dans « À propos » et dans le bandeau de la vidéo de la visite.
+CC-BY 4.0 », suivie de « Camions, tournées et bacs : simulation ». Le pied du panneau de la Collecte,
+pour laisser voir les tournées du jour, n'en garde qu'une ligne courte : « Simulation · AQréseau et RQA
+(MRNF), CC-BY 4.0 ». Les lignes complètes sont dans « À propos » et dans le bandeau de la vidéo de la
+visite.
 
 Les conditions d'OpenFreeMap autorisent l'intégration gratuite mais interdisent la collecte
 automatisée : le banc, les preuves et les vignettes chargent la carte quelques dizaines de fois,
@@ -122,8 +124,9 @@ pas à notre connaissance), leurs emplacements, les ressources, l'avancement, la
 défaut de la direction et la neige de la journée scénarisée quand la prévision réelle n'en
 annonce pas. Dans la Collecte : tout sauf les rues et les adresses, c'est-à-dire les camions, les
 secteurs, les tournées et leurs parcours, les aléas de chaque semaine (rues fermées, bacs oubliés,
-ralentissements, pause), les bacs par côté de rue (estimés à partir des adresses), les signalements
-de bacs oubliés, le garage et le site de dépôt ; aucun jeu ouvert de collecte n'a été trouvé. Les
+ralentissements, heure de la pause prévue), les bacs par côté de rue (estimés à partir des
+adresses), les signalements de bacs oubliés, le garage et le site de dépôt ; aucun jeu ouvert de
+collecte n'a été trouvé. Les
 constantes (vitesses, temps d'arrêt, capacités, carburant, CO₂) sont dans « À propos ». Pour toute la
 ville : l'horloge et le déroulé de la journée scénarisée, rejoué chaque jour, collecte comprise.
 
@@ -247,8 +250,9 @@ HTTPS pour la météo (sinon « Météo indisponible »). Seule variable, facult
   par une custom layer en `renderingMode: "3d"` qui partage le **tampon de profondeur** des
   bâtiments. `updateElementGeometry` reçoit une matrice projective 4×4 : le hit testing suit la
   perspective ; des requêtes d'occlusion WebGL2 le complètent (voir CAPABILITIES.md). Une surface
-  mobile (la fiche d'un camion) relit sa position à chaque image ; son contenu n'est recapturé
-  qu'au plus toutes les 2 s.
+  mobile (la fiche d'un camion) relit sa position à chaque image dessinée et ne redemande une image
+  que si elle a bougé d'au moins 0,5 px à l'écran ; son contenu n'est recapturé qu'au plus toutes
+  les 2 s, sauf à la sélection (recapture immédiate).
 - **Pièges** : dans la custom layer, la matrice à utiliser est
   `defaultProjectionData.mainMatrix` ; le worker de MapLibre 6 est servi tel quel par
   `/maplibre/[file]` (`setWorkerUrl`), Turbopack le réécrivait et relançait le rechargement à
