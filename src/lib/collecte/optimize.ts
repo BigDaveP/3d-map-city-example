@@ -3,7 +3,10 @@
  * ont des bacs), capacité et pénalités de virage, variante du postier chinois / CARP. C'est une
  * heuristique honnête, sans promesse d'optimum :
  * - construction gloutonne (path-scanning) : du point courant, l'arc non servi le plus proche en temps,
- *   à égalité celui qui coûte le moins de virages à gauche ;
+ *   à égalité celui qui coûte le moins de virages à gauche ; l'ordre de la Ville (`cityRoute`), roulé
+ *   au plus court en temps, est l'autre candidat de départ, et le meilleur des deux est le premier
+ *   partiel : sans « éviter les virages à gauche », l'optimiseur n'est donc jamais plus long que la
+ *   Ville, par construction ;
  * - amélioration locale bornée dans le temps sur l'ordre des arcs (2-opt avec inversion des sens
  *   libres, déplacement de chaînes de 1 à 3 arcs), relancée par des perturbations tant qu'il reste du
  *   temps ;
@@ -566,18 +569,33 @@ function localSearch(k: Costs, partner: Int32Array, ord: number[], deadline: num
   }
 }
 
+/** Poids de la Ville : la distance seule, sans pénalité de virage (demi-tours hors cul-de-sac interdits). */
+const meterWeights = (g: Graph): Weights => ({ edge: Float64Array.from(g.edges, (e) => e.lenM), turn: [0, 0, 0, Infinity] });
+
 /**
- * Optimise une tournée dans le temps donné (ms) : construction gloutonne, résultat partiel par
- * `onPartial`, puis amélioration locale tant qu'il reste du temps. Rend le meilleur parcours trouvé.
+ * Optimise une tournée dans le temps donné (ms). Deux candidats de départ : la construction gloutonne
+ * en temps, et l'ordre des arcs de la Ville (`cityRoute`) roulé au plus court en temps réel ; ce
+ * dernier prend, entre deux arcs, un chemin jamais plus long en temps que celui de la Ville, avec les
+ * mêmes vidages : il n'est jamais plus long qu'elle. Le meilleur des deux est le premier résultat
+ * partiel (`onPartial`), puis l'amélioration locale continue tant qu'il reste du temps. Rend le
+ * meilleur parcours trouvé, au score (le temps, plus le poids des virages à gauche s'il faut les
+ * éviter : seulement alors le résultat peut prendre plus de temps que la Ville, pour moins de virages).
  */
 export function optimize(g: Graph, arcs: Arc[], opts: OptimizeOpts, budgetMs: number, onPartial?: (r: Route) => void): Route {
   const t0 = performance.now();
   const deadline = t0 + budgetMs;
   const w = timeWeights(g, opts.avoidLeft ? AVOID_LEFT_WEIGHT_S : 0);
   const c = context(g, arcs, opts, w);
-  const first = scan(c);
-  let best = realize(c, first);
-  const realizeMs = performance.now() - t0;
+  const greedy = scan(c);
+  // l'ordre de la Ville : mêmes options (mêmes arcs), recherche en distance ; roulé en temps réel pur
+  const city = scan(context(g, arcs, opts, meterWeights(g), c.net));
+  const timed = opts.avoidLeft ? context(g, arcs, opts, timeWeights(g), c.net) : c;
+  const a = realize(c, greedy);
+  const b = realize(timed, city);
+  const seedCity = score(b, opts.avoidLeft) <= score(a, opts.avoidLeft);
+  const first = seedCity ? city : greedy;
+  let best = seedCity ? b : a;
+  const realizeMs = (performance.now() - t0) / 2;
   onPartial?.(best);
   // marge pour construire le parcours final avant l'échéance
   const stopAt = deadline - Math.max(5, realizeMs);
@@ -638,8 +656,6 @@ export function optimize(g: Graph, arcs: Arc[], opts: OptimizeOpts, budgetMs: nu
  * interdits) et sans amélioration. Mesuré avec les mêmes coûts que l'optimiseur.
  */
 export function cityRoute(g: Graph, arcs: Arc[], opts: OptimizeOpts): Route {
-  const net = prepare(g);
-  const meters: Weights = { edge: Float64Array.from(g.edges, (e) => e.lenM), turn: [0, 0, 0, Infinity] };
-  const c = context(g, arcs, opts, meters, net);
+  const c = context(g, arcs, opts, meterWeights(g));
   return realize(c, scan(c));
 }
