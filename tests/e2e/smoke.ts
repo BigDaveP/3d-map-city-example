@@ -1978,6 +1978,10 @@ async function collecteLive(b: Browser) {
 
   // clic sur une fiche à sa position courante (la première qui n'est pas cachée par un bâtiment)
   let opened = "";
+  // captures de la fiche cliquée avant le clic, 600 ms après, puis 600 ms après sa désélection
+  // (« Fermer la fiche », moins de 2 s après la capture du clic) : focus et sélection (version)
+  // passent avant la cadence de 2 s des surfaces mobiles (RULES.md, règle 5)
+  let recapture: { before: number; after: number; deselected: number } | null = null;
   for (const key of s10.cards) {
     const free = (await p.evaluate(FREE_AREA_JS)) as [number, number, number, number];
     const at = await p.evaluate(
@@ -1999,14 +2003,35 @@ async function collecteLive(b: Browser) {
       const r = w.__territoire.map.getCanvas().getBoundingClientRect();
       return q ? { x: r.left + q.x, y: r.top + q.y } : null;
     }, key);
+    const before = await p.evaluate((k) => (window as any).__territoire.hic.captures(k) as number, key);
     if (at2) await p.mouse.click(at2.x, at2.y);
+    await p.waitForTimeout(600);
+    const after = await p.evaluate((k) => (window as any).__territoire.hic.captures(k) as number, key);
     opened = await p.locator('[data-testid="inspector"]').innerText({ timeout: 1500 }).catch(() => "");
     if (opened) {
       opened = `${key} → ${opened.split("\n")[0]}`;
+      await p.getByRole("button", { name: "Fermer la fiche" }).click();
+      await p.waitForTimeout(600);
+      const deselected = await p.evaluate((k) => (window as any).__territoire.hic.captures(k) as number, key);
+      recapture = { before, after, deselected };
+      // la fiche de nouveau ouverte pour la suite
+      const again = await p.evaluate((k) => {
+        const w = window as any;
+        const q = w.__territoire.hic.placementOf(k);
+        const r = w.__territoire.map.getCanvas().getBoundingClientRect();
+        return q ? { x: r.left + q.x, y: r.top + q.y } : null;
+      }, key);
+      if (again && !(await p.locator('[data-testid="inspector"]').count())) await p.mouse.click(again.x, again.y);
+      await p.locator('[data-testid="inspector"]').waitFor({ timeout: 3000 }).catch(() => {});
       break;
     }
   }
   check("clic sur une fiche de camion : la fiche de sa tournée s'ouvre (« Équipe »)", /truck:.+ → Équipe \d+ · (ordures|recyclage)/.test(opened), opened);
+  check(
+    "fiche cliquée (focus, sélectionnée), puis désélectionnée (« Fermer la fiche ») : recapturée chaque fois dans les 600 ms, sans attendre les 2 s d'une surface mobile",
+    !!recapture && recapture.after > recapture.before && recapture.deselected > recapture.after,
+    JSON.stringify(recapture),
+  );
   await p.waitForTimeout(1500);
   const besideCard = await cardsOutside(p);
   check("fiche de tournée ouverte : aucune fiche de camion dessous (zone libre réduite à gauche de la fiche)", besideCard.out.length === 0 && besideCard.free[2] < 1440 - 300, `zone ${besideCard.free.join(",")} ; hors zone : ${besideCard.out.join(" ") || "aucune"}`);

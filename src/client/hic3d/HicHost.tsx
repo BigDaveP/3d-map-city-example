@@ -16,10 +16,12 @@
  *  - surfaces `moving` (suivi d'un objet, `anchorAt`) : replacées à chaque image par la couche, qui
  *    redessine la carte dès que l'objet suivi s'est déplacé d'au moins 0,5 px à l'écran (guet de la
  *    couche, réveillé à chaque commit) ; HTML recapturé au plus toutes les 2 s (`RECAPTURE_MS`, sale
- *    gardé puis `requestPaint` à l'échéance) ; rien ne change pour les autres.
+ *    gardé puis `requestPaint` à l'échéance), sauf la surface qui reçoit ou perd le focus et celle
+ *    dont la `version` change, recapturées sans attendre (RULES.md, règle 5) ; rien ne change pour
+ *    les autres.
  *
  * Contrat d'une surface : `render()` rend UN élément qui porte `data-panel={key}` et `drawable`,
- * de taille `w × h` px CSS. Changer `version` force une recapture ; les modifications du DOM
+ * de taille `w × h` px CSS. Changer `version` force une recapture immédiate ; les modifications du DOM
  * (texte, focus, saisie) sont aussi recapturées via `changedElements`.
  * `layerOptions` est lu une fois, à la création de la couche : ses fonctions doivent lire l'état
  * courant elles-mêmes.
@@ -99,6 +101,9 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
   const movingRef = useRef("");
   // ensemble sale persistant : une surface repoussée par le budget reste à capturer au paint suivant
   const dirtyRef = useRef(new Set<string>());
+  // surfaces à recapturer sans attendre les 2 s d'une surface mobile (RULES.md, règle 5 : la surface
+  // focalisée est hors budget) : focus reçu ou perdu, `version` changée (sélection)
+  const urgentRef = useRef(new Set<string>());
 
   // --- couche, paint, garde-fous
   useEffect(() => {
@@ -128,7 +133,10 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
     const requestedAt = performance.now();
     const dirty = dirtyRef.current;
     dirty.clear();
-
+    const urgent = urgentRef.current;
+    urgent.clear();
+    // surface focalisée au paint précédent : un changement de focus rend les deux surfaces urgentes
+    let lastFocused: string | null = null;
     const fail = (reason: string) => {
       if (disposed) return;
       disposed = true;
@@ -179,12 +187,16 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
       }
       // texture manquante ou contenu changé ; la surface focalisée d'abord
       const focusedKey = focusable((document.activeElement as HTMLElement | null)?.closest?.<HTMLElement>("[data-panel]")?.dataset.panel);
+      if (focusedKey !== lastFocused) {
+        for (const k of [focusedKey, lastFocused]) if (k) (dirty.add(k), urgent.add(k));
+        lastFocused = focusedKey;
+      }
       // `isConnected` : une surface déjà retirée du DOM (démontage en cours) n'est pas capturée ; un
       // upload depuis un élément détaché échouerait et ferait passer la session en mode classique.
       // Correctif de fond à faire : retirer la couche dans le nettoyage d'un `useLayoutEffect` (phase
       // de mutation, avec le DOM) plutôt que dans celui d'un effet passif.
       const now = performance.now();
-      const due = (key: string) => recaptureDue(specsRef.current.get(key), capturedAt.get(key), now);
+      const due = (key: string) => urgent.has(key) || recaptureDue(specsRef.current.get(key), capturedAt.get(key), now);
       const todo = [...layer.panels.values()].filter((p) => p.el?.isConnected && (!p.tex || (dirty.has(p.key) && due(p.key))));
       // surfaces mobiles retenues : restent sales, paint redemandé à la première échéance
       let next = Infinity;
@@ -236,6 +248,7 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
         }
         metrics.capture(performance.now() - tu);
         dirty.delete(p.key);
+        urgent.delete(p.key);
         captures.set(p.key, (captures.get(p.key) ?? 0) + 1);
         capturedAt.set(p.key, performance.now());
         uploads++;
@@ -319,6 +332,7 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
       const prev = versions.get(s.key);
       if (prev !== undefined && prev !== s.version) {
         dirtyRef.current.add(s.key);
+        urgentRef.current.add(s.key);
         changed = true;
       }
       versions.set(s.key, s.version);

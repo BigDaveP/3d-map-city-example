@@ -7,7 +7,8 @@
  *  - HTML-in-Canvas : surface face caméra au-dessus du camion (`truck:<tournée>`), masquée par les
  *    bâtiments. Un camion qui roule a une surface mobile : la couche relit sa position à chaque image
  *    (`anchorAt`, horloge commune par `simNow`) ; à l'arrêt (pause, vidage), une surface fixe. Un camion
- *    au garage ou rentré n'a pas de fiche (démontée, pas garée : plus de redessin, plus de focus).
+ *    au garage ou rentré n'a pas de fiche (démontée, pas garée : plus de redessin, plus de focus). La
+ *    fiche du camion sélectionné change de `version` : son liseré est recapturé sans attendre.
  *  - Classique : marqueurs DOM équivalents, replacés toutes les 250 ms.
  * Pendant une relecture (`replay.ts`), les fiches des camions en direct laissent la place à une seule :
  * celle du camion rejoué (`ReplayCard`, surface mobile sur l'horloge de la relecture pendant la lecture,
@@ -107,7 +108,7 @@ function layerOptions(ml: ML, map: MlMap, fixed: Map<string, LngLat>): HicHostPr
 /** Clé de la fiche du camion rejoué. */
 const REPLAY_KEY = "truck:relecture";
 
-function HicCards({ ctx, m, views, replay }: { ctx: SceneCtx; m: CollecteModel; views: readonly TruckView[]; replay: { main: Run; ghost: Run | null } | null }) {
+function HicCards({ ctx, m, views, replay, selection }: { ctx: SceneCtx; m: CollecteModel; views: readonly TruckView[]; replay: { main: Run; ghost: Run | null } | null; selection: string | null }) {
   const { ml, map, metrics } = ctx;
   // relecture en pause : fiche fixe, à l'heure du curseur (-1 pendant la lecture)
   const paused = useStore(replayStore, (s) => (s.playing ? -1 : s.t));
@@ -134,9 +135,9 @@ function HicCards({ ctx, m, views, replay }: { ctx: SceneCtx; m: CollecteModel; 
       if (!v.moving) fixed.set(key, v.pos.at);
       let anchorAt = follows.get(v.run);
       if (!anchorAt) follows.set(v.run, (anchorAt = follow(m, v.run)));
-      return { key, ...CARD_SIZE, version: 0, focusable: true, ...(v.moving ? { moving: true, anchorAt } : {}), render: () => <TruckCard view={v} drawable /> };
+      return { key, ...CARD_SIZE, version: v.id === selection ? 1 : 0, focusable: true, ...(v.moving ? { moving: true, anchorAt } : {}), render: () => <TruckCard view={v} drawable /> };
     });
-  }, [views, m, fixed, follows, main, ghost, replayAnchor, paused]);
+  }, [views, m, fixed, follows, main, ghost, replayAnchor, paused, selection]);
   // curseur déplacé en pause : la fiche fixe change de place, une image
   useEffect(() => {
     if (paused >= 0) map.triggerRepaint();
@@ -207,7 +208,7 @@ function Trucks({ ctx, m, hic }: { ctx: SceneCtx; m: CollecteModel; hic: boolean
   const shown = useMemo(() => new Set(ids.split(",")), [ids]);
   const views = onDuty.filter((v) => shown.has(v.id));
   const replayCard = replaying && shown.has(REPLAY_KEY) ? { main: runs.main!, ghost: runs.ghost } : null;
-  if (hic) return <HicCards ctx={ctx} m={m} views={views} replay={replayCard} />;
+  if (hic) return <HicCards ctx={ctx} m={m} views={views} replay={replayCard} selection={selection} />;
   if (replayCard) return <ReplayPin ml={ctx.ml} map={ctx.map} m={m} main={replayCard.main} ghost={replayCard.ghost} />;
   return (
     <>
