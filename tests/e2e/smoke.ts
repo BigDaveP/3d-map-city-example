@@ -1668,9 +1668,9 @@ async function snowDay(b: Browser) {
 
 /**
  * Collecte (environnement actif) : l'accueil à 10:00 montre l'état des tournées et les alertes de la
- * collecte, lues dans le résumé chargé par le navigateur ; depuis le déneigement, la cloche liste une
- * tournée en retard, y mène sans rechargement (même carte), le focus est consommé et ouvre la fiche
- * de la tournée, le panneau et les attributions de la collecte s'affichent ; le retour au déneigement
+ * collecte, lues dans le résumé chargé par le navigateur ; depuis le déneigement, la cloche liste la
+ * neige de la nuit qui ralentit la collecte, y mène sans rechargement (même carte), le focus est
+ * consommé et ouvre la fiche de la tournée la plus ralentie, le panneau et les attributions de la collecte s'affichent ; le retour au déneigement
  * la démonte.
  */
 async function collecte(b: Browser) {
@@ -1684,7 +1684,9 @@ async function collecte(b: Browser) {
   const status = await p.locator('.tr-envcard[data-env="collecte"] .tr-status').innerText().catch(() => "");
   check("accueil à 10:00 : alerte « Neige de la nuit : collecte ralentie », carte « N camions en tournée · … (simulé) »", snow && /^\d+ camions en tournée · (\d+ en retard|aucun en retard) \(simulé\)$/.test(status), status);
   const late = await p.locator(".tr-alert", { hasText: /Tournée [a-z]+-[a-z-]+\d+ en retard de \d+ min/ }).count();
-  check("accueil à 10:00 : au moins une tournée en retard (C6, journée de référence)", late >= 1, `${late}`);
+  // C12 : la pause de 15 min est au plan nominal ; sans retour planifié par le visiteur, aucune tournée
+  // de la journée de référence ne dépasse le plan de plus de 20 min
+  check("accueil à 10:00 : aucune tournée en retard sans retour planifié (C6, C12 : pause prévue au plan)", late === 0, `${late}`);
   // C8 : une seule alerte de bacs oubliés pour la journée, « N bacs oubliés signalés dans N tournées (simulé) »
   const binTitles = await p.locator(".tr-alert", { hasText: /oubliés? signalés? dans/ }).evaluateAll((els) => els.map((e) => e.querySelector(".tr-alert-t")?.textContent ?? ""));
   check(
@@ -1703,9 +1705,9 @@ async function collecte(b: Browser) {
   });
   await p.waitForFunction(() => typeof (window as any).__territoire.store.getState().resume === "object", null, { timeout: 10_000 }).catch(() => {});
   await p.locator(".tr-bell-btn").click();
-  const item = p.locator(".tr-bell-item", { hasText: /Tournée .+ en retard de \d+ min/ }).first();
+  const item = p.locator(".tr-bell-item", { hasText: /Neige de la nuit : collecte ralentie/ }).first();
   const listed = await item.waitFor({ timeout: 5_000 }).then(() => true).catch(() => false);
-  check("cloche du déneigement à 10:00 : une tournée de la collecte en retard", listed);
+  check("cloche du déneigement à 10:00 : « Neige de la nuit : collecte ralentie » (alerte de la collecte)", listed);
   await item.click();
   const moved = await p.waitForURL("**/carte/collecte?mode=classic", { timeout: 10_000 }).then(() => true).catch(() => false);
   const panel = p.locator(".tr-envpanel h2", { hasText: "Collecte" });
@@ -1717,7 +1719,7 @@ async function collecte(b: Browser) {
   });
   check("→ /carte/collecte sans rechargement, même carte, focus consommé, déneigement démonté", moved && st.env === "collecte" && st.same && st.noReload && st.focus === null && st.dn === 0, JSON.stringify(st));
   const focused = await p.locator('[data-testid="inspector"]').innerText({ timeout: 5_000 }).catch(() => "");
-  check("focus de la cloche : la fiche de la tournée en retard s'ouvre", /^Équipe \d+ · (ordures|recyclage)/.test(focused), focused.split("\n")[0]);
+  check("focus de la cloche : la fiche de la tournée la plus ralentie par la neige s'ouvre", /^Équipe \d+ · (ordures|recyclage)/.test(focused), focused.split("\n")[0]);
   const text = await p.locator(".cl-panel").innerText().catch(() => "");
   check(
     "panneau « Collecte » : état des tournées (simulé), une ligne « Simulation · AQréseau et RQA » ; « simulé » visible sur la carte des lenteurs",
