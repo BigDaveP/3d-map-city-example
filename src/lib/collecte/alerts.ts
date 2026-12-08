@@ -75,6 +75,14 @@ export interface TourToday {
 }
 
 /**
+ * La tournée est-elle en retard à t ? Dès `lateSince` seulement : une panne (C14) est dans le résumé
+ * avant d'avoir lieu, `lateSince` peut donc être plus tard que t. Vrai encore après la fin de la tournée.
+ */
+export function lateAt(x: TourToday, t: number): x is TourToday & { lateSince: number } {
+  return x.lateSince !== null && t >= x.lateSince;
+}
+
+/**
  * Tournées du jour de t (ordures, puis recyclage), dans l'ordre du résumé. `slow` : zones ralenties
  * par la neige de la nuit (`snowSlowZones`). Vide sans résumé.
  */
@@ -206,7 +214,7 @@ export function collecteAlerts(t: number, actions: readonly EnvAction[], resume:
   }
 
   for (const x of tours) {
-    if (x.lateSince !== null && t >= x.lateSince && t < x.end) {
+    if (lateAt(x, t) && t < x.end) {
       out.push({
         id: `collecte-retard-${x.id}`,
         env: "collecte",

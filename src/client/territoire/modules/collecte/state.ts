@@ -7,7 +7,7 @@
 import { useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { crewOf, gapLabel, toursOn, type TourToday } from "@/lib/collecte/alerts";
+import { crewOf, gapLabel, lateAt, toursOn, type TourToday } from "@/lib/collecte/alerts";
 import type { Stream } from "@/lib/collecte/costs";
 import type { ResumeData } from "@/lib/collecte/resume";
 import { positionAt, snowSlowZones, type Run, type TruckPosition } from "@/lib/collecte/run";
@@ -101,7 +101,7 @@ export function trucksAt(m: CollecteModel, t: number, actions: readonly EnvActio
       moving: pos.state === "route" || pos.state === "collecte",
       today: x,
       gap: x ? gapLabel(x.lateMin) : "…",
-      late: !!x && x.lateSince !== null && t >= x.lateSince && t < x.end,
+      late: !!x && lateAt(x, t) && t < x.end,
     };
   });
 }

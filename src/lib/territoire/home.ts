@@ -6,7 +6,7 @@
  * (pas des noms de jours ou de mois d'Intl), donc serveur et navigateur écrivent la même chose.
  */
 import { dayIncident } from "../aqueduc/scenario";
-import { toursOn } from "../collecte/alerts";
+import { lateAt, toursOn } from "../collecte/alerts";
 import { snowSlowZones, type ResumeData } from "../collecte/resume";
 import { allAlerts, deneigementAlerts, summarize, type Alert, type Severity } from "./alerts";
 import { actionsUpTo, atHour, dayEndOf, dayStartOf, DAY_TIMES, isLot1Event, nextEvents, TZ, type DayEvent, type EnvAction } from "./day";
@@ -115,7 +115,7 @@ export function collecteStatus(t: number, actions: readonly EnvAction[], resume:
   if (t < start) return { tone: "ok", text: `${plural(tours.length, "tournée prévue", "tournées prévues")} dès ${hourLabel(start)} (simulé)` };
   const running = tours.filter((x) => t < x.end);
   if (running.length > 0) {
-    const late = running.filter((x) => x.lateSince !== null && t >= x.lateSince).length;
+    const late = running.filter((x) => lateAt(x, t)).length;
     return { tone: late > 0 ? "attention" : "ok", text: `${plural(running.length, "camion en tournée", "camions en tournée")} · ${late > 0 ? `${late} en retard` : "aucun en retard"} (simulé)` };
   }
   const left = tours.flatMap((x) => x.bins).filter((b) => b.returnAt === null && t >= b.pass).length;

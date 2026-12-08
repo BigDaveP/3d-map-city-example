@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import { co2Kg, COSTS, fuelLitres, HAZARDS, type Stream, type TruckType } from "../src/lib/collecte/costs";
-import { collecteAlerts, toursOn } from "../src/lib/collecte/alerts";
+import { collecteAlerts, lateAt, toursOn } from "../src/lib/collecte/alerts";
 import { decodeGraph, type DirEdge, type RawRues } from "../src/lib/collecte/graph";
 import { cityRoute, requiredArcs } from "../src/lib/collecte/optimize";
 import {
@@ -646,6 +647,40 @@ test("matinée de démo (C14) : mar-ord-3 tombe en panne à 9 h 20, en retard d�
   const run = simulateRun(g, c.route, seven, weekSeed("mar-ord-3", SCENARIO_DAY), { slowZones: snowSlowZones(at("10:00"), []), returns: [] });
   assert.equal(positionAt(g, run, at("10:00")).state, "panne");
   assert.ok(Math.abs(run.breakdown![0] - x.breakdown.start) < 3_000 && Math.abs(run.breakdown![1] - x.breakdown.end) < 3_000, "même panne que le résumé (au dixième de minute)");
+});
+
+/** Résumé sans JavaScript rendu à l'heure t, dans un processus sans la condition react-server (react-dom/server y est refusé). */
+function renderCollecteSummary(t: number): string {
+  const code = `
+    import { readFileSync } from "node:fs";
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import { CollecteSummaryView } from "./src/app/carte/[env]/CollecteSummaryView.tsx";
+    const resume = JSON.parse(readFileSync("data/collecte/resume.json", "utf8"));
+    process.stdout.write(renderToStaticMarkup(createElement(CollecteSummaryView, { t: ${t}, resume })));
+  `;
+  return execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { encoding: "utf8" });
+}
+
+test("en retard seulement à partir de lateSince (C14) : résumé sans JavaScript avant et pendant la panne de démo", () => {
+  const at = (hhmm: string) => atHour(day, hhmm);
+  const tours = (t: number) => toursOn(t, [], resumeData, snowSlowZones(t, []));
+  const x9 = tours(at("09:00")).find((y) => y.id === "mar-ord-3")!;
+  // la panne est connue d'avance dans le résumé : lateSince est dans le futur à 9 h
+  assert.ok(x9.lateSince !== null && x9.lateSince > at("09:00"));
+  assert.equal(lateAt(x9, at("09:00")), false);
+  assert.equal(lateAt(tours(at("10:00")).find((y) => y.id === "mar-ord-3")!, at("10:00")), true);
+  assert.equal(tours(at("00:30")).filter((y) => lateAt(y, at("00:30"))).length, 0);
+  // la ligne de mar-ord-3 du résumé : pas en alerte à minuit ni à 9 h, en alerte à 10 h
+  const row = (html: string) => /<tr><th scope="row">mar-ord-3 [^]*?<\/tr>/.exec(html)?.[0] ?? "";
+  for (const hhmm of ["00:30", "09:00"]) {
+    const html = renderCollecteSummary(at(hhmm));
+    assert.ok(row(html), `ligne mar-ord-3 à ${hhmm}`);
+    assert.doesNotMatch(row(html), /aq-warn/, `pas en retard à ${hhmm}`);
+    assert.doesNotMatch(html, /aq-num aq-warn/, `aucune tournée en retard à ${hhmm}`);
+  }
+  const ten = renderCollecteSummary(at("10:00"));
+  assert.match(row(ten), /aq-num aq-warn">\+45 min/);
 });
 
 test("adresses des données de la collecte : marquées de leur version (cache d'un jour), sans version en développement", async () => {
