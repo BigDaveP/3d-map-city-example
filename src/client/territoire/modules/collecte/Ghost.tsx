@@ -24,11 +24,11 @@ import { useTerritoire } from "../../useTerritoire";
 import type { TimelineParts, TimelineTrack } from "../types";
 import { toRun } from "./camera";
 import { duration } from "./Inspector";
-import type { CollecteModel } from "./live";
-import { boundsOf, gapMinutes, gapText, ghostWeeks, REPLAY_SPEEDS, replayNow, replayRuns, replayStore, seek, setGhost, setPlaying, setReplaySpeed, start, stop, type Ghost, type ReplayState } from "./replay";
+import { departOf, type CollecteModel } from "./live";
+import { boundsOf, cutShort, gapMinutes, gapText, ghostWeeks, REPLAY_SPEEDS, replayLimit, replayNow, replayRuns, replayStore, seek, setGhost, setPlaying, setReplaySpeed, start, stop, type Ghost, type ReplayState } from "./replay";
 import { collecteStore, selectTour, truckTitle } from "./state";
 import { CARD_SIZE } from "./TruckCard";
-import { optStore } from "./useOptimizer";
+import { optimisedRoute, optStore, useOptimisedRoute } from "./useOptimizer";
 
 const MIN = 60_000;
 
@@ -45,32 +45,31 @@ export function useReplay(): Omit<ReplayState, "t" | "wall"> {
   return { active, tourId, week, speed, ghost, playing, bounds, at };
 }
 
-/** Heure de la relecture, au plus une dizaine de rendus par seconde (minute de la tournée à 1 min/s). */
+/**
+ * Heure de la relecture : en lecture, au plus une dizaine de rendus par seconde (minute de la tournée à
+ * 1 min/s) ; en pause, l'heure exacte (curseur posé à la minute).
+ */
 export function useReplayT(): number {
   const q = useStore(replayStore, (s) => {
+    if (!s.playing) return s.t;
     const step = Math.max(MIN, s.speed * 6000);
     return Math.floor(s.t / step) * step;
   });
   return Math.max(q, replayStore.getState().bounds[0]);
 }
 
-/** Parcours de l'optimiseur terminé pour cette tournée, ou null. */
-function useOptimised(id: string | null) {
-  return useStore(optStore, (s) => (s.state === "done" && s.tourId === id ? s.best : null));
-}
-
 /** Exécutions de la relecture en cours : camion rejoué et fantôme. */
 export function useReplayRuns(m: CollecteModel): { main: Run | null; ghost: Run | null } {
   const r = useReplay();
   const actions = useTerritoire((s) => s.actions);
-  const best = useOptimised(r.tourId);
+  const best = useOptimisedRoute(r.tourId);
   return useMemo(() => replayRuns(m, { ...replayStore.getState(), ...r }, actions, best), [m, r.active, r.tourId, r.week, r.at, r.ghost, actions, best]);
 }
 
-/** « semaine dernière », « optimisé (heuristique) » ; null sans fantôme. */
+/** « semaine dernière », « parcours optimisé, mêmes aléas » ; null sans fantôme. */
 export function ghostLabel(g: Ghost): string | null {
   if (!g) return null;
-  return g.kind === "optimise" ? "parcours optimisé (heuristique)" : weekLabel(g.week);
+  return g.kind === "optimise" ? "parcours optimisé, mêmes aléas" : weekLabel(g.week);
 }
 
 const encode = (g: Ghost) => (!g ? "none" : g.kind === "optimise" ? "opt" : `w${g.week}`);
@@ -78,7 +77,7 @@ const decode = (v: string): Ghost => (v === "none" ? null : v === "opt" ? { kind
 
 /** Choix du fantôme : semaines −1 à −7 (recyclage : −2, −4, −6), parcours optimisé s'il existe, aucun. */
 function GhostPicker({ m, id, week, at, value, onChange }: { m: CollecteModel; id: string; week: number; at: number; value: Ghost; onChange(g: Ghost): void }) {
-  const best = useOptimised(id);
+  const best = useOptimisedRoute(id);
   const weeks = ghostWeeks(m, id, at, week);
   return (
     <label className="cl-ghost-pick">
@@ -90,7 +89,7 @@ function GhostPicker({ m, id, week, at, value, onChange }: { m: CollecteModel; i
           </option>
         ))}
         <option value="opt" disabled={!best}>
-          optimisé (heuristique){best ? "" : " : lancez l'optimiseur"}
+          optimisé (heuristique), mêmes aléas{best ? "" : " : lancez l'optimiseur"}
         </option>
         <option value="none">aucun</option>
       </select>
@@ -100,8 +99,7 @@ function GhostPicker({ m, id, week, at, value, onChange }: { m: CollecteModel; i
 
 /** Fantôme proposé : le parcours optimisé s'il existe, sinon le passage précédent. */
 function defaultGhost(m: CollecteModel, id: string, week: number, at: number): Ghost {
-  const o = optStore.getState();
-  if (o.state === "done" && o.tourId === id && o.best) return { kind: "optimise" };
+  if (optimisedRoute(optStore.getState(), id)) return { kind: "optimise" };
   const w = ghostWeeks(m, id, at, week).find((x) => x.weeksAgo > week) ?? ghostWeeks(m, id, at, week)[0];
   return w ? { kind: "week", week: w.weeksAgo } : null;
 }
@@ -115,9 +113,10 @@ export function beginReplay(map: MlMap, m: CollecteModel, id: string, week: numb
   const g = ghost === undefined ? defaultGhost(m, id, week, at) : ghost;
   selectTour(id, week);
   const probe: ReplayState = { ...replayStore.getState(), active: true, tourId: id, week, at, ghost: g };
-  const { main, ghost: ghostRun } = replayRuns(m, probe, actions, optStore.getState().best);
-  if (!main) return;
-  start({ tourId: id, week, ghost: g, at, bounds: boundsOf(main, ghostRun) });
+  const { main, ghost: ghostRun } = replayRuns(m, probe, actions, optimisedRoute(optStore.getState(), id));
+  // cette semaine : seulement ce qui a déjà eu lieu (jusqu'à l'heure commune)
+  if (!main || replayLimit(week, at) <= main.start) return;
+  start({ tourId: id, week, ghost: g, at, bounds: boundsOf(main, ghostRun, replayLimit(week, at)) });
   // le secteur servi, où se joue la course (le trajet au site de dépôt l'écraserait)
   toRun(map, m.g, main, true);
 }
@@ -126,16 +125,18 @@ export function beginReplay(map: MlMap, m: CollecteModel, id: string, week: numb
 export function ReplayStart({ map, m, id, week, t }: { map: MlMap; m: CollecteModel; id: string; week: number; t: number }) {
   const actions = useTerritoire((s) => s.actions);
   const [ghost, setG] = useState<Ghost | undefined>(undefined);
-  const best = useOptimised(id);
+  const best = useOptimisedRoute(id);
   // le choix revient au défaut quand la tournée, la semaine ou le résultat de l'optimiseur changent
   useEffect(() => {
     setG(undefined);
   }, [id, week, best]);
   const value = ghost === undefined ? defaultGhost(m, id, week, t) : ghost;
+  // cette semaine, avant le départ : rien n'a encore eu lieu
+  const notYet = week === 0 && t <= departOf(t);
   return (
     <div className="cl-replay-start">
       <GhostPicker m={m} id={id} week={week} at={t} value={value} onChange={setG} />
-      <button type="button" className="aq-btn aq-pri" onClick={() => beginReplay(map, m, id, week, actions, value)}>
+      <button type="button" className="aq-btn aq-pri" disabled={notYet} title={notYet ? "La tournée de cette semaine n'a pas encore commencé : choisissez une semaine passée dans la fiche." : undefined} onClick={() => beginReplay(map, m, id, week, actions, value)}>
         Rejouer la tournée
       </button>
     </div>
@@ -170,10 +171,12 @@ export function ReplaySection({ m }: { m: CollecteModel }) {
   const gap = ghost ? gapMinutes(main, ghost, t) : 0;
   const n = Math.round(gap);
   const changeGhost = (g: Ghost) => {
-    const runs = replayRuns(m, { ...replayStore.getState(), ghost: g }, actions, optStore.getState().best);
-    setGhost(g, boundsOf(main, runs.ghost));
+    const runs = replayRuns(m, { ...replayStore.getState(), ghost: g }, actions, optimisedRoute(optStore.getState(), r.tourId));
+    setGhost(g, boundsOf(main, runs.ghost, replayLimit(r.week, r.at)));
   };
   const ended = t >= r.bounds[1];
+  // cette semaine, tournée en cours : la relecture s'arrête à l'heure commune de son lancement
+  const short = cutShort(r, main, ghost);
   return (
     <section ref={box} className="cl-replay" aria-labelledby="cl-replay-h" data-testid="replay">
       <h3 id="cl-replay-h" className="cl-h">
@@ -181,6 +184,12 @@ export function ReplaySection({ m }: { m: CollecteModel }) {
       </h3>
       <p className="cl-replay-sub">
         {title} · simulation, horloge de la relecture (l&apos;horloge commune continue)
+        {short && (
+          <>
+            {" "}
+            · <b data-testid="replay-until">jusqu&apos;à {hourLabel(r.bounds[1])}</b> : la suite de la tournée n&apos;a pas encore eu lieu
+          </>
+        )}
       </p>
       <div className="cl-replay-clock">
         <button type="button" className="cl-play" aria-label={r.playing ? "Mettre la relecture en pause" : ended ? "Rejouer depuis le départ" : "Reprendre la relecture"} onClick={() => setPlaying(!r.playing)}>
@@ -217,16 +226,18 @@ export function ReplaySection({ m }: { m: CollecteModel }) {
           <span className="cl-ghost-dot" aria-hidden="true" />
           <span>
             {n === 0 ? (
-              <>À égalité avec le fantôme ({gLabel})</>
+              <>À égalité avec le fantôme ({gLabel}) au même nombre de bacs</>
             ) : (
               <>
-                Fantôme ({gLabel}) en {n > 0 ? "avance" : "retard"} de <b className="aq-num">{Math.abs(n)} min</b>
+                Fantôme ({gLabel}) en {n > 0 ? "avance" : "retard"} de <b className="aq-num">{Math.abs(n)} min</b> au même nombre de bacs
               </>
             )}
-            <span className="cl-replay-dur">
-              {" "}
-              · durées {duration(main.totals.seconds)} et {duration(ghost.totals.seconds)}
-            </span>
+            {!short && (
+              <span className="cl-replay-dur">
+                {" "}
+                · durées {duration(main.totals.seconds)} et {duration(ghost.totals.seconds)}
+              </span>
+            )}
           </span>
         </p>
       )}
@@ -261,7 +272,7 @@ export function ReplayCard({ m, main, ghost, drawable, cardKey }: { m: CollecteM
   const shown = useThrottled(`${gap}|${sub}`);
   const [fig, line] = shown.split("|");
   const scene = drawable ? { "data-panel": cardKey, drawable: "", style: { width: CARD_SIZE.w, height: CARD_SIZE.h } } : {};
-  const spoken = ghost ? (fig === "à égalité" ? "à égalité avec le fantôme" : `${fig} sur le fantôme (${fig.startsWith("+") ? "le fantôme est en avance" : "le fantôme est en retard"})`) : "relecture";
+  const spoken = ghost ? (fig === "à égalité" ? "à égalité avec le fantôme" : `${fig} sur le fantôme au même nombre de bacs (${fig.startsWith("+") ? "le fantôme est en avance" : "le fantôme est en retard"})`) : "relecture";
   return (
     <button type="button" className="cl-card" data-replay="" aria-pressed aria-label={`${title}, relecture ${weekLabel(r.week)} : ${spoken} (simulé). Ouvrir la fiche de la tournée.`} onClick={() => selectTour(main.tourId, collecteStore.getState().week)} {...scene}>
       <span className="cl-card-t">{title}</span>
@@ -328,6 +339,7 @@ function Track({ day, dayEnd, children }: { day: number; dayEnd: number; now: nu
       <span className="aq-tl-title cl-tl-replay">Relecture · {weekLabel(r.week)}</span>
       <span className="aq-tl-sub">
         <b className="aq-num">{hourLabel(t)}</b> · horloge de la relecture
+        {r.week === 0 && r.bounds[1] === r.at ? ` · jusqu'à ${hourLabel(r.bounds[1])}` : ""}
       </span>
     </>
   );

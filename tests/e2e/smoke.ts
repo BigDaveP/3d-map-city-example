@@ -2214,6 +2214,12 @@ async function collecteOptim(b: Browser) {
     await p.screenshot({ path: process.env.SHOT_CL_OPTROUTE });
   }
 
+  const optOption = await p.evaluate(() => {
+    const o = document.querySelector<HTMLOptionElement>('.cl-replay-start select option[value="opt"]');
+    return o ? { disabled: o.disabled, text: o.textContent ?? "" } : null;
+  });
+  check("fantôme « optimisé » proposé une fois la recherche terminée, roulé sous les mêmes aléas que la semaine", !!optOption && !optOption.disabled && /mêmes aléas/.test(optOption.text), JSON.stringify(optOption));
+
   // « Annuler » : la recherche s'arrête, le worker est terminé, aucun résultat n'arrive ensuite
   const before = await optLog(p);
   await p.getByRole("button", { name: "Relancer" }).click();
@@ -2237,6 +2243,20 @@ async function collecteOptim(b: Browser) {
   await p.waitForTimeout(400);
   const live0 = await featureCount(p, "cl-trucks");
   const rp = await p.evaluate(() => (window as any).__territoire.collecte.replay());
+  const cutAt = await p.evaluate(() => ({
+    until: document.querySelector('[data-testid="replay-until"]')?.textContent ?? "",
+    max: Number(document.querySelector<HTMLInputElement>(".cl-replay-range")?.max),
+    frise: document.querySelector(".aq-timeline .aq-tl-sub")?.textContent ?? "",
+    paused: !!document.querySelector('[data-testid="opt-paused"]'),
+    searchButtons: [...document.querySelectorAll<HTMLButtonElement>('[data-testid="optimizer"] button')].map((x) => x.textContent),
+  }));
+  check(
+    "relecture de cette semaine à 10:00 : elle s'arrête à 10 h 00 (la suite n'a pas eu lieu), dans le panneau et sur la frise",
+    // curseur en minutes depuis 7 h : 180, ou 181 (l'horloge commune a avancé de quelques secondes)
+    cutAt.until === "jusqu'à 10 h 00" && (cutAt.max === 180 || cutAt.max === 181) && /jusqu'à 10 h 00/.test(cutAt.frise),
+    JSON.stringify({ until: cutAt.until, max: cutAt.max, frise: cutAt.frise }),
+  );
+  check("pendant la relecture, les commandes de recherche de l'optimiseur sont retirées", cutAt.paused && cutAt.searchButtons.length === 0, JSON.stringify({ paused: cutAt.paused, buttons: cutAt.searchButtons }));
   check("relecture : deux camions (rejoué et fantôme de la semaine dernière), camions en direct cachés", rp.active && rp.dots === 2 && rp.ghost?.week === 1 && (await featureCount(p, "cl-replay")) === 2 && live0 === 0, JSON.stringify({ ...rp, live: live0 }));
   // au milieu de la tournée, en pause : un écart en minutes, dans le panneau et sur la fiche du camion rejoué
   await p.getByRole("button", { name: "Mettre la relecture en pause" }).click();
@@ -2257,8 +2277,11 @@ async function collecteOptim(b: Browser) {
     hook: (window as any).__territoire.collecte.replay(),
   }));
   check(
-    "écart au fantôme en minutes dans le panneau (« en avance / en retard de N min » ou « à égalité »)",
-    Number.isFinite(gap.n) && (gap.n === 0 ? /À égalité/.test(gap.panel) : new RegExp(`en (avance|retard) de ${Math.abs(gap.n)} min`).test(gap.panel)) && Math.abs(Math.round(gap.hook.gapMin) - gap.n) <= 1,
+    "écart au fantôme en minutes « au même nombre de bacs » dans le panneau ; pas de durées totales (la tournée n'est pas finie)",
+    Number.isFinite(gap.n) &&
+      (gap.n === 0 ? /À égalité/.test(gap.panel) : new RegExp(`en (avance|retard) de ${Math.abs(gap.n)} min au même nombre de bacs`).test(gap.panel)) &&
+      !/durées/.test(gap.panel) &&
+      Math.abs(Math.round(gap.hook.gapMin) - gap.n) <= 1,
     gap.panel,
   );
   check("fiche du camion rejoué : seule fiche dans la scène, écart en minutes mis en avant", gap.cards === 1 && !!gap.card && /^([+−]\d+ min|à égalité)$/.test(gap.card), `${gap.cards} fiche(s), « ${gap.card} »`);
@@ -2271,9 +2294,13 @@ async function collecteOptim(b: Browser) {
   const kb = await p.evaluate(() => (window as any).__territoire.collecte.replay());
   check("commandes au clavier : Espace relance la lecture, vitesse 1 h/s", kb.playing === true && kb.speed === 60, JSON.stringify({ playing: kb.playing, speed: kb.speed }));
   if (process.env.SHOT_CL_GHOST) {
-    await p.getByRole("button", { name: "Mettre la relecture en pause" }).click();
-    await p.locator(".cl-replay-range").fill(String(Math.round(lo + (hi - lo) * 0.4)));
-    await p.waitForTimeout(2600);
+    // à 1 h/s la relecture peut finir entre deux commandes : 10 min/s, puis pause si elle joue encore
+    await p.getByRole("group", { name: "Vitesse de la relecture" }).getByRole("button", { name: "10 min/s" }).click();
+    if (await p.evaluate(() => (window as any).__territoire.collecte.replay().playing)) await p.locator(".cl-play").click();
+    // même instant que la capture précédente : 9 h 54 (174 min après le départ de 7 h)
+    await p.locator(".cl-replay-range").fill("174");
+    // la fiche dans la scène se recapture au plus toutes les 2 s : on attend qu'elle ait rattrapé le panneau
+    await p.waitForTimeout(4500);
     await p.screenshot({ path: process.env.SHOT_CL_GHOST });
   }
   const clock1 = await p.evaluate(() => structuredClone((window as any).__territoire.store.getState().clock));

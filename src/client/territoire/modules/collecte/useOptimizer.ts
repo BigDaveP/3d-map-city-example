@@ -14,31 +14,16 @@
  */
 import { useCallback, useEffect, useRef } from "react";
 import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
 import type { Route } from "@/lib/collecte/optimize";
 import type { OptimizeRequest, WorkerOut } from "./optimize.worker";
+import { IDLE, OPT_BUDGET_MS, optStore, optimisedRoute, type OptState } from "./optStore";
 
-export type OptState = "idle" | "running" | "done" | "error";
+export { OPT_BUDGET_MS, optimisedRoute, optStore, type OptState, type OptStore } from "./optStore";
 
-/** Budget de la recherche (ms) : 5 s au plus. */
-export const OPT_BUDGET_MS = 5000;
-
-export interface OptStore {
-  state: OptState;
-  /** tournée et réglage de la demande */
-  tourId: string | null;
-  avoidLeft: boolean;
-  /** meilleur parcours reçu (partiel pendant la recherche) */
-  best: Route | null;
-  /** résultats partiels reçus */
-  partials: number;
-  /** durée de la recherche (ms, horloge murale), une fois terminée */
-  elapsedMs: number;
-  error: string | null;
+/** `optimisedRoute` en hook. */
+export function useOptimisedRoute(id: string | null): Route | null {
+  return useStore(optStore, (s) => optimisedRoute(s, id));
 }
-
-const IDLE: OptStore = { state: "idle", tourId: null, avoidLeft: false, best: null, partials: 0, elapsedMs: 0, error: null };
-export const optStore = createStore<OptStore>()(() => IDLE);
 
 /** Paramètres d'une demande (sans l'identifiant ni le budget, ajoutés ici). */
 export type OptParams = Omit<OptimizeRequest, "type" | "id" | "budgetMs">;

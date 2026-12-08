@@ -4,7 +4,8 @@
  * (éviter les virages à gauche ; le camion, sa capacité et la règle des demi-tours sont ceux de la
  * tournée), le bouton, l'avancement dans une région annoncée, puis la comparaison réel / planifié /
  * optimisé. L'optimiseur est une heuristique qui tourne dans un Web Worker (`useOptimizer`) : un
- * résultat partiel s'affiche dès qu'il existe, la carte trace le meilleur parcours trouvé. Les
+ * résultat partiel s'affiche dès qu'il existe, la carte trace le parcours final. Pendant une relecture,
+ * les commandes de recherche sont retirées (une recherche en cours est annulée au lancement). Les
  * valeurs sont des simulations ; on montre des écarts, pas une note.
  */
 import { useMemo, useState } from "react";
@@ -77,7 +78,7 @@ function CompareTable({ rows, projected }: { rows: CompareRow[]; projected: bool
  * `opt` : l'optimiseur du panneau (`useOptimizer`, un worker pour tout le module) ; seul un résultat de
  * cette tournée s'affiche.
  */
-export function OptimizeSection({ m, v, t, opt: optimizer, forTour }: { m: CollecteModel; v: TruckView; t: number; opt: Optimizer; forTour: string | null }) {
+export function OptimizeSection({ m, v, t, opt: optimizer, forTour, replaying }: { m: CollecteModel; v: TruckView; t: number; opt: Optimizer; forTour: string | null; replaying: boolean }) {
   const tour = m.tours.get(v.id)!;
   const mine = forTour === v.id;
   const state = mine ? optimizer.state : "idle";
@@ -107,21 +108,27 @@ export function OptimizeSection({ m, v, t, opt: optimizer, forTour }: { m: Colle
       <p className="cl-hint">
         Heuristique, {OPT_BUDGET_MS / 1000} s au plus · {TRUCK_LABEL[tour.truck]}, {nf0.format(tour.capacity)} bacs · demi-tour seulement en cul-de-sac
       </p>
-      <div className="cl-opt-row">
-        <label className="cl-check">
-          <input type="checkbox" checked={avoidLeft} disabled={running} onChange={(e) => setAvoidLeft(e.target.checked)} />
-          Éviter les virages à gauche
-        </label>
-        {running ? (
-          <button type="button" className="aq-btn" onClick={cancel}>
-            Annuler
-          </button>
-        ) : (
-          <button type="button" className="aq-btn aq-pri" onClick={go}>
-            {best ? "Relancer" : "Optimiser"}
-          </button>
-        )}
-      </div>
+      {replaying ? (
+        <p className="cl-hint" data-testid="opt-paused">
+          Pendant la relecture, la recherche est en pause : revenez au direct pour relancer l&apos;optimiseur.
+        </p>
+      ) : (
+        <div className="cl-opt-row">
+          <label className="cl-check">
+            <input type="checkbox" checked={avoidLeft} disabled={running} onChange={(e) => setAvoidLeft(e.target.checked)} />
+            Éviter les virages à gauche
+          </label>
+          {running ? (
+            <button type="button" className="aq-btn" onClick={cancel}>
+              Annuler
+            </button>
+          ) : (
+            <button type="button" className="aq-btn aq-pri" onClick={go}>
+              {best ? "Relancer" : "Optimiser"}
+            </button>
+          )}
+        </div>
+      )}
       <p className="cl-opt-status" role="status" aria-live="polite" data-testid="opt-status" data-state={state} data-partial={best ? "" : undefined}>
         {status}
       </p>

@@ -11,7 +11,7 @@ import { decodeGraph, turnKind, type DirEdge, type Graph, type NodeRef, type Raw
 import { COSTS, type Stream, type TruckType } from "@/lib/collecte/costs";
 import type { Route } from "@/lib/collecte/optimize";
 import { snowKey, weekStartOf } from "@/lib/collecte/resume";
-import { daySetOf, pastWeeks, simulateRun, slotSeed, snowSlowZones, unpackSteps, weekSlot, type Run, type TourneesData, type TourRoute, type TourSlot } from "@/lib/collecte/run";
+import { daySetOf, pastWeeks, simulateRun, slotSeed, snowSlowZones, unpackSteps, weekSlot, type Run, type RunConditions, type TourneesData, type TourRoute, type TourSlot } from "@/lib/collecte/run";
 import { actionsUpTo, atHour, dayStartOf, DAY_TIMES, type EnvAction, type ZoneId } from "@/lib/territoire/day";
 import { hourLabel } from "@/lib/territoire/home";
 
@@ -121,18 +121,31 @@ function memo(key: string, make: () => Run): Run {
   return r;
 }
 
+/** Conditions d'exécution d'une semaine : départ, graine de sa case, neige et retours. */
+interface WeekSetup {
+  key: string;
+  start: number;
+  seed: number;
+  cond: RunConditions;
+}
+
+/** Conditions de cette semaine (le jour de t) : graine de la case, neige de la nuit, retours décidés avant t. */
+function liveSetup(id: string, t: number, actions: readonly EnvAction[], slow: ZoneId[] | null): WeekSetup {
+  const start = departOf(t);
+  const slot = weekSlot(t);
+  const returns = returnsOf(id, t, actions);
+  const key = `${id}|${start}|${slot}|${snowKey(slow, ["A", "B", "C"])}|${returns.map((r) => `${r.bin}@${r.at}`).join(",")}`;
+  return { key, start, seed: slotSeed(id, slot), cond: { slowZones: slow, returns } };
+}
+
 /**
  * Exécution du jour de la tournée `id`, à l'heure t : départ à 7 h, graine de la case de la semaine,
  * neige de la nuit (`snowSlowZones`) et retours décidés avant t. Mémorisée : la même tant que rien ne
  * change (jour, neige, retours).
  */
 export function liveRun(m: CollecteModel, id: string, t: number, actions: readonly EnvAction[], slow: ZoneId[] | null = snowSlowZones(t, actions)): Run {
-  const tour = m.tours.get(id)!;
-  const start = departOf(t);
-  const slot = weekSlot(t);
-  const returns = returnsOf(id, t, actions);
-  const key = `${id}|${start}|${slot}|${snowKey(slow, ["A", "B", "C"])}|${returns.map((r) => `${r.bin}@${r.at}`).join(",")}`;
-  return memo(key, () => simulateRun(m.g, tour.route, start, slotSeed(id, slot), { slowZones: slow, returns }));
+  const s = liveSetup(id, t, actions, slow);
+  return memo(s.key, () => simulateRun(m.g, m.tours.get(id)!.route, s.start, s.seed, s.cond));
 }
 
 /** Exécutions du jour de toutes les tournées du jour (la neige de la nuit lue une fois). */
@@ -158,20 +171,51 @@ export function weeksOf(m: CollecteModel, id: string, t: number): WeekRef[] {
 }
 
 /**
- * Exécution d'une semaine : cette semaine (`weeksAgo` 0), celle du jour ; une semaine passée, rejouée
- * sans neige avec les retours enregistrés de sa case (les heures ne comptent que relativement au
- * départ : on la rejoue à partir du départ d'aujourd'hui). null : semaine hors de la fiche.
+ * Conditions d'une semaine de la fiche : cette semaine (`weeksAgo` 0), celles du jour ; une semaine
+ * passée, sans neige avec les retours enregistrés de sa case (les heures ne comptent que relativement
+ * au départ : on la rejoue à partir du départ d'aujourd'hui). null : semaine hors de la fiche.
  */
-export function weekRun(m: CollecteModel, id: string, t: number, actions: readonly EnvAction[], weeksAgo: number): Run | null {
-  if (weeksAgo === 0) return liveRun(m, id, t, actions);
+function weekSetup(m: CollecteModel, id: string, t: number, actions: readonly EnvAction[], weeksAgo: number): WeekSetup | null {
+  if (weeksAgo === 0) return liveSetup(id, t, actions, snowSlowZones(t, actions));
   const w = weeksOf(m, id, t).find((x) => x.weeksAgo === weeksAgo);
-  const tour = m.tours.get(id)!;
-  const slot = w && tour.slots[w.slot];
+  const slot = w && m.tours.get(id)!.slots[w.slot];
   if (!w || !slot) return null;
   const start = departOf(t);
-  return memo(`${id}|${start}|hist${w.slot}`, () =>
-    simulateRun(m.g, tour.route, start, slotSeed(id, w.slot), { slowZones: null, returns: slot.returns.map((r) => ({ bin: r.bin, at: start + (r.atMin - 420) * MIN })) }),
-  );
+  return { key: `${id}|${start}|hist${w.slot}`, start, seed: slotSeed(id, w.slot), cond: { slowZones: null, returns: slot.returns.map((r) => ({ bin: r.bin, at: start + (r.atMin - 420) * MIN })) } };
+}
+
+/** Exécution d'une semaine de la fiche (voir `weekSetup`) ; null : semaine hors de la fiche. */
+export function weekRun(m: CollecteModel, id: string, t: number, actions: readonly EnvAction[], weeksAgo: number): Run | null {
+  const s = weekSetup(m, id, t, actions, weeksAgo);
+  return s && memo(s.key, () => simulateRun(m.g, m.tours.get(id)!.route, s.start, s.seed, s.cond));
+}
+
+// parcours optimisés roulés sous les aléas d'une semaine : par parcours, puis par exécution de la semaine
+const optWeekRuns = new WeakMap<Route, WeakMap<Run, Run>>();
+
+/**
+ * Parcours de l'optimiseur roulé sous les aléas de la semaine `weeksAgo` (course fantôme « optimisé ») :
+ * ce qu'aurait fait le meilleur parcours cette semaine-là. Même départ, même neige ; de la graine de la
+ * semaine, les ralentissements (les mêmes rues) et la pause (au même temps de tournée) ; imposés tels
+ * qu'ils se sont produits sur le parcours de la Ville (`imposed`) : les mêmes bacs oubliés, servis là où
+ * le parcours optimisé passe sur leur côté de rue, et les mêmes rues fermées pendant la même fenêtre,
+ * contournées seulement si le parcours optimisé les emprunte pendant la fermeture ; les mêmes retours,
+ * décidés aux mêmes heures, faits au point du parcours restant le plus proche du bac (règle de
+ * `simulateRun`). null : semaine hors de la fiche.
+ */
+export function optimisedWeekRun(m: CollecteModel, id: string, route: Route, t: number, actions: readonly EnvAction[], weeksAgo: number): Run | null {
+  const s = weekSetup(m, id, t, actions, weeksAgo);
+  const base = weekRun(m, id, t, actions, weeksAgo);
+  if (!s || !base) return null;
+  let byBase = optWeekRuns.get(route);
+  if (!byBase) optWeekRuns.set(route, (byBase = new WeakMap()));
+  let run = byBase.get(base);
+  if (!run) {
+    const tour = m.tours.get(id)!;
+    const imposed = { forgotten: base.forgotten, blocked: base.blocked, closure: base.closure };
+    byBase.set(base, (run = simulateRun(m.g, { tourId: id, stream: tour.stream, steps: route.steps, dumpAt: route.dumpAt }, s.start, s.seed, { ...s.cond, imposed })));
+  }
+  return run;
 }
 
 /**

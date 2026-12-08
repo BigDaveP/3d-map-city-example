@@ -41,6 +41,15 @@ export interface RunConditions {
    * nominal que planifie un répartiteur (décision C6). Par défaut, les aléas de la graine.
    */
   hazards?: boolean;
+  /**
+   * Aléas imposés au lieu de ceux que la graine tire sur ce parcours : les bacs oubliés (« tournée:
+   * arête:côté ») et les rues fermées pendant `closure`, tels qu'ils se sont produits une semaine donnée
+   * sur un autre parcours de la même tournée (la course fantôme roule le parcours optimisé sous les
+   * aléas de la semaine rejouée). Les ralentissements (par rue) et la pause (par durée de tournée)
+   * viennent toujours de la graine : ils ne dépendent pas du parcours. Une rue fermée que ce parcours
+   * emprunte pendant la fermeture est contournée ; s'il n'existe aucun contournement, elle est roulée.
+   */
+  imposed?: { forgotten: readonly string[]; blocked: readonly number[]; closure: [number, number] | null };
 }
 
 /**
@@ -203,13 +212,16 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
       const p = shortestPath(g, tailOf(g, s.de), headOf(g, s.de), pathOpts);
       return p.seconds < Infinity && p.meters <= HAZARDS.maxDetourM;
     });
-  for (let tries = 0; blocked.size < nBlocked && tries < 4 * HAZARDS.maxBlocked && candidates.length; tries++) {
-    const e = candidates[Math.floor(rand() * candidates.length)];
-    if (blocked.has(e)) continue;
-    blocked.add(e);
-    if (!detoursOk()) blocked.delete(e);
-  }
-  const closure: [number, number] | null = blocked.size ? [closeFrom, closeFrom + HAZARDS.closureSeconds * 1000] : null;
+  const imposed = on ? cond.imposed : undefined;
+  if (imposed) for (const e of imposed.blocked) blocked.add(e);
+  else
+    for (let tries = 0; blocked.size < nBlocked && tries < 4 * HAZARDS.maxBlocked && candidates.length; tries++) {
+      const e = candidates[Math.floor(rand() * candidates.length)];
+      if (blocked.has(e)) continue;
+      blocked.add(e);
+      if (!detoursOk()) blocked.delete(e);
+    }
+  const closure: [number, number] | null = imposed ? (blocked.size ? imposed.closure : null) : blocked.size ? [closeFrom, closeFrom + HAZARDS.closureSeconds * 1000] : null;
   const detours = new Map<string, DirEdge[]>();
   const detourOf = (de: DirEdge) => {
     const key = `${de.e}:${de.dir}`;
@@ -224,7 +236,9 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     for (const side of s.serve === "LR" ? (["L", "R"] as const) : [s.serve]) if (sideBins(g, s.de.e, side) > 0) sides.push(`${s.de.e}:${side}`);
   }
   const forgotten = new Set<string>();
-  for (let tries = 0; forgotten.size < nForgotten && tries < 4 * HAZARDS.maxForgotten && sides.length; tries++) forgotten.add(sides[Math.floor(rand() * sides.length)]);
+  // imposés : les mêmes bacs (le même côté de la même rue), là où ce parcours les sert
+  if (imposed) for (const id of imposed.forgotten) forgotten.add(id.split(":").slice(1).join(":"));
+  else for (let tries = 0; forgotten.size < nForgotten && tries < 4 * HAZARDS.maxForgotten && sides.length; tries++) forgotten.add(sides[Math.floor(rand() * sides.length)]);
 
   const slow = new Set(cond.slowZones ?? []);
   const snowEnd = atHour(dayStartOf(start), `${COSTS.snow.untilHour}:00`);
@@ -327,8 +341,12 @@ export function simulateRun(g: Graph, route: TourRoute, start: number, seed: num
     const s = steps[i];
     if (!s.serve && blocked.has(s.de.e) && isClosed()) {
       closed = true;
-      for (const x of detourOf(s.de)) move(x, null);
-      continue;
+      const d = detourOf(s.de);
+      // imposée sans contournement possible (impasse) : la rue est roulée
+      if (d.length || !imposed) {
+        for (const x of d) move(x, null);
+        continue;
+      }
     }
     if (!s.serve) {
       move(s.de, null);

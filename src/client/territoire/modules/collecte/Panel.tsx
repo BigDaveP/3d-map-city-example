@@ -198,6 +198,10 @@ export function CollectePanel({ ctx, m }: { ctx: SceneCtx; m: CollecteModel }) {
     const o = optStore.getState();
     if (o.state === "running" && o.tourId !== selection) cancel();
   }, [selection, warm, cancel]);
+  // une relecture commence : la recherche en cours s'arrête (ses commandes sont retirées)
+  useEffect(() => {
+    if (replay.active && optStore.getState().state === "running") cancel();
+  }, [replay.active, cancel]);
   return (
     <EnvPanel
       env="collecte"
@@ -222,7 +226,7 @@ export function CollectePanel({ ctx, m }: { ctx: SceneCtx; m: CollecteModel }) {
       footer={<Legend />}
     >
       {replay.active ? <ReplaySection m={m} /> : <Tour ctx={ctx} m={m} t={t} trucks={trucks} />}
-      {sel && <OptimizeSection key={sel.id} m={m} v={sel} t={t} opt={opt} forTour={forTour} />}
+      {sel && <OptimizeSection key={sel.id} m={m} v={sel} t={t} opt={opt} forTour={forTour} replaying={replay.active} />}
       <Today ctx={ctx} m={m} trucks={trucks} />
     </EnvPanel>
   );

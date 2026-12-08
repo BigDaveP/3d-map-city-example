@@ -11,8 +11,8 @@
  * Relecture et course fantôme (`replay.ts`, `Ghost.tsx`) : une horloge propre à la Collecte, jamais
  * l'horloge commune ; pendant une relecture, les camions en direct sont cachés, le camion rejoué et son
  * fantôme ont leurs points (`cl-replay`), redessinés à chaque image de la relecture. Optimiseur
- * (`useOptimizer`, Web Worker) : le meilleur parcours trouvé pour la tournée sélectionnée est tracé
- * (`cl-opt`). Une autre tournée sélectionnée (ou aucune) arrête la relecture ; une autre semaine
+ * (`useOptimizer`, Web Worker) : le parcours final de la tournée sélectionnée est tracé (`cl-opt`,
+ * sélecteur `optimisedRoute`). Une autre tournée sélectionnée (ou aucune) arrête la relecture ; une autre semaine
  * choisie dans la fiche devient la semaine rejouée.
  *
  * Pilotage (vérifications de bout en bout) : `window.__territoire.collecte = { trucks(), tours(),
@@ -33,9 +33,9 @@ import { applyCollecteLayers, optFeatures, removeCollecteLayers, routeFeatures, 
 import { buildModel, liveRun, runsToday, sectorBounds, streetStates, streetTimes, todayIds, weekRun, type CollecteModel, type StreetState } from "./live";
 import { CollectePanel } from "./Panel";
 import { CollecteScene, movingTest } from "./Scene";
-import { boundsOf, gapMinutes, replayRuns, replayStore, stop as stopReplay } from "./replay";
+import { boundsOf, gapMinutes, replayLimit, replayRuns, replayStore, stop as stopReplay } from "./replay";
 import { collecteStore, selectTour, trucksAt } from "./state";
-import { optStore } from "./useOptimizer";
+import { optimisedRoute, optStore } from "./useOptimizer";
 import "./collecte.css";
 
 /** Cadence des points des camions (horloge réelle) ; l'état des rues et le parcours, chaque seconde. */
@@ -85,13 +85,13 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
     routeInfo = run && selection ? { tour: selection, week, features: routeFeatures(m.g, run).length } : null;
   };
 
-  // --- parcours de l'optimiseur : tracé pour la tournée sélectionnée (partiel, puis final)
+  // --- parcours de l'optimiseur : tracé pour la tournée sélectionnée, une fois la recherche terminée
   let optShown: unknown = null;
   let optInfo: { tour: string; features: number } | null = null;
   const syncOpt = () => {
     const o = optStore.getState();
     const sel = collecteStore.getState().selection;
-    const route = o.best && o.tourId === sel ? o.best : null;
+    const route = optimisedRoute(o, sel);
     if (route === optShown) return;
     optShown = route;
     setOptRoute(map, m.g, route);
@@ -103,7 +103,7 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
   let replayInfo: { tour: string; week: number; t: number; dots: number; gapMin: number | null } | null = null;
   const syncReplay = () => {
     const s = replayStore.getState();
-    const { main, ghost } = replayRuns(m, s, territoireStore.getState().actions, optStore.getState().best);
+    const { main, ghost } = replayRuns(m, s, territoireStore.getState().actions, optimisedRoute(optStore.getState(), s.tourId));
     if (!main || !s.tourId) {
       if (replayInfo) setReplayDots(map, []);
       replayInfo = null;
@@ -162,8 +162,11 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
     else if (rs.active && c.week !== rs.week) {
       const ghost = rs.ghost?.kind === "week" && rs.ghost.week === c.week ? null : rs.ghost;
       const next = { ...rs, week: c.week, ghost };
-      const r = replayRuns(m, next, territoireStore.getState().actions, optStore.getState().best);
-      if (r.main) replayStore.setState({ week: c.week, ghost, bounds: boundsOf(r.main, r.ghost), t: Math.min(rs.t, boundsOf(r.main, r.ghost)[1]), wall: Date.now() });
+      const r = replayRuns(m, next, territoireStore.getState().actions, optimisedRoute(optStore.getState(), rs.tourId));
+      if (r.main) {
+        const bounds = boundsOf(r.main, r.ghost, replayLimit(c.week, rs.at));
+        replayStore.setState({ week: c.week, ghost, bounds, t: Math.min(Math.max(rs.t, bounds[0]), bounds[1]), wall: Date.now() });
+      }
     }
     syncRoute();
     syncOpt();

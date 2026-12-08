@@ -4,7 +4,8 @@
  * horloge. L'horloge commune n'est jamais déplacée : la relecture a son heure (`t`), sa vitesse et son
  * curseur ; les exécutions rejouées sont figées au lancement (`at` : l'heure commune d'alors, qui donne
  * le jour et les semaines). Les semaines passées sont rejouées à partir du 7 h d'aujourd'hui : leurs
- * heures se lisent comme des heures de la journée (« 9 h 42 »), jamais comme une date.
+ * heures se lisent comme des heures de la journée (« 9 h 42 »), jamais comme une date. Cette semaine,
+ * la relecture s'arrête à l'heure commune de son lancement : la suite n'a pas encore eu lieu.
  *
  * Vitesse : minutes de tournée par seconde (1 min/s, 10 min/s, 1 h/s). La boucle d'images ne tourne
  * que pendant une lecture active. Sans React ni DOM (testé sous Node) ; `requestAnimationFrame` seulement
@@ -14,7 +15,7 @@ import { createStore } from "zustand/vanilla";
 import type { Route } from "@/lib/collecte/optimize";
 import type { Run } from "@/lib/collecte/run";
 import type { EnvAction } from "@/lib/territoire/day";
-import { optimisedRun, weekRun, weeksOf, type CollecteModel, type WeekRef } from "./live";
+import { optimisedWeekRun, weekRun, weeksOf, type CollecteModel, type WeekRef } from "./live";
 
 /** Minutes de tournée par seconde de relecture. */
 export type ReplaySpeed = 1 | 10 | 60;
@@ -140,18 +141,34 @@ export function ghostWeeks(m: CollecteModel, id: string, at: number, week: numbe
   return weeksOf(m, id, at).filter((w) => w.weeksAgo > 0 && w.weeksAgo < 8 && w.weeksAgo !== week).sort((a, b) => a.weeksAgo - b.weeksAgo);
 }
 
-/** Exécutions de la relecture : la semaine rejouée et le fantôme (null si absent ou sans parcours optimisé). */
+/**
+ * Exécutions de la relecture : la semaine rejouée et le fantôme (null si absent ou sans parcours
+ * optimisé terminé). Le fantôme « optimisé » roule le parcours de l'optimiseur sous les aléas de la
+ * semaine rejouée (`optimisedWeekRun`) : une course à armes égales.
+ */
 export function replayRuns(m: CollecteModel, s: ReplayState, actions: readonly EnvAction[], best: Route | null): { main: Run | null; ghost: Run | null } {
   if (!s.active || !s.tourId) return { main: null, ghost: null };
   const main = weekRun(m, s.tourId, s.at, actions, s.week);
   let ghost: Run | null = null;
   if (s.ghost?.kind === "week") ghost = weekRun(m, s.tourId, s.at, actions, s.ghost.week);
-  else if (s.ghost?.kind === "optimise" && best) ghost = optimisedRun(m, s.tourId, best, s.at);
+  else if (s.ghost?.kind === "optimise" && best) ghost = optimisedWeekRun(m, s.tourId, best, s.at, actions, s.week);
   return { main, ghost };
 }
 
-/** Étendue d'une relecture : départ du camion, et la plus tardive des fins. */
-export const boundsOf = (main: Run, ghost: Run | null): [number, number] => [main.start, Math.max(main.end, ghost?.end ?? 0)];
+/**
+ * Fin de ce qui s'est passé : cette semaine, l'heure commune au lancement (`at`) ; la suite de la
+ * tournée n'a pas encore eu lieu et la relecture ne la montre pas. Une semaine passée : aucune limite.
+ */
+export const replayLimit = (week: number, at: number) => (week === 0 ? at : Infinity);
+
+/**
+ * Étendue d'une relecture : départ du camion, et la plus tardive des fins, bornée à `limit` (voir
+ * `replayLimit`).
+ */
+export const boundsOf = (main: Run, ghost: Run | null, limit = Infinity): [number, number] => [main.start, Math.max(main.start, Math.min(limit, Math.max(main.end, ghost?.end ?? 0)))];
+
+/** La relecture s'arrête-t-elle avant la fin des exécutions (cette semaine, tournée en cours) ? */
+export const cutShort = (s: Pick<ReplayState, "bounds">, main: Run, ghost: Run | null) => s.bounds[1] < Math.max(main.end, ghost?.end ?? 0);
 
 // --- écart au fantôme : au même point de la tournée (part des bacs ramassés)
 
@@ -192,7 +209,7 @@ function shareAt(c: Curve, t: number): number {
   return c.p[c.p.length - 1];
 }
 
-/** Premier instant où la part atteint p (après le départ, p > 0). */
+/** Premier instant où la part atteint p (p = 0 : le début du premier pas de service). */
 function timeAt(c: Curve, p: number): number {
   for (let i = 1; i < c.p.length; i++) {
     if (c.p[i] < p) continue;
@@ -203,27 +220,27 @@ function timeAt(c: Curve, p: number): number {
 }
 
 /**
- * Écart (min) entre le camion rejoué et le fantôme à l'heure t, au même point de la tournée : la part
- * des bacs ramassés par le plus avancé des deux, et le temps (depuis son départ) qu'il a fallu à chacun
- * pour l'atteindre. > 0 : le fantôme est en avance ; < 0 : il est en retard ; 0 avant le premier bac.
+ * Écart (min) entre le camion rejoué et le fantôme à l'heure t, au même nombre de bacs, sans regarder
+ * l'avenir : à la position du moins avancé des deux (sa part des bacs ramassés, q), le temps écoulé
+ * depuis le départ moins le temps qu'il a fallu au plus avancé pour atteindre q. Un arrêt (pause,
+ * vidage) que le moins avancé n'a pas encore pris ne compte donc pas avant d'avoir eu lieu. > 0 : le
+ * fantôme est en avance ; < 0 : il est en retard ; 0 tant qu'aucun n'a ramassé de bac. À égalité de
+ * part (les deux au bout), l'écart des instants où chacun l'a atteinte.
  */
 export function gapMinutes(main: Run, ghost: Run, t: number): number {
   const cm = curveOf(main);
   const cg = curveOf(ghost);
-  const q = Math.max(shareAt(cm, t), shareAt(cg, t - main.start + ghost.start));
-  if (q <= 0) return 0;
-  return (timeAt(cm, q) - main.start - (timeAt(cg, q) - ghost.start)) / MIN;
+  const elapsed = t - main.start;
+  const pm = shareAt(cm, t);
+  const pg = shareAt(cg, ghost.start + elapsed);
+  if (pm <= 0 && pg <= 0) return 0;
+  if (pm < pg) return (elapsed - (timeAt(cg, pm) - ghost.start)) / MIN;
+  if (pg < pm) return -(elapsed - (timeAt(cm, pg) - main.start)) / MIN;
+  return (timeAt(cm, pm) - main.start - (timeAt(cg, pg) - ghost.start)) / MIN;
 }
 
 /** « +4 min » (le fantôme est en avance), « −3 min », « à égalité » : arrondi à la minute. */
 export function gapText(gap: number): string {
   const n = Math.round(gap);
   return n === 0 ? "à égalité" : `${n > 0 ? "+" : "−"}${Math.abs(n)} min`;
-}
-
-/** Phrase du panneau : « Le fantôme est en avance de 4 min », « … en retard de 3 min », « À égalité avec le fantôme ». */
-export function gapSentence(gap: number): string {
-  const n = Math.round(gap);
-  if (n === 0) return "À égalité avec le fantôme";
-  return `Le fantôme est en ${n > 0 ? "avance" : "retard"} de ${Math.abs(n)} min`;
 }
