@@ -2013,6 +2013,9 @@ async function collecteLive(b: Browser) {
   const chart = await p.locator(".cl-bar").count();
   check("fiche de tournée : durée de cette semaine et des semaines précédentes (9 barres, ou 5 en recyclage)", chart === 9 || chart === 5, `${chart} barres`);
   const kv = await p.locator(".cl-inspector").innerText().catch(() => "");
+  const kvHead = await p.locator(".cl-kv-h").innerText().catch(() => "");
+  const running = /Fin prévue/.test(kv) && !/Tournée terminée/.test(kv);
+  check("fiche de tournée : chiffres du jour titrés « Prévision de la journée » tant que la tournée roule, « Bilan » sinon", running ? /^Prévision de la journée/.test(kvHead) : /^Bilan/.test(kvHead), `${running ? "en cours" : "terminée ou à venir"} : ${kvHead}`);
   check("fiche de tournée : km, km à vide, vidages, bacs, retours, carburant et CO₂ (estimation)", ["Distance", "Dont à vide", "Vidages", "Bacs ramassés", "Retours", "Carburant (estimation)", "CO₂ (estimation)"].every((k) => kv.includes(k)) && /Simulation/.test(kv), kv.replace(/\n/g, " | ").slice(0, 200));
   // choisir une autre semaine retrace le parcours (contournements et retours propres à chaque semaine)
   const route0 = await p.evaluate(() => (window as any).__territoire.collecte.route());

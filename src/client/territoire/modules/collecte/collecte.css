@@ -127,6 +127,8 @@
 .cl-insp-gap { margin: 0 0 12px; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
 .cl-insp-gap b { font-weight: 600; color: var(--tr-ink); }
 .cl-insp-gap[data-late] b { color: var(--sev-attention-text); }
+.cl-kv-h { margin: 12px 0 4px; }
+.cl-kv-sub { font-weight: 400; color: var(--tr-ink-2); font-size: var(--tr-text-xs); }
 
 /* durée par semaine : barres fines arrondies en haut, la semaine choisie à l'accent, plan en tirets */
 .cl-chart { margin: 0 0 8px; }

@@ -114,6 +114,8 @@ function TourCard({ m, v, t }: { m: CollecteModel; v: TruckView; t: number }) {
   else if (v.pos.state === "fini") status = `Tournée terminée à ${hourLabel(v.run.end)}`;
   else status = `${STATE_LABEL[v.pos.state]} · ${progressLine(v)}`;
   const T = sel.totals;
+  // chiffres de la semaine choisie : ceux d'aujourd'hui sont une prévision tant que la tournée roule
+  const kvTitle = sel.projected ? "Prévision de la journée" : sel.week.weeksAgo === 0 ? "Bilan de la journée" : `Bilan, ${sel.week.label}`;
   return (
     <>
       <header className="aq-insp-h">
@@ -132,6 +134,10 @@ function TourCard({ m, v, t }: { m: CollecteModel; v: TruckView; t: number }) {
         </p>
       )}
       <WeekChart bars={bars} plan={planRun(m, v.id, t).totals.seconds} week={sel.week.weeksAgo} title={v.title} />
+      <h3 className="aq-h3 cl-kv-h" data-projected={sel.projected || undefined}>
+        {kvTitle}
+        {sel.projected && <span className="cl-kv-sub"> · aléas de la semaine compris, fin de tournée simulée</span>}
+      </h3>
       <KV
         rows={[
           ["Distance", `${nf1.format(T.km)} km`],
