@@ -251,6 +251,9 @@ test("toutes les alertes de la collecte ont un focus de la collecte et un id uni
 
 test("état de la collecte : camions en tournée et en retard (simulé)", () => {
   assert.deepEqual(collecteStatus(at("10:00"), [], resume), { tone: "attention", text: "3 camions en tournée · 1 en retard (simulé)" });
+  // résumé demandé, pas encore là ; puis échec du chargement : jamais « en chargement » pour toujours
+  assert.deepEqual(collecteStatus(at("10:00"), [], "chargement"), { tone: "off", text: "Tournées du jour en chargement (simulé)" });
+  assert.deepEqual(collecteStatus(at("10:00"), [], null), { tone: "off", text: "Tournées du jour indisponibles (simulé)" });
   assert.deepEqual(collecteStatus(at("06:00"), [], resume), { tone: "ok", text: "3 tournées prévues dès 7 h 00 (simulé)" });
   // 14:30 (neige de la nuit A, B, C) : mar-ord-3 roule encore (fin 14 h 44), en retard
   assert.deepEqual(collecteStatus(at("14:30"), [], resume), { tone: "attention", text: "1 camion en tournée · 1 en retard (simulé)" });

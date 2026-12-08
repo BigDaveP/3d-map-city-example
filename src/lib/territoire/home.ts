@@ -103,10 +103,12 @@ export function deneigementStatus(t: number, actions: readonly EnvAction[], sour
 
 /**
  * État de la collecte en une ligne : tournées prévues (avant 7 h), camions en tournée et en retard,
- * puis tournées terminées, avec les bacs oubliés restés sans retour. `resume` null : pas encore chargé.
+ * puis tournées terminées, avec les bacs oubliés restés sans retour. `resume` « chargement » : demandé,
+ * pas encore là ; null : le chargement a échoué (indisponible).
  */
-export function collecteStatus(t: number, actions: readonly EnvAction[], resume: ResumeData | null): EnvStatus {
-  if (!resume) return { tone: "off", text: "Tournées du jour en chargement (simulé)" };
+export function collecteStatus(t: number, actions: readonly EnvAction[], resume: ResumeData | null | "chargement"): EnvStatus {
+  if (resume === "chargement") return { tone: "off", text: "Tournées du jour en chargement (simulé)" };
+  if (!resume) return { tone: "off", text: "Tournées du jour indisponibles (simulé)" };
   const tours = toursOn(t, actions, resume, snowSlowZones(t, actions));
   if (tours.length === 0) return { tone: "ok", text: "Aucune tournée aujourd'hui (simulé)" };
   const start = Math.min(...tours.map((x) => x.start));
@@ -142,9 +144,9 @@ export interface HomeEnv {
 
 /**
  * Les cinq environnements, dans l'ordre de `ENVS` ; seuls ceux du lot 1 ont un lien et un état.
- * `resume` : résumé de la collecte, null tant qu'il n'est pas chargé.
+ * `resume` : résumé de la collecte, « chargement » tant qu'il est attendu, null si son chargement a échoué.
  */
-export function homeEnvs(t: number, actions: readonly EnvAction[], source: SnowSource, resume: ResumeData | null, mode: Mode | null = null): HomeEnv[] {
+export function homeEnvs(t: number, actions: readonly EnvAction[], source: SnowSource, resume: ResumeData | null | "chargement", mode: Mode | null = null): HomeEnv[] {
   return (Object.keys(ENVS) as EnvId[]).map((id) => {
     const e = ENVS[id];
     const status: EnvStatus =
@@ -189,7 +191,7 @@ export function upcomingFilter(t: number, actions: readonly EnvAction[]): (e: Da
 /**
  * État de l'accueil à l'heure t : alertes triées (gravité, puis la plus récente), résumé par gravité,
  * trois prochains événements, une ligne par environnement. `forecast` null : neige simulée ; `resume`
- * null : résumé de la collecte pas encore chargé (aucune alerte de la collecte).
+ * null : résumé de la collecte indisponible (aucune alerte de la collecte, état « indisponibles »).
  */
 export function homeSnapshot(t: number, actions: readonly EnvAction[], forecast: Forecast | null, resume: ResumeData | null, mode: Mode | null = null): HomeSnapshot {
   const snow = snowSource(forecast);

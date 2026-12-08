@@ -1670,8 +1670,9 @@ async function snowDay(b: Browser) {
  * Collecte (environnement actif) : l'accueil à 10:00 montre l'état des tournées et les alertes de la
  * collecte, lues dans le résumé chargé par le navigateur ; depuis le déneigement, la cloche liste la
  * neige de la nuit qui ralentit la collecte, y mène sans rechargement (même carte), le focus est
- * consommé et ouvre la fiche de la tournée la plus ralentie, le panneau et les attributions de la collecte s'affichent ; le retour au déneigement
- * la démonte.
+ * consommé et ouvre la fiche de la tournée la plus ralentie, le panneau et les attributions de la
+ * collecte s'affichent ; une rangée d'« Aujourd'hui » amène son camion au centre de la zone libre ;
+ * le retour au déneigement la démonte.
  */
 async function collecte(b: Browser) {
   console.log("\n== Collecte : accueil à 10:00, cloche → /carte/collecte, panneau, attributions, retour");
@@ -1726,6 +1727,22 @@ async function collecte(b: Browser) {
     /camions? en tournée/.test(text) && text.includes("(simulé)") && text.includes("Simulation · AQréseau et RQA (MRNF), CC-BY 4.0") && text.includes("Carte des lenteurs (8 semaines) · simulé"),
     text.slice(0, 160).replace(/\n/g, " | "),
   );
+  // une rangée d'« Aujourd'hui » : la caméra amène le camion au centre de la zone libre, mesurée une
+  // fois la fiche de la tournée ouverte
+  await p.locator(".cl-today .cl-row-btn").nth(1).click();
+  await p.waitForTimeout(2200);
+  const centred = await p.evaluate((js) => {
+    const w = window as any;
+    const f = (0, eval)(js) as [number, number, number, number];
+    const sel = document.querySelector('.cl-today tr[data-selected] .cl-row-btn')?.getAttribute("aria-label") ?? "";
+    const tour = /tournée (\S+)$/.exec(sel)?.[1];
+    const truck = (w.__territoire.collecte.trucks() as { id: string; at: [number, number] }[]).find((x) => x.id === tour);
+    if (!truck) return { ok: false, detail: sel };
+    const q = w.__territoire.map.project(truck.at);
+    const d = Math.hypot(q.x - (f[0] + f[2]) / 2, q.y - (f[1] + f[3]) / 2);
+    return { ok: d < 40, detail: `${tour} à ${Math.round(d)} px du centre de la zone libre ${f.map(Math.round).join(",")}` };
+  }, FREE_AREA_JS);
+  check("rangée « Aujourd'hui » : le camion au centre de la zone libre (fiche ouverte comprise)", centred.ok, centred.detail);
   const attrib = (await p.locator(".maplibregl-ctrl-attrib").textContent().catch(() => "")) ?? "";
   check("attribution de la carte : AQréseau et RQA (MRNF, CC-BY 4.0) et fond de carte", /AQréseau/.test(attrib) && /RQA/.test(attrib) && /ministère des Ressources naturelles et des Forêts, CC-BY 4\.0/.test(attrib) && /OpenFreeMap/.test(attrib), attrib.slice(0, 160));
   await attributionClear(p, "collecte");

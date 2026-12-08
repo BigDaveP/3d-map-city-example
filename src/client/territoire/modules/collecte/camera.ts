@@ -43,17 +43,26 @@ export function freeArea(map: MlMap): [number, number, number, number] {
   return [x0, y0, Math.max(x0, x1), Math.max(y0, y1)];
 }
 
-/** Largeurs réservées sur grand écran : panneau à gauche, fiche à droite, frise en bas (px). */
+/** Marges du cadrage d'un parcours sur grand écran : panneau à gauche, fiche à droite, frise en bas (px). */
 const FREE = { left: 340, right: 360, top: 48, bottom: 180 };
 const narrow = (map: MlMap) => map.getContainer().clientWidth <= 720;
 
 /** Zoom minimal quand la caméra est amenée sur un camion. */
 const TRUCK_ZOOM = 14;
 
-/** Amène le camion en `at` au centre de la zone libre. */
+/**
+ * Amène le camion en `at` au centre de la zone libre (`freeArea`), mesurée deux images plus tard : la
+ * fiche de la tournée s'ouvre souvent dans le même geste et réduit la zone.
+ */
 export function toTruck(map: MlMap, at: [number, number]) {
-  const offset: [number, number] = narrow(map) ? [0, 0] : [(FREE.left - FREE.right) / 2, (FREE.top - FREE.bottom) / 2];
-  map.easeTo({ center: at, zoom: Math.max(map.getZoom(), TRUCK_ZOOM), offset, duration: 900 });
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const [x0, y0, x1, y1] = freeArea(map);
+      const c = map.getContainer();
+      const offset: [number, number] = [(x0 + x1) / 2 - c.clientWidth / 2, (y0 + y1) / 2 - c.clientHeight / 2];
+      map.easeTo({ center: at, zoom: Math.max(map.getZoom(), TRUCK_ZOOM), offset, duration: 900 });
+    }),
+  );
 }
 
 /** Emprise [ouest, sud, est, nord] des pas roulés d'une exécution (`serving` : seulement ceux qui collectent). */

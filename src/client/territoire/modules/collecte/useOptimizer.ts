@@ -10,7 +10,8 @@
  *
  * Le résultat est rangé dans `optStore` (hors React), lu par la carte (tracé du parcours optimisé) et
  * par la relecture (fantôme « optimisé »). `window.__collecteOpt` (vérifications de bout en bout) compte
- * les workers créés et terminés et note chaque message reçu, même ignoré.
+ * les workers créés et terminés et note les messages reçus, même ignorés : les `LOG_MAX` derniers
+ * seulement, pour qu'une longue visite ne fasse pas grossir la mémoire.
  */
 import { useCallback, useEffect, useRef } from "react";
 import { useStore } from "zustand";
@@ -36,6 +37,12 @@ interface OptLog {
   messages: { type: WorkerOut["type"]; id: number; at: number }[];
 }
 const log: OptLog = { created: 0, terminated: 0, terminatedAt: [], messages: [] };
+/** Entrées gardées dans chaque liste du journal (les plus récentes). */
+const LOG_MAX = 200;
+const note = <T,>(list: T[], x: T) => {
+  list.push(x);
+  if (list.length > LOG_MAX) list.splice(0, list.length - LOG_MAX);
+};
 if (typeof window !== "undefined") (window as unknown as { __collecteOpt?: OptLog }).__collecteOpt = log;
 
 export interface Optimizer {
@@ -62,7 +69,7 @@ export function useOptimizer(): Optimizer {
     w.terminate();
     worker.current = null;
     log.terminated++;
-    log.terminatedAt.push(Date.now());
+    note(log.terminatedAt, Date.now());
   }, []);
 
   // démontage : worker terminé, résultat effacé (la carte retire le tracé)
@@ -78,7 +85,7 @@ export function useOptimizer(): Optimizer {
   const spawn = useCallback((): Worker => {
     const w = new Worker(new URL("./optimize.worker.ts", import.meta.url), { type: "module" });
     log.created++;
-    w.addEventListener("message", (e: MessageEvent<WorkerOut>) => log.messages.push({ type: e.data.type, id: e.data.id, at: Date.now() }));
+    w.addEventListener("message", (e: MessageEvent<WorkerOut>) => note(log.messages, { type: e.data.type, id: e.data.id, at: Date.now() }));
     w.onmessage = (e: MessageEvent<WorkerOut>) => {
       const msg = e.data;
       if (worker.current !== w || msg.id !== seq.current) return;

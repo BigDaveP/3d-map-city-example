@@ -73,12 +73,15 @@ const AVOID_LEFT_WEIGHT_S = 60;
  *   L : de b vers a).
  * - Chargement arrière : sur une rue locale, un arc LR dans un sens ou l'autre ; sur une collectrice ou
  *   une artère, un arc par côté, comme le bras.
+ * - Sens unique avec des bacs des deux côtés : un seul arc LR, servi dans le sens permis (deux arcs
+ *   L et R y tomberaient sur la même arête orientée). Aucune rue des données n'est dans ce cas
+ *   aujourd'hui ; la garde évite qu'un des deux côtés devienne inaccessible.
  */
 export function requiredArcs(g: Graph, edges: number[], truck: TruckType): Arc[] {
   const out: Arc[] = [];
   for (const e of edges) {
     const { bins, cls } = g.edges[e];
-    if (truck === "arriere" && cls === "local") {
+    if ((truck === "arriere" && cls === "local") || (g.edges[e].oneway !== 0 && bins[0] > 0 && bins[1] > 0)) {
       if (bins[0] + bins[1] > 0) out.push({ e, side: "LR" });
       continue;
     }

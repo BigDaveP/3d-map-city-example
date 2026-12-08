@@ -193,7 +193,9 @@ function Legend() {
       </ul>
       <label className="cl-check cl-slow-toggle">
         <input type="checkbox" checked={slow} onChange={(e) => setSlow(e.target.checked)} data-testid="slow-toggle" />
-        Carte des lenteurs (8 semaines) · <span className="cl-sim">simulé</span>
+        <span>
+          Carte des lenteurs (8 semaines) · <span className="cl-sim">simulé</span>
+        </span>
       </label>
       <p className="cl-credit">
         <span className="cl-sim-note">Simulation</span> · {COLLECTE_SHORT_ATTRIBUTION}
@@ -302,7 +304,8 @@ function BinsSection({ ctx, m, t, trucks }: { ctx: SceneCtx; m: CollecteModel; t
 export function CollectePanel({ ctx, m }: { ctx: SceneCtx; m: CollecteModel }) {
   const { t, trucks } = useTrucks(m);
   const actions = useTerritoire((s) => s.actions);
-  const resume = useResume();
+  // brut : « chargement » tant qu'il est attendu, null s'il est indisponible
+  const resume = useTerritoire((s) => s.resume);
   const status = collecteStatus(t, actions, resume);
   // hors des heures de collecte : aucun camion en service (avant 7 h, ou toutes les tournées rentrées)
   const before = trucks.length > 0 && trucks.every((v) => v.pos.state === "avant");

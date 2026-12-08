@@ -28,8 +28,9 @@ const BUDGET = 1000;
 /**
  * Grille n×n de rues locales de 100 m, bacs aléatoires par côté (0 à 6, un côté sur quatre vide),
  * plus un cul-de-sac de 100 m au sud du nœud (1, 0) quand `spur` est vrai. Nœud (i, j) : est i, nord j.
+ * `oneway` : indice d'une arête mise à sens unique (de a vers b), avec 3 et 4 bacs de ses deux côtés.
  */
-function grille(n: number, seed: number, opts: { spur?: boolean; cls?: StreetClass } = {}) {
+function grille(n: number, seed: number, opts: { spur?: boolean; cls?: StreetClass; oneway?: number } = {}) {
   const r = rng(seed);
   const at = (i: number, j: number) => j * n + i;
   const nodes: [number, number][] = [];
@@ -38,7 +39,8 @@ function grille(n: number, seed: number, opts: { spur?: boolean; cls?: StreetCla
   const cote = () => (r() < 0.25 ? 0 : 1 + Math.floor(r() * 6));
   const arete = (a: number, b: number) => {
     const bins: [number, number] = [cote(), cote()];
-    edges.push({ id: `${a}-${b}`, a, b, name: `${a}-${b}`, cls: opts.cls ?? "local", oneway: 0, lenM: 100, geom: [nodes[a], nodes[b]], bins, civ: bins });
+    const one = edges.length === opts.oneway;
+    edges.push({ id: `${a}-${b}`, a, b, name: `${a}-${b}`, cls: opts.cls ?? "local", oneway: one ? 1 : 0, lenM: 100, geom: [nodes[a], nodes[b]], bins: one ? [3, 4] : bins, civ: one ? [3, 4] : bins });
   };
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
@@ -141,6 +143,25 @@ test("couverture : chaque arc obligatoire est servi exactement une fois, dans le
       }
       assert.equal(servis.size, arcs.length, truck);
       for (const a of arcs) assert.equal(servis.get(`${a.e}:${a.side}`), 1, `${truck} : arc ${a.e}:${a.side}`);
+    }
+  }
+});
+
+test("sens unique avec des bacs des deux côtés : un seul passage, dans le sens permis, qui sert les deux côtés", () => {
+  for (const cls of ["local", "artere"] as const) {
+    const { g, edgeIds } = grille(4, 3, { oneway: 5, cls });
+    assert.equal(g.edges[5].oneway, 1);
+    for (const truck of ["bras", "arriere"] as const) {
+      const arcs = requiredArcs(g, edgeIds, truck);
+      assert.deepEqual(arcs.filter((a) => a.e === 5), [{ e: 5, side: "LR" }], `${cls}, ${truck}`);
+      const total = arcs.reduce((s, a) => s + (a.side === "L" ? g.edges[a.e].bins[0] : a.side === "R" ? g.edges[a.e].bins[1] : g.edges[a.e].bins[0] + g.edges[a.e].bins[1]), 0);
+      assert.equal(total, g.edges.reduce((s, e) => s + e.bins[0] + e.bins[1], 0), "tous les bacs sont obligatoires");
+      for (const r of [optimize(g, arcs, opts(g, truck), 0), cityRoute(g, arcs, opts(g, truck))]) {
+        continu(g, r, 0);
+        const passes = r.steps.filter((s) => s.serve && s.de.e === 5);
+        assert.deepEqual(passes.map((s) => [s.de.dir, s.serve]), [[1, "LR"]], `${cls}, ${truck}`);
+        assert.ok(r.steps.every((s) => s.de.e !== 5 || s.de.dir === 1), "jamais à contresens");
+      }
     }
   }
 });
