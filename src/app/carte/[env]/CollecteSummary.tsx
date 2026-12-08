@@ -1,4 +1,5 @@
 import { forgottenLabel, forgottenOpen, gapLabel, toursOn } from "@/lib/collecte/alerts";
+import { COSTS } from "@/lib/collecte/costs";
 import { snowSlowZones } from "@/lib/collecte/resume";
 import { ADDRESSES_ATTRIBUTION, COLLECTE_SIM_CREDIT, ROADS_ATTRIBUTION } from "@/lib/territoire/about";
 import { collecteStatus, hourLabel, overviewStamp } from "@/lib/territoire/home";
@@ -79,6 +80,9 @@ export function CollecteSummary() {
             ))}
           </tbody>
         </table>
+        <p className="aq-note">
+          Écart au plan : la fin prévue contre le plan nominal de la tournée (sans aléa, pause de {COSTS.pause.seconds / 60} min prévue à {COSTS.pause.plannedAfterH} h 00 de tournée, neige de la nuit comprise) ; en retard au-delà de {COSTS.lateAlertMinutes} min.
+        </p>
       </section>
       <p className="aq-attrib">
         {ROADS_ATTRIBUTION}. {ADDRESSES_ATTRIBUTION}. {COLLECTE_SIM_CREDIT}.

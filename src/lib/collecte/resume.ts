@@ -115,7 +115,7 @@ export interface ResumeSlot {
    * changent quelque chose à cette tournée (`snowZones`) ; une zone absente n'y change rien.
    */
   snow: Record<string, ResumeTimes>;
-  /** fin du parcours nominal, sans aucun aléa ni neige (décision C6) */
+  /** fin du parcours nominal, sans aucun aléa ni neige (décision C6), pause prévue à 3 h 00 comprise (C12) */
   nominalEndMin: number;
   /** fin du parcours nominal avec la neige, par clé de zones (voir `nominalFor`) */
   nominalSnow: Record<string, number>;
@@ -154,8 +154,8 @@ export function plannedFor(slot: ResumeSlot, snowZones: readonly ZoneId[], slowZ
 }
 
 /**
- * Plan du répartiteur (décision C6) : fin du parcours nominal, sans aléa, avec la neige de la nuit
- * connue à 7 h. Une tournée est en retard quand la fin projetée de son exécution (aléas et retours du
+ * Plan du répartiteur (décision C6) : fin du parcours nominal, sans aléa, avec la pause de 15 min
+ * prévue à 3 h 00 de tournée (C12) et la neige de la nuit connue à 7 h. Une tournée est en retard quand la fin projetée de son exécution (aléas et retours du
  * visiteur) dépasse cette fin de plus de 20 min (`COSTS.lateAlertMinutes`).
  */
 export function nominalFor(slot: ResumeSlot, snowZones: readonly ZoneId[], slowZones: readonly ZoneId[] | null): number {

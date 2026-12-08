@@ -46,6 +46,12 @@ export const COSTS = {
    * jusqu'à 11 h. `driveSlow` est le facteur de temps de roulage correspondant (1 / 0,8).
    */
   snow: { speedFactor: 0.8, stopFactor: 1.15, untilHour: 11, driveSlow: 1 / 0.8 },
+  /**
+   * Pause de l'équipe (décision C12) : du travail prévu, pas un aléa. Le plan nominal la place au
+   * premier pas après 3 h 00 de tournée (le milieu de la fenêtre de 2 h 45 à 3 h 15 où l'équipe la
+   * prend, `HAZARDS.pauseAfterH`).
+   */
+  pause: { seconds: 15 * 60, plannedAfterH: 3 },
 } as const;
 
 const mps = (kmh: number) => kmh / 3.6;
@@ -99,7 +105,10 @@ export const HAZARDS = {
    */
   slowShare: [0.05, 0.25] as const,
   slowFactor: [0.05, 0.15] as const,
-  /** pause de 15 min, après 2 h 45 à 3 h 15 de tournée */
-  pauseSeconds: 15 * 60,
+  /**
+   * pause de 15 min (prévue au plan à 3 h 00, `COSTS.pause`) : l'équipe la prend au premier pas après
+   * 2 h 45 à 3 h 15 de tournée, selon la semaine
+   */
+  pauseSeconds: COSTS.pause.seconds,
   pauseAfterH: [2.75, 3.25] as const,
 };

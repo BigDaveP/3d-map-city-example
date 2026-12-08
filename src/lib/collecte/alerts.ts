@@ -10,8 +10,8 @@
  *   (action « retour » déjà posée à t, `actionsUpTo`). Les vidages et passages qui suivent la décision
  *   d'un retour sont décalés d'autant. Un retour décidé avant le passage signalé du camion sur le bac
  *   (à une minute près) ne compte pas, comme dans `simulateRun`.
- * - En retard (décision C6) : fin projetée plus de 20 min (`COSTS.lateAlertMinutes`) après la fin du
- *   plan nominal avec la même neige (`nominalFor`). L'alerte est datée du moment où la tournée devient
+ * - En retard (décisions C6, C12) : fin projetée plus de 20 min (`COSTS.lateAlertMinutes`) après la fin
+ *   du plan nominal, pause prévue comprise, avec la même neige (`nominalFor`). L'alerte est datée du moment où la tournée devient
  *   en retard (C7) : le départ, ou la décision du retour qui fait passer le seuil ; elle dure jusqu'à la
  *   fin projetée.
  * - Bacs oubliés (décision C8) : une seule alerte pour la journée, « 18 bacs oubliés signalés dans 11
@@ -57,7 +57,7 @@ export interface TourToday {
   start: number;
   /** fin projetée : aléas, neige de la nuit et retours planifiés compris */
   end: number;
-  /** fin du plan nominal avec la neige de la nuit (C6) */
+  /** fin du plan nominal, pause prévue comprise, avec la neige de la nuit (C6, C12) */
   planEnd: number;
   /** écart de la fin projetée au plan (min) */
   lateMin: number;

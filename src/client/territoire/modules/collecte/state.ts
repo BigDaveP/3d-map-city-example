@@ -78,7 +78,7 @@ export interface TruckView {
   today: TourToday | null;
   /** « +12 min », « à l'heure », « … » sans résumé */
   gap: string;
-  /** en retard (plus de 20 min sur le plan nominal), à t */
+  /** en retard (plus de 20 min sur le plan nominal, pause prévue comprise), à t */
   late: boolean;
 }
 

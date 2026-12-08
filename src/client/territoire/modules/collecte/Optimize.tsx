@@ -145,7 +145,7 @@ export function OptimizeSection({ m, v, t, opt: optimizer, forTour, replaying }:
             </li>
           </ul>
           <p className="cl-hint">
-            Simulation. Réel : cette semaine, avec ses aléas{projected ? " (*prévision, tournée en cours)" : ""}. Planifié et optimisé : roulés sans aléa ni neige ; l&apos;écart est celui de
+            Simulation. Réel : cette semaine, avec ses aléas{projected ? " (*prévision, tournée en cours)" : ""}. Planifié et optimisé : roulés sans aléa ni neige, pause prévue de 15 min comprise ; l&apos;écart est celui de
             l&apos;optimisé au planifié. Carburant et CO₂ estimés : {String(COSTS.fuel.litresPerKm).replace(".", ",")} L/km et {String(COSTS.fuel.litresPerHour.toFixed(1)).replace(".", ",")} L/h en collecte ou à l&apos;arrêt ; {String(COSTS.co2KgPerLitre).replace(".", ",")} kg de CO₂ par litre (voir « À propos »).
           </p>
         </>

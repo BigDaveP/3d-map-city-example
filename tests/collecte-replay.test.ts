@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
+import { COSTS } from "../src/lib/collecte/costs";
 import type { RawRues } from "../src/lib/collecte/graph";
 import { optimize, requiredArcs } from "../src/lib/collecte/optimize";
 import type { Leg, Run, TourneesData } from "../src/lib/collecte/run";
@@ -286,7 +287,7 @@ test("leftTurnsOf : les virages à gauche d'une exécution sans aléa du plan so
     const tour = model.tours.get(id)!;
     const run = planRun(model, id, NOW);
     assert.equal(leftTurnsOf(model.g, run), tour.plan.leftTurns, id);
-    assert.equal(Math.round(run.totals.seconds), tour.plan.seconds, `${id} : durée nominale du plan`);
+    assert.equal(Math.round(run.totals.seconds), tour.plan.seconds + COSTS.pause.seconds, `${id} : durée nominale du plan, pause prévue comprise (C12)`);
     assert.equal(+run.totals.km.toFixed(2), tour.plan.km, `${id} : km du plan`);
   }
 });
@@ -297,7 +298,7 @@ test("comparison : trois colonnes (réel de cette semaine, planifié, optimisé)
   const route = optRoute(ID);
   const opt = optimisedRun(model, ID, route, NOW);
   assert.equal(optimisedRun(model, ID, route, NOW), opt, "mémorisée par parcours");
-  assert.equal(Math.round(opt.totals.seconds), Math.round(route.seconds), "sans aléa : la durée de l'optimiseur");
+  assert.equal(Math.round(opt.totals.seconds), Math.round(route.seconds + COSTS.pause.seconds), "sans aléa : la durée de l'optimiseur, pause prévue comprise");
   const rows = comparison(model.g, real, plan, opt);
   assert.deepEqual(rows.map((r) => r.key), ["km", "deadKm", "seconds", "dumps", "leftTurns", "litres", "co2"]);
   // carburant et CO₂ estimés : ceux de chaque exécution (facteurs de costs.ts)

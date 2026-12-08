@@ -3,7 +3,7 @@
  * Fiche d'une tournée, à la sélection (spec 5.4) : équipe et matière, état du camion, fin prévue et
  * écart au plan ; la durée de cette semaine contre les 8 semaines précédentes (recyclage : 4 passages),
  * en un petit graphique à barres sobre (une seule barre à l'accent, celle de la semaine choisie, et le
- * plan nominal en tirets) ; les totaux de la semaine choisie. Chaque barre est un bouton : choisir une
+ * plan nominal en tirets, pause prévue comprise) ; les totaux de la semaine choisie. Chaque barre est un bouton : choisir une
  * semaine trace son parcours sur la carte. Échap ou « × » referme la fiche.
  */
 import { useEffect, useState, type ReactNode } from "react";
@@ -14,7 +14,7 @@ import { actionsUpTo, dayStartOf } from "@/lib/territoire/day";
 import { hourLabel } from "@/lib/territoire/home";
 import { UiIcon } from "../../shell/EnvIcon";
 import { useTerritoire } from "../../useTerritoire";
-import { endLabel, weeksOf, type CollecteModel, type WeekRef } from "./live";
+import { endLabel, planRun, weeksOf, type CollecteModel, type WeekRef } from "./live";
 import { progressLine, selectTour, setWeek, STATE_LABEL, useCollecteSel, useTrucks, type TruckView } from "./state";
 
 const nf1 = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
@@ -131,7 +131,7 @@ function TourCard({ m, v, t }: { m: CollecteModel; v: TruckView; t: number }) {
           <b className="aq-num">{gapLabel(x.lateMin)}</b>
         </p>
       )}
-      <WeekChart bars={bars} plan={tour.plan.seconds} week={sel.week.weeksAgo} title={v.title} />
+      <WeekChart bars={bars} plan={planRun(m, v.id, t).totals.seconds} week={sel.week.weeksAgo} title={v.title} />
       <KV
         rows={[
           ["Distance", `${nf1.format(T.km)} km`],

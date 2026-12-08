@@ -294,8 +294,9 @@ export function optimisedWeekRun(m: CollecteModel, id: string, route: Route, t: 
 }
 
 /**
- * Parcours planifié de la Ville roulé sans aucun aléa ni neige (décision C6), à partir du départ du jour
- * de t : la colonne « planifié » de la comparaison, mesurée comme l'optimisé.
+ * Parcours planifié de la Ville roulé sans aucun aléa ni neige (décision C6), pause prévue à 3 h 00
+ * comprise (C12), à partir du départ du jour de t : la colonne « planifié » de la comparaison, mesurée
+ * comme l'optimisé, et le plan de la fiche.
  */
 export function planRun(m: CollecteModel, id: string, t: number): Run {
   const tour = m.tours.get(id)!;
@@ -307,7 +308,7 @@ export function planRun(m: CollecteModel, id: string, t: number): Run {
 const optRuns = new WeakMap<Route, Map<number, Run>>();
 
 /**
- * Parcours de l'optimiseur roulé sans aléa ni neige, comme le plan (`planRun`), à partir du départ du
+ * Parcours de l'optimiseur roulé sans aléa ni neige, pause prévue comprise, comme le plan (`planRun`), à partir du départ du
  * jour de t : des totaux comparables à ceux du plan (carburant compté sur les heures de collecte et
  * d'arrêt, comme pour les autres exécutions).
  */
