@@ -400,6 +400,8 @@ export interface CardCandidate {
   id: string;
   d: number;
   rect: Rect;
+  /** camion en retard (alerte de la cloche) : sa fiche passe avant les autres */
+  late?: boolean;
 }
 
 const inside = (r: Rect, f: Rect) => r[0] >= f[0] && r[1] >= f[1] && r[2] <= f[2] && r[3] <= f[3];
@@ -411,6 +413,7 @@ const overlaps = (r: Rect, q: Rect) => r[0] < q[2] && q[0] < r[2] && r[1] < q[3]
  *   le panneau ou la fiche, ni hors champ) : une fiche qu'on ne voit pas ne prend pas de place dans le
  *   budget ni dans l'ordre de tabulation ;
  * - la sélectionnée d'abord (si elle est dans la zone libre) ;
+ * - celles des camions en retard (`late`, l'alerte de la cloche), pour qu'on voie la tournée en cause ;
  * - hystérésis : une fiche déjà montée (`prev`) reste tant qu'elle est dans la zone libre et ne
  *   recouvre ni la sélectionnée ni une autre fiche gardée (la plus proche du centre l'emporte) ;
  * - puis les autres, de la plus proche du centre de la zone libre à la plus lointaine, sans recouvrir
@@ -427,6 +430,7 @@ export function pickCards(cands: readonly CardCandidate[], { selected, free, pre
   };
   const sel = shown.find((c) => c.id === selected);
   if (sel) take(sel);
+  for (const c of shown) if (c.late) take(c);
   for (const c of shown) if (prev.includes(c.id)) take(c);
   for (const c of shown) take(c);
   return out;

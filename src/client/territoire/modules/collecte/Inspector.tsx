@@ -15,7 +15,7 @@ import { hourLabel } from "@/lib/territoire/home";
 import { UiIcon } from "../../shell/EnvIcon";
 import { useTerritoire } from "../../useTerritoire";
 import { endLabel, planRun, weeksOf, type CollecteModel, type WeekRef } from "./live";
-import { progressLine, selectTour, setWeek, STATE_LABEL, useCollecteSel, useTrucks, type TruckView } from "./state";
+import { breakdownMinutes, progressLine, selectTour, setWeek, STATE_LABEL, useCollecteSel, useTrucks, type TruckView } from "./state";
 
 const nf1 = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const nf0 = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 0 });
@@ -112,6 +112,7 @@ function TourCard({ m, v, t }: { m: CollecteModel; v: TruckView; t: number }) {
   let status: string;
   if (v.pos.state === "avant") status = STATE_LABEL.avant;
   else if (v.pos.state === "fini") status = `Tournée terminée à ${hourLabel(v.run.end)}`;
+  else if (v.pos.state === "panne" && v.run.breakdown) status = `Panne — arrêt ${breakdownMinutes(v)} min, reprise vers ${hourLabel(v.run.breakdown[1])} · ${progressLine(v)}`;
   else status = `${STATE_LABEL[v.pos.state]} · ${progressLine(v)}`;
   const T = sel.totals;
   // chiffres de la semaine choisie : ceux d'aujourd'hui sont une prévision tant que la tournée roule
@@ -131,6 +132,12 @@ function TourCard({ m, v, t }: { m: CollecteModel; v: TruckView; t: number }) {
         <p className="cl-insp-gap" data-late={v.late || undefined}>
           Fin prévue <span className="aq-num">{endLabel(x)}</span> · plan <span className="aq-num">{hourLabel(x.planEnd)}</span> ·{" "}
           <b className="aq-num">{gapLabel(x.lateMin)}</b>
+          {x.breakdown && t >= x.breakdown.start && (
+            <>
+              {" "}
+              · panne de <span className="aq-num">{Math.round(x.breakdown.minutes)}</span> min à <span className="aq-num">{hourLabel(x.breakdown.start)}</span> (simulé)
+            </>
+          )}
         </p>
       )}
       <WeekChart bars={bars} plan={planRun(m, v.id, t).totals.seconds} week={sel.week.weeksAgo} title={v.title} />

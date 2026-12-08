@@ -2,7 +2,8 @@
 /**
  * Inscriptions de la Collecte dans la scène : une fiche par camion en service (`TruckCard`), 8 au plus,
  * seulement si elle tient entière dans la zone libre de la carte (ni sous le panneau, la fiche ou la
- * frise, ni hors champ), la sélectionnée d'abord, puis les fiches déjà montées (hystérésis), puis les
+ * frise, ni hors champ), la sélectionnée d'abord, puis celles des camions en retard, puis les fiches
+ * déjà montées (hystérésis), puis les
  * plus proches du centre de la zone libre, sans qu'une fiche en recouvre une autre (`pickCards`).
  *  - HTML-in-Canvas : surface face caméra au-dessus du camion (`truck:<tournée>`), masquée par les
  *    bâtiments. Un camion qui roule a une surface mobile : la couche relit sa position à chaque image
@@ -193,12 +194,12 @@ function Trucks({ ctx, m, hic }: { ctx: SceneCtx; m: CollecteModel; hic: boolean
   // fiches candidates : camion en service projeté à l'écran, fiche posée au-dessus (marge comprise)
   const replaying = replay.active && runs.main !== null;
   const onDuty = replaying ? [] : trucks.filter((v) => v.onDuty);
-  const cand = (id: string, at: [number, number]) => {
+  const cand = (id: string, at: [number, number], late = false) => {
     const p = ctx.map.project(at);
     const rect: Rect = [p.x - CARD_SIZE.w / 2 - GAP_PX, p.y - LIFT_PX - CARD_SIZE.h - GAP_PX, p.x + CARD_SIZE.w / 2 + GAP_PX, p.y - LIFT_PX + GAP_PX];
-    return { id, d: Math.hypot(p.x - cx, p.y - cy), rect };
+    return { id, d: Math.hypot(p.x - cx, p.y - cy), rect, late };
   };
-  const cands = replaying ? [cand(REPLAY_KEY, positionAt(m.g, runs.main!, replayNow()).at)] : onDuty.map((v) => cand(v.id, v.pos.at));
+  const cands = replaying ? [cand(REPLAY_KEY, positionAt(m.g, runs.main!, replayNow()).at)] : onDuty.map((v) => cand(v.id, v.pos.at, v.late));
   // hystérésis : les fiches montées au rendu précédent restent tant qu'elles sont dans la zone libre
   const prev = useRef<string[]>([]);
   const picked = pickCards(cands, { selected: replaying ? REPLAY_KEY : selection, free, prev: prev.current });

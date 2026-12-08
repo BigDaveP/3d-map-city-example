@@ -120,6 +120,12 @@ const pct = (x: number) => `${Math.round(x * 100)} %`;
 /** Avancement et remplissage en petit : « 62 % · bac 71 % ». */
 export const progressLine = (v: TruckView) => `${pct(v.pos.progress)} · bac ${pct(v.pos.fill)}`;
 
+/** Minutes d'arrêt de la panne de l'exécution (C14), ou null sans panne. */
+export const breakdownMinutes = (v: TruckView): number | null => (v.run.breakdown ? Math.round((v.run.breakdown[1] - v.run.breakdown[0]) / 60_000) : null);
+
+/** Ligne en petit de la fiche du camion : pendant une panne, « Panne — arrêt 47 min » ; sinon l'avancement. */
+export const cardLine = (v: TruckView) => (v.pos.state === "panne" ? `Panne — arrêt ${breakdownMinutes(v)} min` : progressLine(v));
+
 /** État du camion en quelques mots. */
 export const STATE_LABEL: Record<TruckPosition["state"], string> = {
   avant: "Au garage, départ à 7 h",

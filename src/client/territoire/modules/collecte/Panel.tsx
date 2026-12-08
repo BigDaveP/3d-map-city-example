@@ -47,6 +47,7 @@ const pct = (x: number) => `${Math.round(x * 100)} %`;
 function progressCell(v: TruckView): string {
   if (v.pos.state === "avant") return "à venir";
   if (v.pos.state === "fini") return "terminée";
+  if (v.pos.state === "panne") return "panne";
   return pct(v.pos.progress);
 }
 

@@ -203,3 +203,15 @@ test("endLabel : la fin affichée moins le plan affiché donne l'écart affiché
   assert.equal(endLabel(x), "14 h 29");
   assert.equal(endLabel({ ...x, lateMin: 0, end: at("14:16") + 30_000 }), "14 h 16");
 });
+
+test("pickCards : un camion en retard passe juste après la sélectionnée, avant l'hystérésis et la distance (C14)", () => {
+  const a = cand("a", 700, 360);
+  const b = { ...cand("b", 760, 370), late: true }; // recouvre a, plus loin du centre, en retard
+  const c = cand("c", 500, 200);
+  assert.deepEqual(pickCards([a, b, c], { selected: null, free: FREE_AREA }), ["b", "c"]);
+  assert.deepEqual(pickCards([a, b, c], { selected: null, free: FREE_AREA, prev: ["a"] }), ["b", "c"]);
+  // la sélectionnée reste première
+  assert.deepEqual(pickCards([a, b, c], { selected: "a", free: FREE_AREA }), ["a", "c"]);
+  // en retard mais hors de la zone libre : pas montée
+  assert.deepEqual(pickCards([a, { ...cand("b", 760, 860), late: true }], { selected: null, free: FREE_AREA }), ["a"]);
+});
