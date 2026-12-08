@@ -6,7 +6,7 @@ import type { RawRues } from "../src/lib/collecte/graph";
 import type { Leg, Run, TourneesData } from "../src/lib/collecte/run";
 import { atHour, type EnvAction } from "../src/lib/territoire/day";
 import { applyCollecteLayers, COLLECTE_LAYERS, COLLECTE_SOURCES, removeCollecteLayers, routeFeatures, setRoute, setStreets, setStreetStates, setTrucks, type CollecteMap } from "../src/client/territoire/modules/collecte/layers";
-import { buildModel, liveRun, pickCards, streetStates, streetTimes, todayIds, weekRun, weeksOf } from "../src/client/territoire/modules/collecte/live";
+import { buildModel, liveRun, pickCards, streetStates, streetTimes, todayIds, weekRun, weeksOf, type Rect } from "../src/client/territoire/modules/collecte/live";
 
 const at = (h: string) => atHour(SCENARIO_DAY, h);
 
@@ -93,23 +93,46 @@ test("couches cl-* : sources, couches et image des flèches posées, puis tout r
   assert.equal(f.images.size, 0);
 });
 
-test("pickCards : 8 fiches au plus, les plus proches du centre de la vue ; le camion sélectionné toujours", () => {
-  const trucks = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, at: [-72.6 + i * 0.01, 46.33] as [number, number] }));
-  const center: [number, number] = [-72.6, 46.33];
-  assert.deepEqual(pickCards(trucks, center, null), ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7"]);
-  const withSel = pickCards(trucks, center, "t11");
-  assert.equal(withSel.length, 8);
-  assert.ok(withSel.includes("t11"));
-  assert.deepEqual(withSel.slice(0, 7), ["t0", "t1", "t2", "t3", "t4", "t5", "t6"]);
-  assert.deepEqual(pickCards(trucks.slice(0, 3), center, "absent"), ["t0", "t1", "t2"]);
+/** Zone libre de la carte (px du canvas) : à droite du panneau, à gauche de la fiche, au-dessus de la frise. */
+const FREE_AREA: Rect = [340, 50, 1080, 680];
+const MID = [(FREE_AREA[0] + FREE_AREA[2]) / 2, (FREE_AREA[1] + FREE_AREA[3]) / 2];
+/** Candidat : camion projeté en (x, y), fiche de 168 × 66 px posée 12 px au-dessus. */
+const cand = (id: string, x: number, y: number) => ({ id, d: Math.hypot(x - MID[0], y - MID[1]), rect: [x - 84, y - 78, x + 84, y - 12] as Rect });
+
+test("pickCards : seulement les fiches entières dans la zone libre (pas sous la frise, le panneau, la fiche ni hors champ), 8 au plus, les plus proches du centre de la zone d'abord", () => {
+  const inside = Array.from({ length: 10 }, (_, i) => cand(`in${i}`, 440 + (i % 4) * 180, 200 + Math.floor(i / 4) * 120));
+  const hidden = [cand("frise", 650, 848), cand("frise2", 1055, 760), cand("panneau", 200, 400), cand("fiche", 1200, 300), cand("hors-champ", 700, -40), cand("bord", 1050, 400)];
+  const out = pickCards([...hidden, ...inside], { selected: null, free: FREE_AREA });
+  assert.equal(out.length, 8);
+  assert.ok(out.every((id) => id.startsWith("in")), out.join(","));
+  // les deux plus loin du centre de la zone sont écartées
+  const far = [...inside].sort((x, y) => y.d - x.d).slice(0, 2).map((c) => c.id);
+  assert.ok(far.every((id) => !out.includes(id)), `${far} ∉ ${out}`);
+  assert.deepEqual(pickCards(inside.slice(0, 3), { selected: null, free: FREE_AREA, max: 8 }).sort(), ["in0", "in1", "in2"]);
 });
 
-test("pickCards : une fiche qui en recouvrirait une déjà retenue est écartée ; la sélectionnée passe d'abord", () => {
-  const trucks = ["a", "b", "c", "d"].map((id, i) => ({ id, at: [-72.6 + i * 0.001, 46.33] as [number, number] }));
-  // a et b se recouvrent à l'écran, c et d sont libres
-  const rects: Record<string, [number, number, number, number]> = { a: [0, 0, 100, 40], b: [50, 10, 150, 50], c: [200, 0, 300, 40], d: [400, 0, 500, 40] };
-  assert.deepEqual(pickCards(trucks, [-72.6, 46.33], null, 8, (id) => rects[id]), ["a", "c", "d"]);
-  assert.deepEqual(pickCards(trucks, [-72.6, 46.33], "b", 8, (id) => rects[id]), ["c", "d", "b"]);
+test("pickCards : une fiche qui en recouvrirait une déjà retenue est écartée ; la sélectionnée passe d'abord, mais pas hors de la zone libre", () => {
+  const a = cand("a", 700, 360);
+  const b = cand("b", 760, 370); // recouvre a, un peu plus loin du centre
+  const c = cand("c", 500, 200);
+  assert.deepEqual(pickCards([a, b, c], { selected: null, free: FREE_AREA }), ["a", "c"]);
+  assert.deepEqual(pickCards([a, b, c], { selected: "b", free: FREE_AREA }), ["b", "c"]);
+  // camion sélectionné sous la frise : sa fiche ne serait pas vue, elle n'est pas montée
+  assert.deepEqual(pickCards([a, c, cand("s", 700, 850)], { selected: "s", free: FREE_AREA }), ["a", "c"]);
+});
+
+test("pickCards : hystérésis, une fiche déjà montée reste tant qu'elle est dans la zone libre et ne recouvre pas la sélectionnée", () => {
+  const a = cand("a", 700, 360);
+  const b = cand("b", 760, 370);
+  // b était montée, a vient d'arriver plus près du centre : b reste, a (qui la recouvrirait) attend
+  assert.deepEqual(pickCards([a, b], { selected: null, free: FREE_AREA, prev: ["b"] }), ["b"]);
+  // a sélectionnée : b, qui la recouvre, cède sa place
+  assert.deepEqual(pickCards([a, b], { selected: "a", free: FREE_AREA, prev: ["b"] }), ["a"]);
+  // b sortie de la zone libre (sous la frise) : retirée
+  assert.deepEqual(pickCards([a, cand("b", 760, 860)], { selected: null, free: FREE_AREA, prev: ["b"] }), ["a"]);
+  // le budget de 8 tient même avec l'hystérésis
+  const many = Array.from({ length: 10 }, (_, i) => cand(`m${i}`, 440 + (i % 4) * 180, 200 + Math.floor(i / 4) * 120));
+  assert.equal(pickCards(many, { selected: null, free: FREE_AREA, prev: many.map((m) => m.id) }).length, 8);
 });
 
 // --- données réelles : rejouer une semaine depuis tournees.json

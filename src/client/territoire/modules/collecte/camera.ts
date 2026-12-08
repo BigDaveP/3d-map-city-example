@@ -6,6 +6,43 @@ import type { Map as MlMap } from "maplibre-gl";
 import type { Graph } from "@/lib/collecte/graph";
 import type { Run } from "@/lib/collecte/run";
 
+/** Marge entre la zone libre et l'interface qui la borde (px). */
+const MARGIN = 8;
+
+/**
+ * Zone libre de la carte, en px du canvas [x0, y0, x1, y1] : ce que ne couvrent ni le panneau (à gauche,
+ * ou en haut sur un écran étroit), ni la fiche (à droite, ou en bas), ni la frise, ni l'attribution, ni
+ * le bandeau sans l'API, mesurés sur la page. Les fiches des camions n'existent que dedans.
+ */
+export function freeArea(map: MlMap): [number, number, number, number] {
+  const c = map.getContainer().getBoundingClientRect();
+  let [x0, y0, x1, y1] = [MARGIN, MARGIN, c.width - MARGIN, c.height - MARGIN];
+  const box = (sel: string) => {
+    const e = document.querySelector(sel);
+    const r = e?.getBoundingClientRect();
+    return r && r.width > 0 && r.height > 0 ? { l: r.left - c.left, t: r.top - c.top, r: r.right - c.left, b: r.bottom - c.top } : null;
+  };
+  const half = c.width / 2;
+  const panel = box(".tr-envpanel");
+  if (panel) {
+    if (panel.r < half) x0 = Math.max(x0, panel.r + MARGIN);
+    else y0 = Math.max(y0, panel.b + MARGIN);
+  }
+  const card = box(".aq-inspector");
+  if (card) {
+    if (card.l > half) x1 = Math.min(x1, card.l - MARGIN);
+    else y1 = Math.min(y1, card.t - MARGIN);
+  }
+  for (const sel of [".aq-timeline", ".maplibregl-ctrl-attrib", ".tr-switcher"]) {
+    const b = box(sel);
+    // sous le panneau à gauche, le sélecteur est déjà hors de la zone ; ailleurs il la borde par le bas
+    if (b && b.r > x0 && b.l < x1) y1 = Math.min(y1, b.t - MARGIN);
+  }
+  const banner = box(".aq-noapi");
+  if (banner && banner.t < c.height / 2) y0 = Math.max(y0, banner.b + MARGIN);
+  return [x0, y0, Math.max(x0, x1), Math.max(y0, y1)];
+}
+
 /** Largeurs réservées sur grand écran : panneau à gauche, fiche à droite, frise en bas (px). */
 const FREE = { left: 340, right: 360, top: 48, bottom: 180 };
 const narrow = (map: MlMap) => map.getContainer().clientWidth <= 720;

@@ -1870,6 +1870,34 @@ async function movingHic(b: Browser) {
   await ctx.close();
 }
 
+/**
+ * Zone de la carte que l'interface ne couvre pas, mesurée sur la page indépendamment du module (px du
+ * canvas) : à droite du panneau, à gauche de la fiche, au-dessus de la frise, de l'attribution et du
+ * sélecteur. Script en texte : tsx ajouterait `__name` aux fonctions nommées, inconnu dans la page.
+ */
+const FREE_AREA_JS = `(() => {
+  const c = window.__territoire.map.getContainer().getBoundingClientRect();
+  const rect = (sel) => { const e = document.querySelector(sel); const r = e && e.getBoundingClientRect(); return r && r.width && r.height ? r : null; };
+  let x0 = 0, y0 = 0, x1 = c.width, y1 = c.height;
+  const panel = rect(".tr-envpanel"); if (panel) x0 = Math.max(x0, panel.right - c.left);
+  const card = rect(".aq-inspector"); if (card) x1 = Math.min(x1, card.left - c.left);
+  for (const sel of [".aq-timeline", ".maplibregl-ctrl-attrib"]) { const r = rect(sel); if (r && r.right - c.left > x0 && r.left - c.left < x1) y1 = Math.min(y1, r.top - c.top); }
+  return [x0, y0, x1, y1];
+})()`;
+
+/** Fiches de camion dont la surface (centre et demi-taille, à 10 px près) sort de la zone libre. */
+async function cardsOutside(p: Page) {
+  const free = (await p.evaluate(FREE_AREA_JS)) as [number, number, number, number];
+  const out = await p.evaluate((f) => {
+    const w = window as any;
+    return [...document.querySelectorAll<HTMLElement>('[data-panel^="truck:"]')]
+      .map((e) => ({ k: e.dataset.panel!, q: w.__territoire.hic.placementOf(e.dataset.panel!) as { x: number; y: number } | null }))
+      .filter(({ q }) => !q || q.x - 84 < f[0] - 10 || q.x + 84 > f[2] + 10 || q.y - 33 < f[1] - 10 || q.y + 33 > f[3] + 10)
+      .map(({ k, q }) => `${k}@${q ? `${Math.round(q.x)},${Math.round(q.y)}` : "absente"}`);
+  }, free);
+  return { free: free.map(Math.round), out };
+}
+
 /** Camions de la Collecte à l'heure épinglée : états, fiches montées, points sur la carte. */
 async function trucksState(p: Page) {
   return p.evaluate(async () => {
@@ -1924,6 +1952,8 @@ async function collecteLive(b: Browser) {
   check("fiches des camions : 8 au plus, dans la scène (HTML-in-Canvas), titres « Équipe N · matière »", s10.cards.length >= 1 && s10.cards.length <= 8, `${s10.cards.length} fiches`);
   const titles = await p.locator('[data-panel^="truck:"] .cl-card-t').allInnerTexts();
   check("titre de fiche : « Équipe N · ordures » ou « Équipe N · recyclage »", titles.length > 0 && titles.every((x) => /^Équipe \d+ · (ordures|recyclage)$/.test(x)), titles.slice(0, 3).join(" | "));
+  const placed = await cardsOutside(p);
+  check("toutes les fiches dans la zone libre : ni sous la frise, le panneau ou l'attribution, ni hors champ", placed.out.length === 0, `zone ${placed.free.join(",")} ; hors zone : ${placed.out.join(" ") || "aucune"}`);
 
   // 3 s d'échantillons : au moins une fiche suit son camion ; captures au plus toutes les 2 s
   const sample = () =>
@@ -1945,12 +1975,17 @@ async function collecteLive(b: Browser) {
   // clic sur une fiche à sa position courante (la première qui n'est pas cachée par un bâtiment)
   let opened = "";
   for (const key of s10.cards) {
-    const at = await p.evaluate((k) => {
-      const w = window as any;
-      const q = w.__territoire.hic.placementOf(k);
-      const r = w.__territoire.map.getCanvas().getBoundingClientRect();
-      return q && q.x > 340 && q.x < r.width - 360 && q.y > 60 && q.y < r.height - 40 ? { x: r.left + q.x, y: r.top + q.y } : null;
-    }, key);
+    const free = (await p.evaluate(FREE_AREA_JS)) as [number, number, number, number];
+    const at = await p.evaluate(
+      ([k, f]) => {
+        const w = window as any;
+        const q = w.__territoire.hic.placementOf(k);
+        const r = w.__territoire.map.getCanvas().getBoundingClientRect();
+        // dans la zone libre seulement (jamais sous la frise, le panneau ni l'attribution)
+        return q && q.x > f[0] && q.x < f[2] && q.y > f[1] && q.y < f[3] ? { x: r.left + q.x, y: r.top + q.y } : null;
+      },
+      [key, free] as const,
+    );
     if (!at) continue;
     await p.mouse.move(at.x, at.y);
     await p.waitForTimeout(700);
@@ -1968,6 +2003,9 @@ async function collecteLive(b: Browser) {
     }
   }
   check("clic sur une fiche de camion : la fiche de sa tournée s'ouvre (« Équipe »)", /truck:.+ → Équipe \d+ · (ordures|recyclage)/.test(opened), opened);
+  await p.waitForTimeout(1500);
+  const besideCard = await cardsOutside(p);
+  check("fiche de tournée ouverte : aucune fiche de camion dessous (zone libre réduite à gauche de la fiche)", besideCard.out.length === 0 && besideCard.free[2] < 1440 - 300, `zone ${besideCard.free.join(",")} ; hors zone : ${besideCard.out.join(" ") || "aucune"}`);
   const chart = await p.locator(".cl-bar").count();
   check("fiche de tournée : durée de cette semaine et des semaines précédentes (9 barres, ou 5 en recyclage)", chart === 9 || chart === 5, `${chart} barres`);
   const kv = await p.locator(".cl-inspector").innerText().catch(() => "");
@@ -2042,6 +2080,14 @@ async function collecteLive(b: Browser) {
   const c10 = await trucksState(q);
   check("classique : marqueurs DOM des camions (8 au plus), aucune surface HTML-in-Canvas", c10.pins >= 1 && c10.pins <= 8 && c10.cards.length === 0, JSON.stringify({ pins: c10.pins, cards: c10.cards.length }));
   check("classique : les mêmes camions en service qu'en HTML-in-Canvas, tous sur la carte", c10.onDuty === s10.onDuty && c10.dots === c10.onDuty, `${c10.onDuty} / ${s10.onDuty}, ${c10.dots} points`);
+  const freeC = (await q.evaluate(FREE_AREA_JS)) as [number, number, number, number];
+  const pinsOut = await q.evaluate((f) => {
+    const c = (window as any).__territoire.map.getContainer().getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>(".cl-pin .cl-card")]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.left - c.left < f[0] - 10 || r.right - c.left > f[2] + 10 || r.top - c.top < f[1] - 10 || r.bottom - c.top > f[3] + 10).length;
+  }, freeC);
+  check("classique : tous les marqueurs dans la zone libre (ni sous la frise ni sous le panneau)", pinsOut === 0, `${pinsOut} hors zone ${freeC.map(Math.round).join(",")}`);
   const pinAt = () => q.evaluate(() => [...document.querySelectorAll<HTMLElement>(".cl-pin")].map((e) => e.style.transform).join("|"));
   const t0 = await pinAt();
   await q.waitForTimeout(2000);

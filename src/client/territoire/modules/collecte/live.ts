@@ -189,31 +189,41 @@ export function streetStates(times: ReadonlyMap<number, [number, number]>, t: nu
 
 export type Rect = [x0: number, y0: number, x1: number, y1: number];
 
+/** Fiche candidate : distance du camion au centre de la zone libre (px) et emprise de sa fiche à l'écran. */
+export interface CardCandidate {
+  id: string;
+  d: number;
+  rect: Rect;
+}
+
+const inside = (r: Rect, f: Rect) => r[0] >= f[0] && r[1] >= f[1] && r[2] <= f[2] && r[3] <= f[3];
+const overlaps = (r: Rect, q: Rect) => r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3];
+
 /**
- * Fiches de camion : 8 au plus, les plus proches du centre de la vue ; le camion sélectionné toujours.
- * Avec `rect` (emprise de la fiche à l'écran), une fiche qui en recouvrirait une déjà retenue est
- * écartée : la sélectionnée d'abord, puis de la plus proche à la plus lointaine.
+ * Fiches de camion à monter (8 au plus) :
+ * - seulement celles qui tiennent entières dans la zone libre de la carte (`free` : ni sous la frise,
+ *   le panneau ou la fiche, ni hors champ) : une fiche qu'on ne voit pas ne prend pas de place dans le
+ *   budget ni dans l'ordre de tabulation ;
+ * - la sélectionnée d'abord (si elle est dans la zone libre) ;
+ * - hystérésis : une fiche déjà montée (`prev`) reste tant qu'elle est dans la zone libre et ne
+ *   recouvre ni la sélectionnée ni une autre fiche gardée (la plus proche du centre l'emporte) ;
+ * - puis les autres, de la plus proche du centre de la zone libre à la plus lointaine, sans recouvrir
+ *   une fiche déjà retenue.
  */
-export function pickCards(trucks: readonly { id: string; at: [number, number] }[], center: [number, number], selected: string | null, max = 8, rect?: (id: string) => Rect | null): string[] {
-  const kx = Math.cos((center[1] * Math.PI) / 180);
-  const d = (p: [number, number]) => ((p[0] - center[0]) * kx) ** 2 + (p[1] - center[1]) ** 2;
-  const near = [...trucks].sort((a, b) => d(a.at) - d(b.at)).map((x) => x.id);
-  const sel = selected && near.includes(selected) ? selected : null;
-  const taken: Rect[] = [];
-  const fits = (id: string) => {
-    const r = rect?.(id);
-    if (!r) return true;
-    if (taken.some((q) => r[0] < q[2] && q[0] < r[2] && r[1] < q[3] && q[1] < r[3])) return false;
-    taken.push(r);
-    return true;
-  };
-  if (sel) fits(sel);
+export function pickCards(cands: readonly CardCandidate[], { selected, free, prev = [], max = 8 }: { selected: string | null; free: Rect; prev?: readonly string[]; max?: number }): string[] {
+  const shown = cands.filter((c) => inside(c.rect, free)).sort((a, b) => a.d - b.d);
   const out: string[] = [];
-  for (const id of near) {
-    if (out.length >= max - (sel ? 1 : 0)) break;
-    if (id !== sel && fits(id)) out.push(id);
-  }
-  return sel ? [...out, sel] : out;
+  const taken: Rect[] = [];
+  const take = (c: CardCandidate) => {
+    if (out.length >= max || out.includes(c.id) || taken.some((q) => overlaps(c.rect, q))) return;
+    out.push(c.id);
+    taken.push(c.rect);
+  };
+  const sel = shown.find((c) => c.id === selected);
+  if (sel) take(sel);
+  for (const c of shown) if (prev.includes(c.id)) take(c);
+  for (const c of shown) take(c);
+  return out;
 }
 
 /**

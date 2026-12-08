@@ -1,8 +1,9 @@
 "use client";
 /**
- * Inscriptions de la Collecte dans la scène : une fiche par camion en service dans la vue (`TruckCard`),
- * 8 au plus, les plus proches du centre de la vue, le camion sélectionné toujours, sans qu'une fiche en
- * recouvre une autre à l'écran (`pickCards`).
+ * Inscriptions de la Collecte dans la scène : une fiche par camion en service (`TruckCard`), 8 au plus,
+ * seulement si elle tient entière dans la zone libre de la carte (ni sous le panneau, la fiche ou la
+ * frise, ni hors champ), la sélectionnée d'abord, puis les fiches déjà montées (hystérésis), puis les
+ * plus proches du centre de la zone libre, sans qu'une fiche en recouvre une autre (`pickCards`).
  *  - HTML-in-Canvas : surface face caméra au-dessus du camion (`truck:<tournée>`), masquée par les
  *    bâtiments. Un camion qui roule a une surface mobile : la couche relit sa position à chaque image
  *    (`anchorAt`, horloge commune par `simNow`) ; à l'arrêt (pause, vidage), une surface fixe. Un camion
@@ -22,6 +23,7 @@ import { TRANSITION_MS, type LngLat } from "../../../hic3d/panelLayer";
 import { hicActive, hicFallback, simNow } from "../../store";
 import { useTerritoire } from "../../useTerritoire";
 import type { SceneCtx } from "../types";
+import { freeArea } from "./camera";
 import { pickCards, type CollecteModel, type Rect } from "./live";
 import { useCollecteSel, useTrucks, type TruckView } from "./state";
 import { CARD_SIZE, cardKey, TruckCard } from "./TruckCard";
@@ -55,31 +57,28 @@ function follow(m: CollecteModel, run: Run): (now: number) => LngLat | null {
   };
 }
 
-interface View {
-  center: [number, number];
-  /** emprise visible [ouest, sud, est, nord], élargie d'un dixième */
-  box: [number, number, number, number];
-}
-
-function viewOf(map: MlMap): View {
-  const b = map.getBounds();
-  const dx = (b.getEast() - b.getWest()) / 10;
-  const dy = (b.getNorth() - b.getSouth()) / 10;
-  return { center: map.getCenter().toArray() as [number, number], box: [b.getWest() - dx, b.getSouth() - dy, b.getEast() + dx, b.getNorth() + dy] };
-}
-
-/** Centre et emprise de la vue, relus à la fin de chaque mouvement de caméra. */
-function useView(map: MlMap): View {
-  const [view, setView] = useState(() => viewOf(map));
+/**
+ * Rend à nouveau le composant à la fin de chaque mouvement de caméra, à chaque redimensionnement, et
+ * juste après un changement de `layout` (la fiche de la tournée qui s'ouvre ou se ferme change la zone
+ * libre : elle n'est mesurable qu'une fois affichée).
+ */
+function useCameraMoves(map: MlMap, layout: unknown): number {
+  const [n, setN] = useState(0);
   useEffect(() => {
-    const update = () => setView(viewOf(map));
-    map.on("moveend", update);
-    return () => void map.off("moveend", update);
+    const bump = () => setN((x) => x + 1);
+    map.on("moveend", bump);
+    map.on("resize", bump);
+    return () => {
+      map.off("moveend", bump);
+      map.off("resize", bump);
+    };
   }, [map]);
-  return view;
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setN((x) => x + 1));
+    return () => cancelAnimationFrame(id);
+  }, [layout]);
+  return n;
 }
-
-const inBox = ([x, y]: [number, number], [w, s, e, n]: View["box"]) => x >= w && x <= e && y >= s && y <= n;
 
 function layerOptions(ml: ML, map: MlMap, fixed: Map<string, LngLat>): HicHostProps["layerOptions"] {
   return {
@@ -153,17 +152,24 @@ export function CollecteScene({ ctx, m }: { ctx: SceneCtx; m: CollecteModel }) {
 function Trucks({ ctx, m, hic }: { ctx: SceneCtx; m: CollecteModel; hic: boolean }) {
   const { trucks } = useTrucks(m);
   const { selection } = useCollecteSel();
-  const view = useView(ctx.map);
-  // camions en service dans la vue (un camion hors champ n'a pas de fiche, sauf le sélectionné)
-  const onDuty = trucks.filter((v) => v.onDuty && (v.id === selection || inBox(v.pos.at, view.box)));
-  // emprise de chaque fiche à l'écran (au-dessus du camion) : une fiche qui en recouvrirait une autre est écartée
-  const rect = (id: string): Rect | null => {
-    const v = onDuty.find((x) => x.id === id);
-    if (!v) return null;
+  useCameraMoves(ctx.map, selection);
+  // zone libre de la carte (px du canvas), relue à chaque rendu (chaque seconde, mouvement de caméra,
+  // sélection) : la fiche, le panneau replié ou déplié, la frise
+  const free = freeArea(ctx.map);
+  const cx = (free[0] + free[2]) / 2;
+  const cy = (free[1] + free[3]) / 2;
+  // fiches candidates : camion en service projeté à l'écran, fiche posée au-dessus (marge comprise)
+  const onDuty = trucks.filter((v) => v.onDuty);
+  const cands = onDuty.map((v) => {
     const p = ctx.map.project(v.pos.at);
-    return [p.x - CARD_SIZE.w / 2 - GAP_PX, p.y - LIFT_PX - CARD_SIZE.h - GAP_PX, p.x + CARD_SIZE.w / 2 + GAP_PX, p.y - LIFT_PX + GAP_PX];
-  };
-  const ids = pickCards(onDuty.map((v) => ({ id: v.id, at: v.pos.at })), view.center, selection, 8, rect).join(",");
+    const rect: Rect = [p.x - CARD_SIZE.w / 2 - GAP_PX, p.y - LIFT_PX - CARD_SIZE.h - GAP_PX, p.x + CARD_SIZE.w / 2 + GAP_PX, p.y - LIFT_PX + GAP_PX];
+    return { id: v.id, d: Math.hypot(p.x - cx, p.y - cy), rect };
+  });
+  // hystérésis : les fiches montées au rendu précédent restent tant qu'elles sont dans la zone libre
+  const prev = useRef<string[]>([]);
+  const picked = pickCards(cands, { selected: selection, free, prev: prev.current });
+  prev.current = picked;
+  const ids = picked.join(",");
   // ordre stable (celui du jour) : une fiche ne change pas de rang quand les camions bougent
   const shown = useMemo(() => new Set(ids.split(",")), [ids]);
   const views = onDuty.filter((v) => shown.has(v.id));
