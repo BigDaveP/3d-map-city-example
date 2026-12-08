@@ -50,18 +50,38 @@ const narrow = (map: MlMap) => map.getContainer().clientWidth <= 720;
 /** Zoom minimal quand la caméra est amenée sur un camion. */
 const TRUCK_ZOOM = 14;
 
+/** Image en attente de `toTruck`, par carte. */
+const pending = new WeakMap<MlMap, number>();
+
+/** Annule l'animation de `toTruck` en attente sur cette carte (démontage du module, nouvelle demande). */
+export function cancelToTruck(map: MlMap) {
+  const id = pending.get(map);
+  if (id !== undefined) cancelAnimationFrame(id);
+  pending.delete(map);
+}
+
 /**
  * Amène le camion en `at` au centre de la zone libre (`freeArea`), mesurée deux images plus tard : la
- * fiche de la tournée s'ouvre souvent dans le même geste et réduit la zone.
+ * fiche de la tournée s'ouvre souvent dans le même geste et réduit la zone. Une seule demande en attente
+ * par carte : la dernière l'emporte ; rien si la carte a été retirée entre-temps.
  */
 export function toTruck(map: MlMap, at: [number, number]) {
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      const [x0, y0, x1, y1] = freeArea(map);
-      const c = map.getContainer();
-      const offset: [number, number] = [(x0 + x1) / 2 - c.clientWidth / 2, (y0 + y1) / 2 - c.clientHeight / 2];
-      map.easeTo({ center: at, zoom: Math.max(map.getZoom(), TRUCK_ZOOM), offset, duration: 900 });
-    }),
+  cancelToTruck(map);
+  pending.set(
+    map,
+    requestAnimationFrame(() =>
+      pending.set(
+        map,
+        requestAnimationFrame(() => {
+          pending.delete(map);
+          if ((map as unknown as { _removed?: boolean })._removed) return;
+          const [x0, y0, x1, y1] = freeArea(map);
+          const c = map.getContainer();
+          const offset: [number, number] = [(x0 + x1) / 2 - c.clientWidth / 2, (y0 + y1) / 2 - c.clientHeight / 2];
+          map.easeTo({ center: at, zoom: Math.max(map.getZoom(), TRUCK_ZOOM), offset, duration: 900 });
+        }),
+      ),
+    ),
   );
 }
 

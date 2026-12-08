@@ -215,3 +215,60 @@ test("pickCards : un camion en retard passe juste après la sélectionnée, avan
   // en retard mais hors de la zone libre : pas montée
   assert.deepEqual(pickCards([a, { ...cand("b", 760, 860), late: true }], { selected: null, free: FREE_AREA }), ["a"]);
 });
+
+test("caméra sur un camion : une seule animation en attente, annulée au démontage ou sur une carte retirée (N5)", async () => {
+  const { cancelToTruck, toTruck } = await import("../src/client/territoire/modules/collecte/camera");
+  const g = globalThis as unknown as Record<string, unknown>;
+  const saved = { raf: g.requestAnimationFrame, caf: g.cancelAnimationFrame, doc: g.document };
+  let next = 1;
+  const queue = new Map<number, () => void>();
+  g.requestAnimationFrame = (cb: () => void) => (queue.set(next, cb), next++);
+  g.cancelAnimationFrame = (id: number) => void queue.delete(id);
+  g.document = { querySelector: () => null };
+  const frame = () => {
+    const due = [...queue.entries()];
+    queue.clear();
+    for (const [, cb] of due) cb();
+  };
+  try {
+    const eases: unknown[] = [];
+    const fake = () => {
+      const c = { clientWidth: 1440, clientHeight: 860, getBoundingClientRect: () => ({ left: 0, top: 0, right: 1440, bottom: 860, width: 1440, height: 860 }) };
+      return { _removed: false, getContainer: () => c, getZoom: () => 12, easeTo: (o: { center: unknown }) => void eases.push(o.center) };
+    };
+    type M = Parameters<typeof toTruck>[0];
+    // deux images plus tard, une animation
+    const map = fake();
+    toTruck(map as unknown as M, [1, 1]);
+    frame();
+    frame();
+    assert.deepEqual(eases, [[1, 1]]);
+    // resélection rapide : seule la dernière part, même entre la première et la seconde image
+    eases.length = 0;
+    toTruck(map as unknown as M, [2, 2]);
+    toTruck(map as unknown as M, [3, 3]);
+    frame();
+    toTruck(map as unknown as M, [4, 4]);
+    frame();
+    frame();
+    assert.deepEqual(eases, [[4, 4]]);
+    // démontage du module : l'animation en attente est annulée
+    eases.length = 0;
+    toTruck(map as unknown as M, [5, 5]);
+    frame();
+    cancelToTruck(map as unknown as M);
+    frame();
+    assert.deepEqual(eases, []);
+    assert.equal(queue.size, 0);
+    // carte retirée entre-temps : rien
+    toTruck(map as unknown as M, [6, 6]);
+    map._removed = true;
+    frame();
+    frame();
+    assert.deepEqual(eases, []);
+  } finally {
+    g.requestAnimationFrame = saved.raf;
+    g.cancelAnimationFrame = saved.caf;
+    g.document = saved.doc;
+  }
+});

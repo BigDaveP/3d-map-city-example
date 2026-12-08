@@ -33,7 +33,7 @@ import { COLLECTE_MAP_ATTRIBUTION, COLLECTE_MAP_SIM_CREDIT } from "@/lib/territo
 import { hourLabel } from "@/lib/territoire/home";
 import { setFocus, simNow, territoireStore, type Focus } from "../../store";
 import type { EnvModule, SceneCtx } from "../types";
-import { cameraFor, toRun, toTruck } from "./camera";
+import { cameraFor, cancelToTruck, toRun, toTruck } from "./camera";
 import { TourInspector } from "./Inspector";
 import { collecteTimeline } from "./Ghost";
 import { applyCollecteLayers, optFeatures, removeCollecteLayers, routeFeatures, setBins, setOptRoute, setReplayDots, setRoute, setSlowness, setStreets, setStreetStates, setTrucks, type BinMark, type TruckDot } from "./layers";
@@ -298,6 +298,7 @@ function mountCollecte(map: MlMap, m: CollecteModel): () => void {
   return () => {
     clearInterval(timer);
     if (slowJob) clearTimeout(slowJob);
+    cancelToTruck(map);
     offSlow();
     stopReplay();
     offReplay();

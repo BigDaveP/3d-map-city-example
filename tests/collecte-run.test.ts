@@ -683,7 +683,7 @@ test("en retard seulement à partir de lateSince (C14) : résumé sans JavaScrip
   assert.match(row(ten), /aq-num aq-warn">\+45 min/);
 });
 
-test("adresses des données de la collecte : marquées de leur version (cache d'un jour), sans version en développement", async () => {
+test("adresses des données de la collecte : marquées de l'empreinte des fichiers (cache d'un jour), posée par next.config.ts en build comme en développement ; sans empreinte, adresse nue", async () => {
   const { collecteDataUrl } = await import("../src/lib/collecte/dataUrl");
   assert.equal(collecteDataUrl("resume", "abc123"), "/api/collecte/resume?v=abc123");
   assert.equal(collecteDataUrl("rues", undefined), "/api/collecte/rues");
