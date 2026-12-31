@@ -7,7 +7,7 @@ import { refHits } from "../src/lib/evaluation/search";
 const IDX: SearchIndex = {
   v: 1,
   zones: ["COR-1200", "RES-1234", "RES-1250", "RES-2000"],
-  streets: ["boulevard des Forges", "rue des Forges", "rue des Recollets", "6e Rue"],
+  streets: ["boulevard des Forges", "rue des Forges", "rue des Recollets", "6e Rue", "rue Notre-Dame Centre", "rang de l’Acadie"],
   mat: ["603077111300000000", "603077111400000000", "603077111400000001", "700012340000000000", "800000000000000000"],
   x: [0, 0, 0, 0, 0],
   y: [0, 0, 0, 0, 0],
@@ -18,6 +18,8 @@ const IDX: SearchIndex = {
     [2, 0, 1234, ""],
     [3, 1, 1234, "A"],
     [4, 3, 340, ""],
+    [4, 4, 1234, ""],
+    [4, 5, 45, ""],
   ],
 };
 
@@ -49,6 +51,11 @@ test("refHits : adresse avec numéro, suffixe et rue sans générique (Review Fo
 test("refHits : accents et casse repliés des deux côtés (P28)", () => {
   assert.deepEqual(labels("12 RÉCOLLETS"), ["12 rue des Recollets"]);
   assert.deepEqual(labels("12, rue des Récollets"), ["12 rue des Recollets"]);
+});
+
+test("refHits : tirets et apostrophes valent des espaces, des deux côtés (P30)", () => {
+  for (const q of ["1234 notre dame", "1234 Notre-Dame", "1234 rue notre dame centre"]) assert.deepEqual(labels(q), ["1234 rue Notre-Dame Centre"], q);
+  for (const q of ["45 de l'acadie", "45 de l’acadie", "45 rang de l'Acadie", "45 l'acadie", "45 l’acadie", "45 acadie"]) assert.deepEqual(labels(q), ["45 rang de l’Acadie"], q);
 });
 
 test("refHits : un numéro seul ou une rue d'un caractère ne donne pas d'adresse (P13)", () => {

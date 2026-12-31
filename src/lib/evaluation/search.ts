@@ -1,7 +1,7 @@
 /**
  * Recherche de la barre dans les données de référence : codes de zone, adresses du rôle et matricules
- * (spec 5.4). Accents et casse repliés des deux côtés (les noms du rôle n'ont pas d'accents) ; le
- * libellé garde l'orthographe du rôle. Module pur.
+ * (spec 5.4). Accents et casse repliés, tirets et apostrophes changés en espaces, des deux côtés (les
+ * noms du rôle n'ont pas d'accents) ; le libellé garde l'orthographe du rôle. Module pur.
  */
 import type { EnvId } from "../territoire/envs";
 import { fold, type SearchHit } from "../territoire/search";
@@ -17,8 +17,21 @@ const MIN_STREET = 2;
 const ABBREV: Record<string, string> = { boul: "boulevard", bd: "boulevard", blvd: "boulevard", av: "avenue", ave: "avenue", ch: "chemin", rte: "route" };
 
 const ZONE_RE = /^([a-z]{3})\s*-?\s*(\d+)$/i;
-/** numéro, suffixe d'une lettre éventuel, puis la rue */
-const ADDRESS_RE = /^(\d+)\s*(?:([a-z])(?=\s|$))?\s*(.*)$/;
+/** numéro, puis le reste (suffixe éventuel et rue) */
+const ADDRESS_RE = /^(\d+)\s*(.*)$/;
+/** reste qui commence par une lettre seule : suffixe (« 1234a forges »), ou début de la rue (« 45 l acadie ») */
+const SUFFIX_RE = /^([a-z])(?:\s+(.*))?$/;
+
+/**
+ * Forme de recherche, pour l'index et la saisie : sans accents ni casse (P28), tirets, apostrophes
+ * et ponctuation changés en espaces (P30 : « notre dame » trouve « Notre-Dame », « l'acadie »
+ * trouve « l’Acadie »).
+ */
+const norm = (s: string) =>
+  fold(s)
+    .replace(/[-'’.,;]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
 interface Prepared {
   /** rue entière repliée (« rue des forges ») */
@@ -39,10 +52,10 @@ function prepare(idx: SearchIndex): Prepared {
   if (p) return p;
   p = { full: [], generic: [], key: [], generics: new Set() };
   for (const s of idx.streets) {
-    const full = fold(s);
+    const full = norm(s);
     const sp = s.indexOf(" ");
     const head = sp > 0 ? s.slice(0, sp) : "";
-    const generic = /^\p{Ll}/u.test(head) ? fold(head) : "";
+    const generic = /^\p{Ll}/u.test(head) ? norm(head) : "";
     p.full.push(full);
     p.generic.push(generic);
     p.key.push(generic ? full.slice(generic.length + 1) : full);
@@ -69,29 +82,32 @@ function zoneHits(idx: SearchIndex, raw: string): SearchHit[] {
 /**
  * Adresses du rôle : le numéro exact, le suffixe s'il est tapé, la rue en sous-chaîne sans son
  * générique. Le générique tapé (ou son abréviation), s'il est celui de la rue, la fait passer devant.
- * Une adresse partagée par plusieurs unités (copropriété) donne un résultat : la première unité.
+ * Une lettre seule après le numéro est lue d'abord comme suffixe, puis comme début de la rue. Une
+ * adresse partagée par plusieurs unités (copropriété) donne un résultat : la première unité.
  */
 function addressHits(idx: SearchIndex, q: string, env: EnvId | null): SearchHit[] {
   const m = ADDRESS_RE.exec(q);
   if (!m) return [];
   const num = Number(m[1]);
-  const suffix = m[2] ?? "";
+  const sm = SUFFIX_RE.exec(m[2]);
+  const readings: { suffix: string; rest: string }[] = sm ? [{ suffix: sm[1], rest: sm[2] ?? "" }, { suffix: "", rest: m[2] }] : [{ suffix: "", rest: m[2] }];
   const p = prepare(idx);
-  const words = m[3].split(" ").filter(Boolean);
-  const first = words[0] ? (ABBREV[words[0]] ?? words[0]) : "";
-  const typedGeneric = p.generics.has(first) ? first : "";
-  const street = (typedGeneric ? words.slice(1) : words).join(" ");
-  if (street.length < MIN_STREET) return [];
-  const typedFull = [typedGeneric, street].filter(Boolean).join(" ");
 
   const found = new Map<string, { unit: number; s: number; suf: string; rank: number }>();
-  for (const [unit, s, n, suf] of idx.addr) {
-    if (n !== num || (suffix && fold(suf) !== suffix) || !p.key[s].includes(street)) continue;
-    const k = `${s}|${suf}`;
-    if (found.has(k)) continue; // les unités sont dans l'ordre des matricules : la première reste
-    const rank = (typedGeneric ? typedGeneric === p.generic[s] : p.full[s].includes(typedFull)) ? 0 : 1;
-    found.set(k, { unit, s, suf, rank });
-  }
+  readings.forEach(({ suffix, rest }, reading) => {
+    const words = rest.split(" ").filter(Boolean);
+    const first = words[0] ? (ABBREV[words[0]] ?? words[0]) : "";
+    const typedGeneric = p.generics.has(first) ? first : "";
+    const street = (typedGeneric ? words.slice(1) : words).join(" ");
+    if (street.length < MIN_STREET) return;
+    for (const [unit, s, n, suf] of idx.addr) {
+      if (n !== num || (suffix && fold(suf) !== suffix) || !p.key[s].includes(street)) continue;
+      const k = `${s}|${suf}`;
+      if (found.has(k)) continue; // les unités sont dans l'ordre des matricules : la première reste
+      // la première lecture d'abord ; dans une lecture, le générique tapé, s'il est celui de la rue
+      found.set(k, { unit, s, suf, rank: 2 * reading + (typedGeneric && typedGeneric !== p.generic[s] ? 1 : 0) });
+    }
+  });
   return [...found.values()]
     .sort((a, b) => a.rank - b.rank || (p.full[a.s] < p.full[b.s] ? -1 : p.full[a.s] > p.full[b.s] ? 1 : 0) || (a.suf < b.suf ? -1 : a.suf > b.suf ? 1 : 0))
     .slice(0, MAX_ADDRESSES)
@@ -119,9 +135,5 @@ function matriculeHits(idx: SearchIndex, raw: string): SearchHit[] {
 export function refHits(idx: SearchIndex, raw: string, env: EnvId | null): SearchHit[] {
   const t = raw.trim();
   if (!t) return [];
-  const q = fold(t)
-    .replace(/[.,;]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return [...zoneHits(idx, t), ...addressHits(idx, q, env), ...matriculeHits(idx, t)];
+  return [...zoneHits(idx, t), ...addressHits(idx, norm(t), env), ...matriculeHits(idx, t)];
 }

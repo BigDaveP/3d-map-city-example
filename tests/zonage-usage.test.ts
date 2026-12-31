@@ -117,10 +117,19 @@ test("zoneFiche : zone sans unité ou aux valeurs inconnues, jamais NaN ni undef
   assert.equal(v.unites, "0");
   assert.equal(v.superficie, "9\u00a0870\u00a0m²");
   const t = Object.fromEntries(trous.rows.map((r) => [r.key, r.value]));
-  assert.equal(t.indice, "Non calculable (moins de 5 unités)");
-  assert.equal(v.indice, "Non calculable (moins de 5 unités)");
+  assert.equal(t.indice, "Non calculable (moins de 5 unités comptées)");
+  assert.equal(v.indice, "Aucune unité au rôle");
   assert.equal(t.mediane, "Non inscrite au rôle");
   assert.equal(t.annee, "Non inscrite au rôle");
+});
+
+test("zoneFiche : 59 unités dont 3 comptées, l'indice dit « comptées » (P29b)", () => {
+  const b: ZoneBuilt = { ...BUILT, units: 59, byFamily: [{ family: 9, units: 56, value: 0 }, { family: 1, units: 3, value: 900_000 }], usage: { share: null, counted: 3 } };
+  const v = Object.fromEntries(zoneFiche(DATA, b, 0).rows.map((r) => [r.key, r.value]));
+  assert.equal(v.unites, "59");
+  assert.equal(v.indice, "Non calculable (moins de 5 unités comptées)");
+  // sans unité au rôle, rien à compter
+  assert.equal(zoneFiche(DATA, null, 0).rows.find((r) => r.key === "indice")!.value, "Aucune unité au rôle");
 });
 
 test("compareRows : mêmes lignes alignées, différences marquées", () => {
