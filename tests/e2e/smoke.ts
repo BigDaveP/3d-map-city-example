@@ -23,6 +23,8 @@
  *   de l'Aqueduc ;
  *   SHOT_EV_CITY_HIC / SHOT_EV_CARD_HIC / SHOT_EV_SECTOR_HIC (et _CLASSIC)=chemin.png : Évaluation,
  *   unités au zoom de la ville, fiche d'une unité d'un point à plusieurs unités, secteur dessiné.
+ *   SHOT_RC_PANEL_HIC / SHOT_RC_MAP_HIC / SHOT_RC_RUN_HIC (et _CLASSIC)=chemin.png : rinçage de
+ *   secteur, panneau du plan (conflit avec le bris), tranche sur la carte, plan planifié en cours ;
  *   ONLY=zonage,routes : ne lance que ces fonctions (noms séparés par des virgules).
  * Chaque page de l'application a son horloge épinglée à 12:00 de la journée de référence
  * (`pin`) : les vérifications ne dépendent pas de l'heure du lancement.
@@ -3258,6 +3260,176 @@ async function evaluation(b: Browser, mode: "hic" | "classic") {
   await ctx.close();
 }
 
+/**
+ * Rinçage de secteur (`ONLY=rincagePlan`), dans un mode, horloge épinglée à 13:20 : départ proposé à
+ * 14:00 ; Centre-ville, journée qui rince 13C1949 : note de conflit avec le bris et « Partir à
+ * 18 h 45 », note de saison (24 novembre), « Planifier » jamais désactivé ; la tranche sur la carte
+ * (couches aq-flush-*) ; départ à 22:00 : « s'arrête à minuit » ; « Planifier » pose une action
+ * `rincage` et la cloche gagne « Avis d'eau colorée » ; « Annuler le rinçage » pose `rincage-annule`
+ * sans retirer le plan des actions, et l'avis disparaît.
+ */
+async function rincagePlan(b: Browser, mode: "hic" | "classic") {
+  const url = `${AQ}?mode=${mode}`;
+  const shot = (name: string) => process.env[`SHOT_RC_${name}_${mode.toUpperCase()}`];
+  console.log(`\n== ${url} : planifier un rinçage de secteur`);
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}${url}`);
+  await p.waitForFunction(() => (window as any).__territoire?.rincage, null, { timeout: 45_000 });
+  await pin(p, atHour(SCENARIO_DAY, "13:20"));
+  const rc = (f: string) => p.evaluate((k) => (window as any).__territoire.rincage[k](), f);
+  const kinds = () => p.evaluate(() => ((window as any).__territoire.store.getState().actions as { kind: string }[]).map((a) => a.kind));
+
+  await p.getByRole("button", { name: "Planifier un rinçage" }).click();
+  const form = p.getByTestId("flush-form");
+  await form.waitFor({ timeout: 30_000 });
+  const time = form.locator('input[type="time"]');
+  check("13:20 : départ proposé à 14:00", (await time.inputValue()) === "14:00", await time.inputValue());
+
+  // la journée de la campagne du Centre-ville qui rince la conduite du bris
+  const tranche = await p.evaluate(async () => {
+    const w = window as any;
+    const body = await (await fetch("/api/aqueduc/rincage")).json();
+    const c = body.campaigns.find((x: any) => x.sectorId === "centre-ville");
+    const seg = w.__aqueduc.net.segById.get("13C1949");
+    const k = c.steps.findIndex((s: any) => s.segs.includes(seg));
+    return c.tranches.findIndex(([f, t]: [number, number]) => k >= f && k < t);
+  });
+  await form.getByLabel("Secteur", { exact: true }).selectOption("centre-ville");
+  await form.getByLabel("Journée", { exact: true }).selectOption(String(tranche));
+  await p.waitForTimeout(300);
+  const conflict = form.locator('.aq-flush-notes li[data-kind="conflict"]');
+  const propose = form.getByRole("button", { name: "Partir à 18 h 45" });
+  const planBtn = form.getByRole("button", { name: "Planifier", exact: true });
+  const draft = await rc("draft");
+  check(
+    `Centre-ville, journée ${tranche + 1} (13C1949) à 14:00 : note de conflit avec le bris et « Partir à 18 h 45 »`,
+    (await conflict.isVisible()) && /^Chevauche le bris de conduite 13C1949 \(14 h à 18 h 43\) sur \d+ étapes? : départ proposé à 18 h 45, après la remise en eau/.test(await conflict.innerText()) && (await propose.isVisible()) && draft?.tranche === tranche && draft?.sectorId === "centre-ville",
+    (await conflict.innerText().catch(() => "")).slice(0, 120),
+  );
+  check("note de saison visible (24 novembre)", await form.locator('.aq-flush-notes li[data-kind="season"]').isVisible());
+  check("« Planifier » reste actif malgré les notes", await planBtn.isEnabled());
+  const panel = await p.getByTestId("flush").innerText();
+  check(
+    "résumé : étapes, durée, eau (estimé), adresses touchées, avis d'eau colorée, couverture du secteur (km rincés sur km), crédit des vannes et poteaux",
+    /Étapes/.test(panel) && /Durée/.test(panel) && /m³ \(estimé\)/.test(panel) && /Adresses touchées/.test(panel) && /Avis d'eau colorée/.test(panel) && /\d+ km rincés sur \d+ km du secteur ; les conduites sans poteau d'incendie en aval ne peuvent pas être rincées dans un seul sens/.test(panel) && panel.includes("Vannes et poteaux : Ville de Trois-Rivières"),
+    panel.replace(/\n/g, " | ").slice(0, 240),
+  );
+  await p.waitForTimeout(1300);
+  const view = await p.evaluate(() => {
+    const w = window as any;
+    const map = w.__territoire.map;
+    const r = map.getContainer().getBoundingClientRect();
+    const d = w.__territoire.rincage.draft();
+    const inView = d.steps.filter((s: any) => {
+      const q = map.project(s.at);
+      return q.x >= 0 && q.y >= 0 && q.x <= r.width && q.y <= r.height;
+    }).length;
+    return { shown: w.__territoire.rincage.shown(), layers: map.getStyle().layers.filter((l: any) => l.id.startsWith("aq-flush-")).map((l: any) => l.id), inView, steps: d.steps.length };
+  });
+  check(
+    "carte : la tranche en préparation (conduites numérotées, poteaux, vannes) dans les couches aq-flush-*, poteaux dans la vue",
+    view.shown?.steps === view.steps && view.shown.pipes > view.steps && !view.shown.planned && view.layers.length === 5 && view.inView === view.steps,
+    JSON.stringify(view),
+  );
+  if (shot("PANEL")) {
+    // le panneau défile : le haut de la section, puis sa fin (suffixe « -2 »)
+    await p.evaluate(() => document.querySelector('[data-testid="flush"]')?.scrollIntoView({ block: "start" }));
+    await p.locator(".aq-layers").screenshot({ path: shot("PANEL") });
+    await p.evaluate(() => document.querySelector('[data-testid="flush"] .aq-flush-credit')?.scrollIntoView({ block: "end" }));
+    await p.locator(".aq-layers").screenshot({ path: shot("PANEL")!.replace(/\.png$/, "-2.png") });
+    console.log(`capture : ${shot("PANEL")}`);
+  }
+  if (shot("MAP")) {
+    await p.waitForTimeout(1500);
+    await p.screenshot({ path: shot("MAP") });
+    console.log(`capture : ${shot("MAP")}`);
+  }
+
+  await propose.click();
+  await p.waitForTimeout(200);
+  check("« Partir à 18 h 45 » : départ à 18:45, plus de conflit", (await time.inputValue()) === "18:45" && !(await conflict.isVisible()), await time.inputValue());
+
+  await time.fill("22:00");
+  await p.waitForTimeout(200);
+  const late = await rc("draft");
+  const midnight = form.locator('.aq-flush-notes li[data-kind="midnight"]');
+  check(
+    "départ à 22:00 d'une journée de plus de 2 h 40 : « s'arrête à minuit », « Planifier » actif",
+    late.end - late.start > 160 * 60_000 && (await midnight.isVisible()) && (await midnight.innerText()).includes("s'arrête à minuit") && (await planBtn.isEnabled()),
+    await midnight.innerText().catch(() => ""),
+  );
+
+  const before = (await kinds()).filter((k) => k === "rincage").length;
+  await planBtn.click();
+  await p.getByTestId("flush-planned").waitFor({ timeout: 5_000 }).catch(() => {});
+  const after = await kinds();
+  const plannedText = await p.getByTestId("flush").innerText();
+  check(
+    "« Planifier » : une action rincage, plan affiché (journée, départ 22 h 00) avec « Annuler le rinçage »",
+    after.filter((k) => k === "rincage").length === before + 1 && /Rinçage planifié/.test(plannedText) && plannedText.includes(`journée ${tranche + 1} sur`) && plannedText.includes("22 h 00"),
+    plannedText.replace(/\n/g, " | ").slice(0, 160),
+  );
+  const bell = await bellText(p);
+  check("cloche : « Avis d'eau colorée » dès le plan", bell.includes("Avis d'eau colorée"), bell.replace(/\n/g, " | ").slice(0, 200));
+  await p.waitForTimeout(1100);
+  const planned = await rc("shown");
+  check("carte : la tranche planifiée reste affichée", planned?.planned === true && planned.steps === late.steps.length, JSON.stringify(planned));
+
+  // pendant l'exécution : étape en cours, vannes fermées, poteau ouvert (feature-state)
+  await setClock(p, late.steps[0].t0 + 16 * 60_000);
+  await p.waitForTimeout(1300);
+  const run = await p.evaluate(() => {
+    const w = window as any;
+    const map = w.__territoire.map;
+    const s = w.__territoire.rincage.active();
+    const v = w.__territoire.rincage.valves();
+    const step = w.__territoire.store.getState().actions.findLast((a: any) => a.kind === "rincage").plan.steps[0];
+    return {
+      phase: s?.phase,
+      closed: v.closed.length,
+      open: v.open,
+      cur: step.segs.every((si: number) => map.getFeatureState({ source: "aq-flush-pipes", id: si }).cur === true),
+      fermee: step.valves.every((l: string) => map.getFeatureState({ source: "aq-flush-points", id: `v:${l}` }).fermee === true),
+      ouvert: map.getFeatureState({ source: "aq-flush-points", id: `h:${step.hydrant}` }).ouvert === true,
+    };
+  });
+  check("22:16 : rinçage de l'étape 1, ses conduites mises en évidence, vannes fermées et poteau ouvert sur la carte", run.phase === "rincage" && run.cur && run.fermee && run.ouvert && run.open !== null, JSON.stringify(run));
+  // l'alerte « Rinçage en cours » de la cloche mène à l'étape : section sur l'étape, caméra sur son poteau
+  await p.evaluate(() => (window as any).__territoire.map.jumpTo({ center: [-72.6, 46.37], zoom: 13 }));
+  await p.locator(".tr-bell-btn").click();
+  await p.locator(".tr-bell-item", { hasText: "Rinçage en cours" }).click();
+  await p.waitForTimeout(1600);
+  const focused = await p.evaluate(() => {
+    const w = window as any;
+    const step = w.__territoire.store.getState().actions.findLast((a: any) => a.kind === "rincage").plan.steps[0];
+    const c = w.__territoire.map.getCenter();
+    return { d: Math.hypot(c.lng - step.at[0], (c.lat - step.at[1]) * 1.45), zoom: w.__territoire.map.getZoom(), focus: w.__territoire.store.getState().focus, item: document.querySelector('[data-testid="flush"] li[data-focus]')?.getAttribute("data-step") ?? null };
+  });
+  check("cloche → « Rinçage en cours » : caméra sur le poteau de l'étape 1, étape marquée dans la section, focus consommé", focused.d < 0.002 && focused.zoom >= 16 && focused.focus === null && focused.item === "0", JSON.stringify(focused));
+  if (shot("RUN")) {
+    const at = await p.evaluate(() => (window as any).__territoire.store.getState().actions.findLast((a: any) => a.kind === "rincage").plan.steps[0].at);
+    await p.evaluate((c) => (window as any).__territoire.map.jumpTo({ center: c, zoom: 16.5 }), at);
+    await p.waitForTimeout(2000);
+    await p.screenshot({ path: shot("RUN") });
+    console.log(`capture : ${shot("RUN")}`);
+  }
+
+  await p.getByRole("button", { name: "Annuler le rinçage" }).click();
+  await p.waitForTimeout(300);
+  const cancelled = await kinds();
+  const bell2 = await bellText(p);
+  const valves = await rc("valves");
+  check(
+    "« Annuler le rinçage » : action rincage-annule, le plan reste dans les actions, vannes rouvertes, plus d'avis dans la cloche",
+    cancelled.includes("rincage-annule") && cancelled.filter((k) => k === "rincage").length === before + 1 && valves.closed.length === 0 && valves.open === null && !bell2.includes("Avis d'eau colorée"),
+    JSON.stringify({ cancelled, valves }),
+  );
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
 /** Comme `legendVisible`, pour le panneau de la Collecte : légende et attributions dans le pied fixe, visibles. */
 async function legendVisibleCl(p: Page) {
   return p.evaluate(() => {
@@ -3302,6 +3474,8 @@ try {
   await step(zonage, b, "classic");
   await step(evaluation, b, "hic");
   await step(evaluation, b, "classic");
+  await step(rincagePlan, b, "hic");
+  await step(rincagePlan, b, "classic");
   await step(meteoDown, b);
   await step(snowDay, b);
   await step(envSwitch, b);

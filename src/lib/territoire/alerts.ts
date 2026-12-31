@@ -1,7 +1,8 @@
 /**
- * Alertes de la ville (Simulation) : déneigement, aqueduc et collecte, déduites de l'heure, des actions
+ * Alertes de la ville (Simulation) : déneigement, aqueduc (bris et rinçage planifié) et collecte, déduites de l'heure, des actions
  * et, pour la collecte, de son résumé statique (resume.json). Module pur.
  */
+import { rincageAlerts } from "../aqueduc/rincageAlerts";
 import { scenarioSteps } from "../aqueduc/scenario";
 import { collecteAlerts } from "../collecte/alerts";
 import { snowSlowZones, type ResumeData } from "../collecte/resume";
@@ -113,7 +114,7 @@ export function sortAlerts(a: readonly Alert[]): Alert[] {
  */
 export function allAlerts(t: number, actions: readonly EnvAction[], source: SnowSource, resume: ResumeData | null): Alert[] {
   const collecte = resume ? collecteAlerts(t, actions, resume, snowSlowZones(t, actions)) : [];
-  return sortAlerts([...deneigementAlerts(t, actions, source), ...aqueducAlerts(t, actions), ...collecte]);
+  return sortAlerts([...deneigementAlerts(t, actions, source), ...aqueducAlerts(t, actions), ...rincageAlerts(t, actions), ...collecte]);
 }
 
 export function summarize(a: readonly Alert[]): Record<Severity, number> {

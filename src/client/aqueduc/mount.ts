@@ -9,6 +9,7 @@ import { CITY } from "@/lib/aqueduc/city";
 import type { Metrics } from "../hic3d/metrics";
 import { setFocus, territoireStore, type Focus } from "../territoire/store";
 import { lineCenter, segment, selectionCenter, type NetIndex } from "./net";
+import { focusFlush } from "./rincage/mount";
 import { applyPipeLayers, markSegment, PICK_LAYERS, removePipeLayers, setPipeLayer, setPipeValues, setSensorStatus } from "./pipes";
 import { closeValves, exploreFreely, faceBearing, goToStep, startScenario, STEP_VIEW, type StepId } from "./scenarioController";
 import { attachScenario, stepSelection, syncIncident, type CameraTarget } from "./scenarioSync";
@@ -105,14 +106,15 @@ function syncMap(map: MlMap, net: NetIndex, s: AqState, prev: AqState | null) {
 
 /**
  * Élément mis en avant pour l'aqueduc (alerte, recherche) : sélectionné, caméra amenée dessus, puis
- * effacé. Lu au montage (on arrive d'un autre environnement) et à chaque changement.
+ * effacé. Lu au montage (on arrive d'un autre environnement) et à chaque changement. Une étape de
+ * rinçage (`flush`, alertes du rinçage) n'est pas une sélection de la carte : la section du plan
+ * s'ouvre sur elle et la caméra va à son poteau.
  */
 function attachFocus(map: MlMap, net: NetIndex): () => void {
   const apply = (f: Focus) => {
     if (!f || f.env !== "aqueduc") return;
     setFocus(null);
-    // une étape de rinçage n'est pas une sélection de la carte
-    if (f.kind === "flush") return;
+    if (f.kind === "flush") return focusFlush(map, Number(f.id));
     const at = selectionCenter(net, f.kind, f.id);
     if (!at) return;
     // l'incident n'existe qu'après le bris de 14:00 : avant, c'est le tronçon

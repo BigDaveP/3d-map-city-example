@@ -2,8 +2,9 @@
 /**
  * Environnement Aqueduc : la démo du réseau d'eau branchée sur l'interface de module. Le chargement
  * attend le réseau (`/api/aqueduc/network`) ; le reste réutilise `src/client/aqueduc/*` : couches
- * et abonnements (`mountAqueduc`), inscriptions de la scène (HTML-in-Canvas ou classique), panneau
- * (couches, scénario, récit), fiche et part de la frise.
+ * et abonnements (`mountAqueduc`), couches du rinçage (`attachRincage`), inscriptions de la scène
+ * (HTML-in-Canvas ou classique), panneau (couches, scénario, récit, « Planifier un rinçage »), fiche
+ * et part de la frise.
  */
 import { useEffect, useState } from "react";
 import { CITY, SIM_CREDIT } from "@/lib/aqueduc/city";
@@ -11,6 +12,7 @@ import type { SearchHit } from "@/lib/territoire/search";
 import { ClassicScene } from "../../aqueduc/classic/ClassicScene";
 import { mountAqueduc, START_VIEW } from "../../aqueduc/mount";
 import { fold, indexNetwork, type NetIndex } from "../../aqueduc/net";
+import { attachRincage } from "../../aqueduc/rincage/mount";
 import type { NetworkData } from "../../aqueduc/pipes";
 import { SceneSurfaces } from "../../aqueduc/scene/Surfaces";
 import type { TubeLayer } from "../../aqueduc/scene/tubes";
@@ -81,8 +83,11 @@ export async function loadAqueduc(): Promise<EnvModule> {
     attribution: [CITY.attribution.split(" · ")[0], SIM_CREDIT],
     mount({ map, metrics }) {
       const m = mountAqueduc(map, metrics, net);
+      // rinçage : tranche planifiée ou en préparation, et son état sur l'horloge commune
+      const detachRincage = attachRincage(map, net);
       tubes = m.tubes;
       return () => {
+        detachRincage();
         m.unmount();
         tubes = null;
       };

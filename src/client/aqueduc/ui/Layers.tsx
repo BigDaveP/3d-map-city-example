@@ -1,8 +1,12 @@
 "use client";
-/** Panneau de l'aqueduc : scénario de bris, couches repliables et légende de la couche active. */
+/**
+ * Panneau de l'aqueduc : scénario de bris, couches repliables, légende de la couche active, puis
+ * « Planifier un rinçage ».
+ */
 import { FLUSHING_2026 } from "@/lib/aqueduc/sim";
 import { EnvPanel } from "../../territoire/shell/EnvPanel";
 import { num } from "../format";
+import { PlanPanel } from "../rincage/PlanPanel";
 import { FLUSH_COLORS, NO_DATA, PIPE_STOPS } from "../pipes";
 import { TUBE_DEPTH_M, TUBE_EXAGGERATION } from "../scene/tubes";
 import { startScenario } from "../scenarioController";
@@ -145,6 +149,7 @@ export function Layers() {
         )}
       </div>
       <Legend layer={layer} />
+      <PlanPanel />
     </EnvPanel>
   );
 }

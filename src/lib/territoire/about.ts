@@ -21,6 +21,11 @@ export const BASEMAP_ATTRIBUTION = "Fond de carte : OpenFreeMap / OpenMapTiles /
 export const ZONAGE_ATTRIBUTION = "Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0";
 /** Rôle d'évaluation foncière 2026 du MAMH (Évaluation, recherche, résumé sans JavaScript). */
 export const ROLE_ATTRIBUTION = "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, CC-BY 4.0";
+/**
+ * Vannes et poteaux d'incendie réels de la Ville : montrés seulement par le rinçage (planification et
+ * exécution, spec 5.3) ; le scénario de bris garde ses vannes simulées.
+ */
+export const RINCAGE_CREDIT = "Vannes et poteaux : Ville de Trois-Rivières";
 
 /**
  * Crédits des vignettes de l'accueil : ce sont de vraies captures du fond de carte, des conduites, des

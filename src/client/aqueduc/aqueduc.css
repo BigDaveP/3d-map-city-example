@@ -83,6 +83,39 @@ html[data-aq="app"] .aq-ssr { display: none; }
 .aq-keys { margin: 0; padding: 0; list-style: none; font-size: var(--tr-text-xs); display: grid; gap: 4px; }
 .aq-keys li { display: flex; align-items: center; gap: 8px; }
 
+/* « Planifier un rinçage », sous les couches : formulaire, résumé, notes qui ne bloquent jamais */
+.aq-flush { margin: 0 0 16px; padding-top: 4px; border-top: 1px solid var(--aq-line); }
+.aq-flush > .aq-btn,
+.aq-flush > p { margin-inline: 16px; }
+.aq-flush-body { display: grid; gap: 8px; padding: 0 16px; font-size: var(--tr-text-xs); }
+.aq-flush-toggle[aria-expanded="true"] { background: var(--aq-ink); border-color: var(--aq-ink); color: var(--tr-on-ink); }
+.aq-flush-hint { margin: 4px 16px 0; font-size: var(--tr-text-xs); color: var(--aq-ink-2); }
+.aq-flush-body .aq-flush-hint { margin: -4px 0 0; }
+.aq-flush-line { margin: 4px 0; font-size: var(--tr-text-xs); color: var(--aq-ink); }
+.aq-flush-title { margin: 0; font-size: var(--tr-text-sm); }
+.aq-flush-state { color: var(--aq-accent); font-weight: 500; }
+.aq-flush-field { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; }
+.aq-flush-field > span { color: var(--aq-ink-2); }
+.aq-flush-field select,
+.aq-flush-field input { min-width: 0; min-height: 28px; padding: 0 4px; border: 1px solid var(--tr-line); border-radius: var(--r-sm); background: var(--tr-surface); font: var(--tr-text-xs) var(--tr-font); color: var(--tr-ink); }
+.aq-flush-sum { margin: 0; }
+.aq-flush-sum > div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--aq-line); }
+.aq-flush-sum dt { color: var(--aq-ink-2); }
+.aq-flush-sum dd { margin: 0; text-align: right; }
+.aq-flush-cover { margin: 0; line-height: 1.4; color: var(--aq-ink-2); }
+.aq-flush-notes { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.aq-flush-notes li { padding: 6px 8px; border-left: 3px solid var(--sev-attention); border-radius: var(--r-sm); background: var(--tr-surface-2); line-height: 1.4; color: var(--sev-attention-text); }
+.aq-flush-notes li[data-kind="season"] { border-left-color: var(--tr-line-strong); color: var(--aq-ink-2); }
+.aq-flush-propose { display: block; margin-top: 6px; min-height: 28px; }
+.aq-flush-plan,
+.aq-flush-cancel { justify-self: start; }
+.aq-flush-steps summary { cursor: pointer; color: var(--aq-ink); font-weight: 500; }
+.aq-flush-steps ol { max-height: 180px; overflow: auto; margin: 6px 0 0; padding-left: 22px; display: grid; gap: 4px; }
+.aq-flush-steps li { line-height: 1.35; color: var(--aq-ink-2); }
+.aq-flush-steps li[data-focus] { color: var(--aq-ink); font-weight: 600; }
+.aq-flush-steps em { display: block; font-style: normal; color: var(--sev-attention-text); }
+.aq-flush-credit { margin: 0; color: var(--aq-ink-2); }
+
 /* ---------------------------------------------------------------- frise : courbe et incident */
 .aq-tl-past { fill: none; stroke: var(--sev-info); stroke-width: 2; }
 .aq-tl-future { fill: none; stroke: var(--sev-info); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.45; }

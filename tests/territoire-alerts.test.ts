@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { FlushCampaign } from "../src/lib/aqueduc/rincage";
+import { schedule } from "../src/lib/aqueduc/rincagePlan";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import { allAlerts, aqueducAlerts, deneigementAlerts, deneigementAlertsWith, sortAlerts, summarize, type Alert } from "../src/lib/territoire/alerts";
 import { atHour, type EnvAction } from "../src/lib/territoire/day";
@@ -91,6 +93,19 @@ test("allAlerts : ne garde que les alertes actives", () => {
   assert.deepEqual(allAlerts(at("14:05"), [], sim, null).map((x) => x.id), ["aqueduc-bris"]);
   assert.deepEqual(allAlerts(at("08:00"), [], sim, null).map((x) => x.id), ["neige-decision"]);
   assert.deepEqual(allAlerts(at("23:30"), [], sim, null).map((x) => x.id), ["neige-vigueur"]);
+});
+
+test("allAlerts : le rinçage planifié ajoute l'avis d'eau colorée dès le plan, et rien après l'annulation (P6)", () => {
+  const step = { hydrant: "P-1", at: [-72.54, 46.34] as [number, number], segs: [1, 2], valves: ["V-1"], unvalved: 0, volumeM3: 2, flowLs: 26.5, velocity: 1.5, flushMin: 20, drop: false, addresses: 42 };
+  const c: FlushCampaign = { sectorId: "centre-ville", sectorName: "Centre-ville", steps: [step], tranches: [[0, 1]], unflushed: 0, lengthM: 100, unflushedM: 0 };
+  const plan = schedule(c, 0, at("16:00"), new Set());
+  const actions: EnvAction[] = [{ at: at("15:30"), kind: "rincage", plan }];
+  assert.ok(!allAlerts(at("15:29"), actions, sim, null).some((x) => x.id === "rincage-avis"));
+  const avis = allAlerts(at("15:30"), actions, sim, null).find((x) => x.id === "rincage-avis");
+  assert.equal(avis?.title, "Avis d'eau colorée : 42 adresses");
+  assert.ok(allAlerts(at("16:00"), actions, sim, null).some((x) => x.id === "rincage-cours"));
+  const cancelled: EnvAction[] = [...actions, { at: at("16:10"), kind: "rincage-annule" }];
+  assert.ok(!allAlerts(at("16:10"), cancelled, sim, null).some((x) => x.env === "aqueduc" && x.id.startsWith("rincage")));
 });
 
 test("sortAlerts : critique, attention, info, puis le plus récent", () => {
