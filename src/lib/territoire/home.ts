@@ -9,7 +9,7 @@ import { dayIncident } from "../aqueduc/scenario";
 import { lateAt, toursOn } from "../collecte/alerts";
 import { snowSlowZones, type ResumeData } from "../collecte/resume";
 import { allAlerts, deneigementAlerts, summarize, type Alert, type Severity } from "./alerts";
-import { actionsUpTo, atHour, dayEndOf, dayStartOf, DAY_TIMES, isLot1Event, nextEvents, TZ, type DayEvent, type EnvAction } from "./day";
+import { actionsUpTo, atHour, dayEndOf, dayStartOf, DAY_TIMES, hourLabel, isLot1Event, nextEvents, TZ, type DayEvent, type EnvAction } from "./day";
 import { ENVS, type EnvFocus, type EnvId } from "./envs";
 import type { Forecast } from "./meteo";
 import { banDecision, operationDayOf, snowPlan, snowSource, type SnowSource } from "./neige";
@@ -40,11 +40,8 @@ function local(t: number) {
   return { y: o.year!, mo: o.month!, d: o.day!, h: o.hour!, mi: o.minute! };
 }
 
-/** « 14 h 05 », heure locale de Trois-Rivières. */
-export function hourLabel(t: number): string {
-  const { h, mi } = local(t);
-  return `${h} h ${String(mi).padStart(2, "0")}`;
-}
+// l'heure locale vit dans day.ts (sans dépendance vers l'accueil) ; réexportée pour ses utilisateurs
+export { hourLabel };
 
 /** « mardi 24 nov., 14 h 05 », date et heure locales. */
 export function overviewStamp(t: number): string {

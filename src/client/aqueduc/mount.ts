@@ -111,6 +111,8 @@ function attachFocus(map: MlMap, net: NetIndex): () => void {
   const apply = (f: Focus) => {
     if (!f || f.env !== "aqueduc") return;
     setFocus(null);
+    // une étape de rinçage n'est pas une sélection de la carte
+    if (f.kind === "flush") return;
     const at = selectionCenter(net, f.kind, f.id);
     if (!at) return;
     // l'incident n'existe qu'après le bris de 14:00 : avant, c'est le tronçon

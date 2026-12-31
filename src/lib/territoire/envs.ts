@@ -17,7 +17,8 @@ export const isEnvId = (s: string | null | undefined): s is EnvId => typeof s ==
 
 /** Genres d'éléments qu'un environnement sait mettre en avant (sélection et caméra). */
 export interface FocusKinds {
-  aqueduc: "segment" | "sensor" | "sector" | "incident";
+  /** tronçon, capteur, secteur, bris ; « flush » : étape du rinçage planifié (id : son rang dans le plan) */
+  aqueduc: "segment" | "sensor" | "sector" | "incident" | "flush";
   deneigement: "zone" | "resource";
   /** camion (id de sa tournée), tournée, signalements de bacs oubliés (« bacs » : la liste du jour ; ou « tournée:arête:côté ») */
   collecte: "truck" | "tour" | "report";

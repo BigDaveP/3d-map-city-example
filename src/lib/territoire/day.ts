@@ -2,6 +2,7 @@
  * Journée locale de la démo (America/Toronto) : minuit local, heures de la journée scénarisée et
  * actions datées. Module pur, sans React ni navigateur.
  */
+import type { FlushPlan } from "../aqueduc/rincagePlan";
 import { ENVS, type EnvId } from "./envs";
 
 export const TZ = "America/Toronto";
@@ -28,7 +29,11 @@ export type EnvAction =
   | { at: number; kind: "assign"; resource: string; zone: ZoneId | null }
   | { at: number; kind: "isolate" }
   /** « Planifier un retour » sur un bac oublié (`bin` : « tournée:arête:côté ») de la tournée `tour` */
-  | { at: number; kind: "retour"; tour: string; bin: string };
+  | { at: number; kind: "retour"; tour: string; bin: string }
+  /** « Planifier un rinçage » : la tranche planifiée, avec son horaire */
+  | { at: number; kind: "rincage"; plan: FlushPlan }
+  /** « Annuler le rinçage » : annule le dernier rinçage planifié */
+  | { at: number; kind: "rincage-annule" };
 
 const fields = new Intl.DateTimeFormat("en-CA", {
   timeZone: TZ,
@@ -47,11 +52,26 @@ interface Local {
   d: number;
 }
 
-/** Date locale (année, mois 1-12, jour) de l'instant t. */
-function localDate(t: number): Local {
+/** Champs locaux (année, mois 1-12, jour, heure, minute) de l'instant t. */
+function localFields(t: number): Local & { h: number; mi: number } {
   const o: Partial<Record<Intl.DateTimeFormatPartTypes, number>> = {};
   for (const p of fields.formatToParts(t)) if (p.type !== "literal") o[p.type] = Number(p.value);
-  return { y: o.year!, mo: o.month!, d: o.day! };
+  return { y: o.year!, mo: o.month!, d: o.day!, h: o.hour!, mi: o.minute! };
+}
+
+/** Date locale (année, mois 1-12, jour) de l'instant t. */
+function localDate(t: number): Local {
+  const { y, mo, d } = localFields(t);
+  return { y, mo, d };
+}
+
+/** Mois local (1-12) de l'instant t. */
+export const localMonth = (t: number): number => localFields(t).mo;
+
+/** « 14 h 05 », heure locale de Trois-Rivières. */
+export function hourLabel(t: number): string {
+  const { h, mi } = localFields(t);
+  return `${h} h ${String(mi).padStart(2, "0")}`;
 }
 
 /** Écart (ms) entre l'heure locale et UTC à l'instant t : −5 h ou −4 h. */

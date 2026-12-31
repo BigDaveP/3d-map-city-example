@@ -5,9 +5,11 @@ import path from "node:path";
 import { CITY, EXTRA_TAGS_MAX } from "@/lib/aqueduc/city";
 import { isolate, type Isolation } from "@/lib/aqueduc/graph";
 import { decodeNetwork, segmentsInBox, type RawNetwork } from "@/lib/aqueduc/network";
+import { indexRincage, type RincageIndex } from "@/lib/aqueduc/rincage";
+import type { RawRincage } from "@/lib/aqueduc/rincageData";
 import { buildModel, extraTagNodes, type IncidentInput, type Model } from "@/lib/aqueduc/sim";
 
-const g = globalThis as unknown as { __aqueducModel?: Model; __aqueducDemo?: number[]; __aqueducExtra?: number[] };
+const g = globalThis as unknown as { __aqueducModel?: Model; __aqueducDemo?: number[]; __aqueducExtra?: number[]; __aqueducRincage?: RincageIndex };
 
 export function getModel(): Model {
   if (!g.__aqueducModel) {
@@ -19,6 +21,15 @@ export function getModel(): Model {
     g.__aqueducModel = m;
   }
   return g.__aqueducModel;
+}
+
+/** Vannes et poteaux réels de la Ville et adresses par segment (rincage.json), indexés sur le réseau ; lus une fois. */
+export function getRincage(): RincageIndex {
+  if (!g.__aqueducRincage) {
+    const raw = JSON.parse(readFileSync(path.join(process.cwd(), "data", "aqueduc", "rincage.json"), "utf8")) as RawRincage;
+    g.__aqueducRincage = indexRincage(getModel().network, raw);
+  }
+  return g.__aqueducRincage;
 }
 
 /** Segments de la zone du démo, dans l'ordre des tableaux `p` et `q` du flux. */
