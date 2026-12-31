@@ -179,7 +179,17 @@ test("adresses des données de référence, marquées de leur version", () => {
   assert.equal(refDataUrl("zonage/zones", "abc"), "/api/zonage/zones?v=abc");
   assert.equal(refDataUrl("evaluation/recherche", "abc"), "/api/evaluation/recherche?v=abc");
   assert.equal(refDataUrl("aqueduc/rincage", ""), "/api/aqueduc/rincage");
-  assert.equal(refDataUrl("evaluation/unites", undefined), "/api/evaluation/unites");
+  // par défaut, la version posée au build ; le test ne dépend pas de l'environnement qui le lance
+  const avant = process.env.REF_DATA_VERSION;
+  try {
+    process.env.REF_DATA_VERSION = "f00d";
+    assert.equal(refDataUrl("zonage/construit"), "/api/zonage/construit?v=f00d");
+    delete process.env.REF_DATA_VERSION;
+    assert.equal(refDataUrl("evaluation/unites", undefined), "/api/evaluation/unites");
+  } finally {
+    if (avant === undefined) delete process.env.REF_DATA_VERSION;
+    else process.env.REF_DATA_VERSION = avant;
+  }
 });
 
 test("lecteurs serveur : mêmes données que les fichiers", () => {

@@ -15,9 +15,13 @@ import { decodeNetwork, type RawNetwork } from "../src/lib/aqueduc/network";
 import type { RawRincage } from "../src/lib/aqueduc/rincageData";
 import { lngLatToMtq } from "../src/lib/collecte/mtq";
 import { addressLabel, streetLabel, type EvaluationData, type SearchIndex } from "../src/lib/evaluation/data";
-import { labelPoint, pointInPolygon, type Polygon } from "../src/lib/territoire/geo";
+import { labelPoint, pointInPolygon } from "../src/lib/territoire/geo";
 import { zoneRings, type ZonageData, type ZoneRec } from "../src/lib/zonage/data";
 import { cached, download, resolveGeoJson, RQA_PAGE, RQA_URL } from "./download-cache";
+import { domaine } from "./ref/dbf";
+import { PolygonIndex, ringAreaM2, simplifyRing } from "./ref/geometry";
+import { gpkgFirstPoint } from "./ref/gpkg";
+import { fr, ko, r6, today, writeSection, xmlText } from "./ref/text";
 
 const CODE_MUN = "37067";
 const DQ = "https://www.donneesquebec.ca/recherche/dataset";
@@ -35,14 +39,6 @@ const SIMPLIFY_M = 1.5;
 /** Distance maximale d'une adresse à sa conduite (comme SNAP_M de la collecte). */
 const SNAP_M = 40;
 
-const r6 = (v: number) => +v.toFixed(6);
-const today = () => new Date().toISOString().slice(0, 10);
-const fr = (v: number, d = 1) => v.toLocaleString("fr-CA", { maximumFractionDigits: d }).replace(/\u202f|\u00a0/g, " ");
-const ko = (f: string) => {
-  const b = readFileSync(f);
-  return `${fr(b.length / 1e3, 0)} ko brut, ${fr(gzipSync(b).length / 1e3, 0)} ko gzip`;
-};
-
 interface Feature<G> {
   geometry: G | null;
   properties: Record<string, unknown>;
@@ -58,82 +54,7 @@ async function cityGeoJson<G>(pkg: string): Promise<{ url: string; features: Fea
 }
 
 // ---------------------------------------------------------------------------------------------
-// Géométrie
-
-/** Indices gardés par Douglas-Peucker (itératif) sur des points plans ; le premier et le dernier toujours. */
-function douglasPeucker(pts: [number, number][], tol: number): number[] {
-  const keep = new Uint8Array(pts.length);
-  keep[0] = keep[pts.length - 1] = 1;
-  const stack: [number, number][] = [[0, pts.length - 1]];
-  while (stack.length) {
-    const [i, j] = stack.pop()!;
-    const [ax, ay] = pts[i];
-    const [bx, by] = pts[j];
-    const dx = bx - ax;
-    const dy = by - ay;
-    const l2 = dx * dx + dy * dy;
-    let best = -1;
-    let bestD = tol;
-    for (let k = i + 1; k < j; k++) {
-      const [px, py] = pts[k];
-      // distance au segment [a, b] (au point a quand a = b : anneau fermé)
-      const u = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
-      const d = Math.hypot(ax + u * dx - px, ay + u * dy - py);
-      if (d > bestD) [best, bestD] = [k, d];
-    }
-    if (best > 0) {
-      keep[best] = 1;
-      stack.push([i, best], [best, j]);
-    }
-  }
-  return [...keep.keys()].filter((k) => keep[k]);
-}
-
-/**
- * Anneau [lng, lat] simplifié en mètres MTQ, arrondi à 6 décimales, sans sommets répétés, fermé et d'au
- * moins 4 points : la tolérance est réduite de moitié tant que l'anneau en a moins.
- */
-function simplifyRing(ring: number[][]): [number, number][] {
-  const mtq = ring.map(([lng, lat]) => lngLatToMtq(lng, lat));
-  for (let tol = SIMPLIFY_M; ; tol /= 2) {
-    const out: [number, number][] = [];
-    for (const k of douglasPeucker(mtq, tol)) {
-      const p: [number, number] = [r6(ring[k][0]), r6(ring[k][1])];
-      const last = out[out.length - 1];
-      if (!last || last[0] !== p[0] || last[1] !== p[1]) out.push(p);
-    }
-    if (out[0][0] !== out[out.length - 1][0] || out[0][1] !== out[out.length - 1][1]) out.push(out[0]);
-    if (out.length >= 4 || tol < 1e-3) return out;
-  }
-}
-
-/** Aire (m²) d'un anneau [lng, lat], par la formule du lacet en mètres MTQ. */
-function ringAreaM2(ring: [number, number][]): number {
-  const p = ring.map(([lng, lat]) => lngLatToMtq(lng, lat));
-  let s = 0;
-  for (let i = 1; i < p.length; i++) s += p[i - 1][0] * p[i][1] - p[i][0] * p[i - 1][1];
-  return Math.abs(s) / 2;
-}
-
-/** Polygones avec leur emprise, pour trouver vite celui qui contient un point. */
-class PolygonIndex {
-  private boxes: [number, number, number, number][];
-  constructor(private polys: Polygon[]) {
-    this.boxes = polys.map((p) => {
-      let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-      for (const [x, y] of p[0]) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
-      return [x0, y0, x1, y1];
-    });
-  }
-  /** Indice du premier polygone qui contient le point, −1 sinon. */
-  find(p: [number, number]): number {
-    for (let i = 0; i < this.polys.length; i++) {
-      const [x0, y0, x1, y1] = this.boxes[i];
-      if (p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1 && pointInPolygon(p, this.polys[i])) return i;
-    }
-    return -1;
-  }
-}
+// Quartiers
 
 /** Quartiers (nom populaire) de la Ville, triés par nom : noms et polygones. */
 async function quartiers(): Promise<{ url: string; names: string[]; index: PolygonIndex }> {
@@ -170,7 +91,7 @@ async function zonage() {
     const st = String(p.STATUT);
     statuts.set(st, (statuts.get(st) ?? 0) + 1);
 
-    const rings = f.geometry.coordinates.map(simplifyRing);
+    const rings = f.geometry.coordinates.map((r) => simplifyRing(r, SIMPLIFY_M));
     sommetsAvant += f.geometry.coordinates.reduce((s, r) => s + r.length, 0);
     sommetsApres += rings.reduce((s, r) => s + r.length, 0);
     const area = Math.round(rings.reduce((s, r, i) => s + (i === 0 ? 1 : -1) * ringAreaM2(r), 0));
@@ -242,52 +163,6 @@ async function zonage() {
 
 // ---------------------------------------------------------------------------------------------
 // Rôle d'évaluation
-
-/** Table DBF (dBase III, UTF-8) → lignes { champ: valeur }. */
-function readDbf(file: string): Record<string, string>[] {
-  const b = readFileSync(file);
-  const n = b.readUInt32LE(4);
-  const header = b.readUInt16LE(8);
-  const size = b.readUInt16LE(10);
-  const fields: { name: string; len: number }[] = [];
-  for (let o = 32; b[o] !== 0x0d; o += 32) fields.push({ name: b.toString("latin1", o, o + 11).replace(/\0.*$/s, ""), len: b[o + 16] });
-  const rows: Record<string, string>[] = [];
-  for (let k = 0; k < n; k++) {
-    let o = header + k * size;
-    if (b[o] === 0x2a) continue; // enregistrement supprimé
-    o++;
-    const row: Record<string, string> = {};
-    for (const f of fields) {
-      row[f.name] = b.toString("utf8", o, o + f.len).trim();
-      o += f.len;
-    }
-    rows.push(row);
-  }
-  return rows;
-}
-
-const domaine = (file: string) => new Map(readDbf(file).map((r) => [r.CODE, r.DESCRIPTIO]));
-
-const ENTITES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-const xmlText = (s: string) => s.replace(/&(#\d+|#x[0-9a-f]+|\w+);/gi, (m, e: string) => (e[0] === "#" ? String.fromCodePoint(Number(e[1] === "x" ? `0${e.slice(1)}` : e.slice(1))) : (ENTITES[e] ?? m)));
-
-/** Point d'une géométrie GeoPackage MULTIPOINT ou POINT (en-tête GP + enveloppe + WKB) : le premier point. */
-function gpkgFirstPoint(buf: Uint8Array): [number, number] {
-  if (buf[0] !== 0x47 || buf[1] !== 0x50) throw new Error("Géométrie GPKG invalide");
-  const env = [0, 32, 48, 48, 64][(buf[3] >> 1) & 7];
-  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-  let o = 8 + env;
-  let le = buf[o] === 1;
-  let type = dv.getUint32(o + 1, le) % 1000;
-  if (type === 4) {
-    if (dv.getUint32(o + 5, le) < 1) throw new Error("MULTIPOINT vide");
-    o += 9;
-    le = buf[o] === 1;
-    type = dv.getUint32(o + 1, le) % 1000;
-  }
-  if (type !== 1) throw new Error(`Type WKB inattendu : ${type}`);
-  return [dv.getFloat64(o + 5, le), dv.getFloat64(o + 13, le)];
-}
 
 interface RoleRow {
   id_provinc: string;
@@ -495,7 +370,7 @@ async function rincage() {
   // 1. Vannes de réseau de la Ville, sur une conduite du réseau ; fermée à l'extrémité la plus proche
   const vannes = await cityGeoJson<PointGeom>(VANNES_PKG);
   const valves: RawRincage["valves"] = [];
-  const ecartees = { type: 0, proprietaire: 0, conduite: 0 };
+  const ecartees = { type: 0, proprietaire: 0, geometrie: 0, conduite: 0 };
   for (const f of vannes.features) {
     const p = f.properties;
     if (p.TYPE !== "Réseau") {
@@ -506,8 +381,12 @@ async function rincage() {
       ecartees.proprietaire++;
       continue;
     }
+    if (f.geometry?.type !== "Point") {
+      ecartees.geometrie++;
+      continue;
+    }
     const s = net.byId.get(String(p.REFERENCED_PIPE));
-    if (s === undefined || f.geometry?.type !== "Point") {
+    if (s === undefined) {
       ecartees.conduite++;
       continue;
     }
@@ -548,8 +427,10 @@ async function rincage() {
   }
   if (adresses.size < 50_000) throw new Error(`Trop peu d'adresses pour ${CODE_MUN} : ${adresses.size}`);
 
-  // pièces des conduites en mètres MTQ, dans une grille de cases de SNAP_M : une adresse à moins de
-  // SNAP_M d'une pièce a une extrémité de la pièce, ou un échantillon pris tous les SNAP_M, dans une case voisine
+  // pièces des conduites en mètres MTQ, dans une grille de cases de SNAP_M : chaque pièce est inscrite
+  // dans toutes les cases de son emprise. Le point de la pièce le plus proche d'une adresse à moins de
+  // SNAP_M tombe dans une des 3 × 3 cases autour de l'adresse et dans l'emprise : la pièce la plus
+  // proche est donc toujours examinée
   const cell = SNAP_M;
   const grid = new Map<string, number[]>();
   const pieces: { seg: number; a: [number, number]; b: [number, number] }[] = [];
@@ -560,9 +441,9 @@ async function rincage() {
       const a = lngLatToMtq(c[k - 2], c[k - 1]);
       const b = lngLatToMtq(c[k], c[k + 1]);
       const id = pieces.push({ seg: s.idx, a, b }) - 1;
-      const pas = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (cell / 2)));
       const cases = new Set<string>();
-      for (let t = 0; t <= pas; t++) cases.add(`${Math.floor((a[0] + ((b[0] - a[0]) * t) / pas) / cell)},${Math.floor((a[1] + ((b[1] - a[1]) * t) / pas) / cell)}`);
+      for (let i = Math.floor(Math.min(a[0], b[0]) / cell); i <= Math.floor(Math.max(a[0], b[0]) / cell); i++)
+        for (let j = Math.floor(Math.min(a[1], b[1]) / cell); j <= Math.floor(Math.max(a[1], b[1]) / cell); j++) cases.add(`${i},${j}`);
       for (const key of cases) {
         const l = grid.get(key);
         if (l) l.push(id);
@@ -601,7 +482,7 @@ async function rincage() {
 Écrite par \`npm run reference:data -- rincage\` (fichier \`rincage.json\`) ; \`npm run aqueduc:data\` la garde telle quelle.
 
 - **Vannes de réseau (réelles)** : jeu « Vannes de réseau », Ville de Trois-Rivières, ${DQ}/${VANNES_PKG}, fichier ${vannes.url}. Licence CC-BY 4.0 (attribution : « Vannes : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 »). Extraction ${extractedAt}.
-  - ${nVannes} vannes lues ; ${valves.length} conservées : type « Réseau », propriétaire « Ville », et \`REFERENCED_PIPE\` qui est un segment de \`trois-rivieres.json\`. Écartées : ${ecartees.type} d'un autre type (poteau d'incendie, purge, inconnu), ${ecartees.proprietaire} d'un autre propriétaire (privée, abandonnée, APTR), ${ecartees.conduite} dont la conduite n'est pas au réseau.
+  - ${nVannes} vannes lues ; ${valves.length} conservées : type « Réseau », propriétaire « Ville », et \`REFERENCED_PIPE\` qui est un segment de \`trois-rivieres.json\`. Écartées : ${ecartees.type} d'un autre type (poteau d'incendie, purge, inconnu), ${ecartees.proprietaire} d'un autre propriétaire (privée, abandonnée, APTR), ${ecartees.geometrie} sans point, ${ecartees.conduite} dont la conduite n'est pas au réseau.
   - Champs conservés : \`LABEL\`, \`REFERENCED_PIPE\` (segment), \`DIAMETER__VALVE_\` (mm), et le nœud : l'extrémité de la conduite la plus proche du point de la vanne (mètres MTQ). Écartés : le point, \`OBJECTID\`, \`TYPE\`, \`PROPRIETAIRE\`, \`PARTIELLEMENT_FERMEE\` (${vannes.features.filter((f) => f.properties.PARTIELLEMENT_FERMEE === "Oui").length} « Oui » parmi toutes les vannes lues).
 - **Poteaux d'incendie (réels)** : jeu « Poteaux d'incendie », Ville de Trois-Rivières, ${DQ}/${POTEAUX_PKG}, fichier ${poteaux.url}. Licence CC-BY 4.0 (attribution : « Poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 »). Extraction ${extractedAt}.
   - ${poteaux.features.length} poteaux lus (${ids.length} identifiants) ; ${hydrants.length} conservés : ceux dont \`ID_POT_INC\` est un nœud du réseau, chacun au bout (degré 1) d'un branchement. ${ids.length - hydrants.length} écartés, hors du réseau.
@@ -609,11 +490,7 @@ async function rincage() {
 - **Adresses touchées (réelles, rattachement calculé)** : Référentiel québécois des adresses (RQA), MRNF, ${RQA_PAGE}, fichier ${RQA_URL} (diffusion du ${rqaVersion}), CC-BY 4.0 (attribution : « Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0 »). Requête de la collecte : Trois-Rivières (${CODE_MUN}), « Certifiée », en vigueur, avec un numéro ; ${lignes.length} lignes, ${adresses.size} adresses distinctes (rue, numéro, suffixe), chacune comptée une fois au segment de distribution ou de conduite maîtresse le plus proche à moins de ${SNAP_M} m (mètres MTQ ; points NAD83 pris pour du WGS84, moins de 2 m d'écart ici) : ${rattachees} rattachées, ${adresses.size - rattachees} trop loin d'une conduite. \`adr\` donne le compte par segment, dans l'ordre de \`trois-rivieres.json\` ; aucune adresse n'est conservée.
 - **Taille** : \`rincage.json\` ${ko("data/aqueduc/rincage.json")}.
 `;
-  const avant = readFileSync("data/aqueduc/SOURCE.md", "utf8");
-  const i = avant.indexOf(SECTION_RINCAGE);
-  const fin = i < 0 ? -1 : avant.indexOf("\n## ", i + SECTION_RINCAGE.length);
-  const apres = i < 0 ? `${avant.trimEnd()}\n\n${section}` : `${avant.slice(0, i)}${section}${fin < 0 ? "" : avant.slice(fin)}`;
-  writeFileSync("data/aqueduc/SOURCE.md", apres);
+  writeSection("data/aqueduc/SOURCE.md", SECTION_RINCAGE, section);
   console.log({ vannes: valves.length, ecartees, poteaux: hydrants.length, adresses: adresses.size, rattachees, taille: ko("data/aqueduc/rincage.json"), octets: statSync("data/aqueduc/rincage.json").size });
 }
 
