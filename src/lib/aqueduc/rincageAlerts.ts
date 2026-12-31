@@ -6,8 +6,12 @@
 import type { Alert } from "../territoire/alerts";
 import { dayStartOf, hourLabel, type EnvAction } from "../territoire/day";
 import type { EnvFocus } from "../territoire/envs";
+import { RINCAGE } from "./rincage";
 import { activeFlush, flushAt } from "./rincagePlan";
 import { breakAt, scenarioSteps } from "./scenario";
+
+/** « 2,4 m/s » : la vitesse de la règle de baisse de pression, à la française. */
+const FEED_MAX = `${RINCAGE.feedVelocityMax.toLocaleString("fr-CA")} m/s`;
 
 const focusOn = (step: number): EnvFocus => ({ env: "aqueduc", kind: "flush", id: String(step) });
 
@@ -24,7 +28,7 @@ export function rincageAlerts(t: number, actions: readonly EnvAction[]): Alert[]
       id: "rincage-avis",
       env: "aqueduc",
       severity: "info",
-      title: `Avis d'eau colorée : ${p.addresses} adresses`,
+      title: `Avis d'eau colorée : ${p.addresses} ${p.addresses > 1 ? "adresses" : "adresse"}`,
       detail: `Eau colorée possible de ${hourLabel(p.start)} à ${hourLabel(p.noticeEnd)} (simulé). Aucun avis n'est envoyé (démo).`,
       at: f.plannedAt,
       focus: current,
@@ -47,7 +51,7 @@ export function rincageAlerts(t: number, actions: readonly EnvAction[]): Alert[]
       env: "aqueduc",
       severity: "attention",
       title: `Baisse de pression simulée · étape ${k + 1}`,
-      detail: `${Math.round(s.flowLs)} L/s au poteau ${s.hydrant} : la conduite qui l'alimente dépasse 2,4 m/s (modèle simplifié).`,
+      detail: `${Math.round(s.flowLs)} L/s au poteau ${s.hydrant} : la conduite qui l'alimente dépasse ${FEED_MAX} (modèle simplifié).`,
       at: s.t0,
       focus: current,
     });

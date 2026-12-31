@@ -7,6 +7,8 @@
  * 3 volumes de conduite par étape, 60 L/s au plus par poteau, baisse de pression simulée quand le
  * débit de l'étape dépasse 2,4 m/s dans la conduite qui l'alimente (modèle simplifié).
  */
+import { CITY } from "./city";
+import { minHeap } from "./graph";
 import type { Network } from "./network";
 import type { RawRincage } from "./rincageData";
 import type { Model } from "./sim";
@@ -38,7 +40,7 @@ export const RINCAGE = {
  * Conduite rincée par la séquence du secteur du scénario (Centre-ville) : la maîtresse du bris,
  * reprise par la démo du rinçage (P26).
  */
-export const DEMO_FLUSH_PIPE = "13C1949";
+export const DEMO_FLUSH_PIPE = CITY.breakSegment;
 
 export interface RincageIndex {
   /** vannes réelles par segment : étiquette, nœud de la conduite où elle se trouve, diamètre (mm) */
@@ -121,38 +123,11 @@ export function nodeAt(n: Network, node: number): [number, number] {
 function shortestPaths(n: Network, from: number, d0: number, allow: (si: number) => boolean, limit = Infinity, stop?: ReadonlySet<number>) {
   const dist = new Map<number, number>([[from, d0]]);
   const parent = new Map<number, number>([[from, -1]]);
-  const heap: [number, number][] = [[d0, from]];
-  const push = (item: [number, number]) => {
-    heap.push(item);
-    for (let i = heap.length - 1; i > 0; ) {
-      const p = (i - 1) >> 1;
-      if (heap[p][0] < heap[i][0] || (heap[p][0] === heap[i][0] && heap[p][1] <= heap[i][1])) break;
-      [heap[p], heap[i]] = [heap[i], heap[p]];
-      i = p;
-    }
-  };
-  const pop = (): [number, number] => {
-    const top = heap[0];
-    const last = heap.pop()!;
-    if (heap.length > 0) {
-      heap[0] = last;
-      for (let i = 0; ; ) {
-        const l = 2 * i + 1;
-        const r = l + 1;
-        let m = i;
-        const less = (a: number, b: number) => heap[a][0] < heap[b][0] || (heap[a][0] === heap[b][0] && heap[a][1] < heap[b][1]);
-        if (l < heap.length && less(l, m)) m = l;
-        if (r < heap.length && less(r, m)) m = r;
-        if (m === i) break;
-        [heap[m], heap[i]] = [heap[i], heap[m]];
-        i = m;
-      }
-    }
-    return top;
-  };
+  const heap = minHeap();
+  heap.push([d0, from]);
   const order: number[] = [];
-  while (heap.length > 0) {
-    const [d, u] = pop();
+  while (heap.size > 0) {
+    const [d, u] = heap.pop();
     if (d > dist.get(u)!) continue;
     order.push(u);
     if (stop?.has(u)) continue;
@@ -163,7 +138,7 @@ function shortestPaths(n: Network, from: number, d0: number, allow: (si: number)
       if (nd > limit || nd >= (dist.get(v) ?? Infinity)) continue;
       dist.set(v, nd);
       parent.set(v, si);
-      push([nd, v]);
+      heap.push([nd, v]);
     }
   }
   return { dist, parent, order };
@@ -175,13 +150,24 @@ function shortestPaths(n: Network, from: number, d0: number, allow: (si: number)
  *   proche de la source), est parcourue en arbre de plus courts chemins depuis l'entrée ;
  * - ses poteaux, par profondeur (m depuis l'entrée) puis identifiant, rincent chacun le chemin de
  *   l'entrée à leur conduite, moins ce qui est déjà propre ; un poteau au chemin propre est sauté ;
- * - à chaque nœud du parcours, chaque autre conduite qui n'est ni propre ni l'alimentation est fermée :
- *   vanne de cette conduite à ce nœud, sinon à son autre bout, sinon la plus proche au-delà à moins de
- *   `valveSearchM` (sans repasser par le parcours ni le propre) ; à défaut, `unvalved` ;
+ * - l'alimentation du parcours est la conduite en amont de son premier nœud : dans l'arbre, ou, à
+ *   l'entrée de la composante, la conduite qui la relie à la source (plus courts chemins de `dist`),
+ *   souvent d'un secteur voisin ; une entrée qui est une source n'en a pas ;
+ * - à chaque nœud du parcours, chaque autre conduite de distribution ou maîtresse, du secteur ou d'un
+ *   secteur voisin, qui n'est ni propre ni l'alimentation est fermée (une seule fois, même si ses deux
+ *   bouts sont sur le parcours) : vanne de cette conduite à ce nœud, sinon à son autre bout, sinon la
+ *   plus proche au-delà à moins de `valveSearchM` (sans repasser par le parcours, le propre ni
+ *   l'alimentation) ; à défaut, `unvalved` ;
  * - débit : 1,5 m/s dans la plus grosse conduite, au plus 60 L/s ; durée : 3 volumes, au moins 5 min.
- * `unflushed` : conduites de distribution et maîtresses qu'aucun poteau ne rince.
+ * `unflushed` : conduites de distribution et maîtresses du secteur qu'aucun poteau ne rince ;
+ * `lengthM` et `unflushedM` : leur longueur totale et celle qui reste non rincée (m).
  */
-export function flushSequence(n: Network, dist: Float64Array, segs: readonly number[], ri: RincageIndex): { steps: FlushStep[]; unflushed: number } {
+export function flushSequence(
+  n: Network,
+  dist: Float64Array,
+  segs: readonly number[],
+  ri: RincageIndex,
+): { steps: FlushStep[]; unflushed: number; lengthM: number; unflushedM: number } {
   const inG = new Uint8Array(n.segments.length);
   for (const si of segs) if (isMain(n, si)) inG[si] = 1;
   const clean = new Uint8Array(n.segments.length);
@@ -235,15 +221,20 @@ export function flushSequence(n: Network, dist: Float64Array, segs: readonly num
       const runNodes = pathNodes.slice(k);
       const inRun = new Set(run);
       const isRunNode = new Set(runNodes);
-      const feed = tree.parent.get(runNodes[0])!;
+      const inTree = tree.parent.get(runNodes[0])!;
+      const feed = inTree >= 0 ? inTree : upstream(n, dist, runNodes[0]);
 
       const valves: string[] = [];
       let unvalved = 0;
+      const seen = new Set<number>();
       for (const u of runNodes) {
         for (const b of n.adj[u]) {
-          if (!inG[b] || inRun.has(b) || clean[b] || b === feed) continue;
+          if (!isMain(n, b) || inRun.has(b) || clean[b] || b === feed || seen.has(b)) continue;
+          seen.add(b);
           const onB = ri.valvesBySeg.get(b) ?? [];
-          const label = (onB.find((v) => v.node === u) ?? onB[0])?.label ?? valveBeyond(n, ri, b, u, (si) => inG[si] === 1 && si !== b && !inRun.has(si) && !clean[si], isRunNode);
+          const label =
+            (onB.find((v) => v.node === u) ?? onB[0])?.label ??
+            valveBeyond(n, ri, b, u, (si) => isMain(n, si) && si !== b && si !== feed && !inRun.has(si) && !clean[si], isRunNode);
           if (label === null) unvalved++;
           else if (!valves.includes(label)) valves.push(label);
         }
@@ -262,17 +253,39 @@ export function flushSequence(n: Network, dist: Float64Array, segs: readonly num
       const flowLs = Math.min(RINCAGE.targetVelocity * A * 1000, RINCAGE.hydrantMaxLs);
       const velocity = flowLs / 1000 / A;
       const flushMin = Math.max(RINCAGE.minFlushMin, (RINCAGE.volumes * volumeM3 * 1000) / flowLs / 60);
-      // alimentation : la conduite en amont du parcours ; à l'entrée, la première conduite du parcours
-      const feedSeg = n.segments[feed >= 0 ? feed : run[0]];
-      const drop = flowLs / 1000 / area(feedSeg.diameter) > RINCAGE.feedVelocityMax;
+      // sans alimentation (entrée à la source), pas de baisse de pression
+      const drop = feed >= 0 && flowLs / 1000 / area(n.segments[feed].diameter) > RINCAGE.feedVelocityMax;
 
       steps.push({ hydrant: h.id, at: nodeAt(n, h.node), segs: [...run, h.lead], valves, unvalved, volumeM3, flowLs, velocity, flushMin, drop, addresses });
       for (const si of run) clean[si] = 1;
     }
   }
   let unflushed = 0;
-  for (const si of segs) if (inG[si] && !clean[si]) unflushed++;
-  return { steps, unflushed };
+  let lengthM = 0;
+  let unflushedM = 0;
+  for (const si of segs) {
+    if (!inG[si]) continue;
+    lengthM += n.segments[si].length;
+    if (clean[si]) continue;
+    unflushed++;
+    unflushedM += n.segments[si].length;
+  }
+  return { steps, unflushed, lengthM, unflushedM };
+}
+
+/**
+ * Conduite par laquelle l'eau arrive au nœud `u` depuis la source : celle de son voisin le plus proche
+ * de la source sur un plus court chemin (`dist`) ; à égalité, la plus petite. −1 pour une source ou un
+ * nœud non relié.
+ */
+function upstream(n: Network, dist: Float64Array, u: number): number {
+  let best = -1;
+  let bestD = Infinity;
+  for (const si of n.adj[u]) {
+    const d = dist[otherEnd(n, si, u)] + n.segments[si].length;
+    if (d < bestD || (d === bestD && si < best)) [best, bestD] = [si, d];
+  }
+  return dist[u] > 0 && Number.isFinite(dist[u]) ? best : -1;
 }
 
 /**
@@ -327,13 +340,39 @@ export interface FlushCampaign {
   sectorName: string;
   steps: FlushStep[];
   tranches: [number, number][];
+  /** conduites de distribution et maîtresses du secteur qu'aucun poteau ne rince */
   unflushed: number;
+  /** longueur des conduites de distribution et maîtresses du secteur, et celle qui reste non rincée (m) */
+  lengthM: number;
+  unflushedM: number;
 }
 
 /** Campagne de rinçage d'un secteur simulé : sa séquence et ses tranches. */
 export function flushCampaign(m: Model, ri: RincageIndex, sectorId: string): FlushCampaign {
   const sector = m.sectors.find((s) => s.id === sectorId);
   if (!sector) throw new Error(`Secteur inconnu : ${sectorId}`);
-  const { steps, unflushed } = flushSequence(m.network, m.dist, sector.segments, ri);
-  return { sectorId, sectorName: sector.name, steps, tranches: tranches(steps), unflushed };
+  const { steps, unflushed, lengthM, unflushedM } = flushSequence(m.network, m.dist, sector.segments, ri);
+  return { sectorId, sectorName: sector.name, steps, tranches: tranches(steps), unflushed, lengthM, unflushedM };
+}
+
+const round = (x: number, k: number) => Math.round(x * 10 ** k) / 10 ** k;
+
+/**
+ * Campagne prête à servir : débits, vitesses, volumes et durées à 3 décimales, longueurs au mètre,
+ * positions à 6 décimales (la réponse de la route reste compacte, P32).
+ */
+export function compactCampaign(c: FlushCampaign): FlushCampaign {
+  return {
+    ...c,
+    lengthM: Math.round(c.lengthM),
+    unflushedM: Math.round(c.unflushedM),
+    steps: c.steps.map((s) => ({
+      ...s,
+      at: [round(s.at[0], 6), round(s.at[1], 6)],
+      volumeM3: round(s.volumeM3, 3),
+      flowLs: round(s.flowLs, 3),
+      velocity: round(s.velocity, 3),
+      flushMin: round(s.flushMin, 3),
+    })),
+  };
 }

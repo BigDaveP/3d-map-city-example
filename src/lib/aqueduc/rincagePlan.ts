@@ -29,6 +29,8 @@ export interface FlushPlanStep {
   /** débit au poteau (L/s) et volume rincé (m³) */
   flowLs: number;
   volumeM3: number;
+  /** branches sans vanne à moins de 150 m : l'étape rince sans isolation complète */
+  unvalved: number;
 }
 
 export interface FlushPlan {
@@ -83,9 +85,10 @@ function breakWindow(t: number): [number, number] {
 /**
  * Horaire de la tranche `tranche` à partir de `start` : étapes bout à bout, chacune de 15 min de
  * préparation (déplacement compris) plus son rinçage. `breakSegs` : tronçons du bris du scénario.
+ * Une campagne sans étape (ou une tranche hors de la campagne) donne un plan vide, qui finit au départ.
  */
 export function schedule(c: FlushCampaign, tranche: number, start: number, breakSegs: ReadonlySet<number>): FlushPlan {
-  const [from, to] = c.tranches[tranche];
+  const [from, to] = c.tranches[tranche] ?? [0, 0];
   const [b0, b1] = breakWindow(start);
   const seed = CITY.sectorSeeds.find((s) => s.id === c.sectorId)?.at;
   const steps: FlushPlanStep[] = [];
@@ -97,7 +100,7 @@ export function schedule(c: FlushCampaign, tranche: number, start: number, break
     const t1 = t0 + (RINCAGE.setupMin + s.flushMin) * MIN;
     const prev = i > 0 ? c.steps[i - 1].at : (seed ?? s.at);
     const conflict = s.segs.some((si) => breakSegs.has(si)) && t0 < b1 && t1 > b0;
-    steps.push({ t0, t1, hydrant: s.hydrant, at: s.at, prev, valves: s.valves, segs: s.segs, drop: s.drop, conflict, velocity: s.velocity, flowLs: s.flowLs, volumeM3: s.volumeM3 });
+    steps.push({ t0, t1, hydrant: s.hydrant, at: s.at, prev, valves: s.valves, segs: s.segs, drop: s.drop, conflict, velocity: s.velocity, flowLs: s.flowLs, volumeM3: s.volumeM3, unvalved: s.unvalved });
     addresses += s.addresses;
     t = t1;
   }

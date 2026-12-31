@@ -1,46 +1,57 @@
 // Graphe du réseau : distances le long des conduites, vannes et isolation d'un tronçon.
 import type { Network } from "./network";
 
+/**
+ * Tas binaire de paires [distance, nœud], la plus petite distance d'abord ; à distance égale, le plus
+ * petit nœud (ordre déterministe). Partagé par `distancesFrom` et les parcours du rinçage.
+ */
+export function minHeap() {
+  const heap: [number, number][] = [];
+  const less = (a: number, b: number) => heap[a][0] < heap[b][0] || (heap[a][0] === heap[b][0] && heap[a][1] < heap[b][1]);
+  return {
+    get size() {
+      return heap.length;
+    },
+    push(item: [number, number]) {
+      heap.push(item);
+      for (let i = heap.length - 1; i > 0; ) {
+        const p = (i - 1) >> 1;
+        if (!less(i, p)) break;
+        [heap[p], heap[i]] = [heap[i], heap[p]];
+        i = p;
+      }
+    },
+    pop(): [number, number] {
+      const top = heap[0];
+      const last = heap.pop()!;
+      if (heap.length > 0) {
+        heap[0] = last;
+        for (let i = 0; ; ) {
+          const l = 2 * i + 1;
+          const r = l + 1;
+          let m = i;
+          if (l < heap.length && less(l, m)) m = l;
+          if (r < heap.length && less(r, m)) m = r;
+          if (m === i) break;
+          [heap[m], heap[i]] = [heap[i], heap[m]];
+          i = m;
+        }
+      }
+      return top;
+    },
+  };
+}
+
 /** Distance (m) le long des conduites depuis les nœuds donnés ; Infinity si non relié (Dijkstra, tas binaire). */
 export function distancesFrom(n: Network, nodes: number[]): Float64Array {
   const dist = new Float64Array(n.nodes.length).fill(Infinity);
-  // tas binaire de paires [distance, nœud]
-  const heap: [number, number][] = [];
-  const push = (item: [number, number]) => {
-    heap.push(item);
-    let i = heap.length - 1;
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (heap[p][0] <= heap[i][0]) break;
-      [heap[p], heap[i]] = [heap[i], heap[p]];
-      i = p;
-    }
-  };
-  const pop = (): [number, number] => {
-    const top = heap[0];
-    const last = heap.pop()!;
-    if (heap.length > 0) {
-      heap[0] = last;
-      let i = 0;
-      for (;;) {
-        const l = 2 * i + 1;
-        const r = l + 1;
-        let m = i;
-        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
-        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
-        if (m === i) break;
-        [heap[m], heap[i]] = [heap[i], heap[m]];
-        i = m;
-      }
-    }
-    return top;
-  };
+  const heap = minHeap();
   for (const s of nodes) {
     dist[s] = 0;
-    push([0, s]);
+    heap.push([0, s]);
   }
-  while (heap.length > 0) {
-    const [d, u] = pop();
+  while (heap.size > 0) {
+    const [d, u] = heap.pop();
     if (d > dist[u]) continue;
     for (const si of n.adj[u]) {
       const s = n.segments[si];
@@ -48,7 +59,7 @@ export function distancesFrom(n: Network, nodes: number[]): Float64Array {
       const nd = d + s.length;
       if (nd < dist[v]) {
         dist[v] = nd;
-        push([nd, v]);
+        heap.push([nd, v]);
       }
     }
   }

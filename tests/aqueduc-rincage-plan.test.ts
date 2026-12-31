@@ -40,6 +40,8 @@ const CAMPAIGN: FlushCampaign = {
     [4, 6],
   ],
   unflushed: 3,
+  lengthM: 5000,
+  unflushedM: 800,
 };
 const NO_BREAK = new Set<number>();
 const BREAK = new Set([BREAK_SEG]);
@@ -222,6 +224,32 @@ test("alertes : avis dès le plan, en cours au départ, pression pendant l'étap
   // après la fin, l'avis seul jusqu'à noticeEnd
   assert.deepEqual(ids(PLAN.end, actions), ["rincage-avis"]);
   assert.deepEqual(ids(PLAN.noticeEnd, actions), []);
+});
+
+test("alertes : « 1 adresse » au singulier ; vitesse de la règle tirée de RINCAGE (P32 c)", () => {
+  const one = schedule({ ...CAMPAIGN, steps: CAMPAIGN.steps.map((s, k) => ({ ...s, addresses: k === 0 ? 1 : 0 })) }, 0, at("14:00"), NO_BREAK);
+  const [avis] = rincageAlerts(at("13:00"), [{ at: at("13:00"), kind: "rincage", plan: one }]);
+  assert.equal(avis.title, "Avis d'eau colorée : 1 adresse");
+  const drop = rincageAlerts(PLAN.steps[1].t0, [planned]).find((a) => a.id === "rincage-pression")!;
+  assert.match(drop.detail, /dépasse 2,4 m\/s \(modèle simplifié\)\.$/);
+});
+
+test("schedule : une campagne sans étape donne un plan vide, sans erreur (P32 d)", () => {
+  const empty: FlushCampaign = { ...CAMPAIGN, steps: [], tranches: [], unflushed: 0, lengthM: 0, unflushedM: 0 };
+  const p = schedule(empty, 0, at("14:00"), NO_BREAK);
+  assert.deepEqual(p.steps, []);
+  assert.equal(p.end, p.start);
+  assert.equal(p.addresses, 0);
+  assert.equal(p.tranches, 0);
+  assert.deepEqual(planNotes(p).conflict, null);
+});
+
+test("schedule : chaque étape garde ses branches sans vanne (P31)", () => {
+  const c: FlushCampaign = { ...CAMPAIGN, steps: CAMPAIGN.steps.map((s, k) => ({ ...s, unvalved: k === 1 ? 2 : 0 })) };
+  assert.deepEqual(
+    schedule(c, 0, at("14:00"), NO_BREAK).steps.map((s) => s.unvalved),
+    [0, 2, 0, 0],
+  );
 });
 
 test("alertes : conflit pendant le chevauchement du bris", () => {

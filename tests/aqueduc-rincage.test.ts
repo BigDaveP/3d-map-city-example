@@ -271,6 +271,46 @@ test("poteau : position du nœud du poteau", () => {
   assert.deepEqual(s.at, [lead.coords[2], lead.coords[3]]);
 });
 
+// --- P32 : isolation et alimentation au bord du secteur ---
+
+test("isolation : une conduite d'un secteur voisin au nœud du parcours est fermée aussi (P32 a)", () => {
+  // B2 et B2b n'appartiennent pas au secteur : B2 touche N3, nœud du parcours de P-D
+  const segs = c1.n.segments.map((s) => s.idx).filter((si) => !["B2", "B2b"].includes(c1.n.segments[si].id));
+  const seq = flushSequence(c1.n, c1.dist, segs, indexRincage(c1.n, RINCAGE_1));
+  assert.deepEqual(
+    seq.steps.map((s) => s.hydrant),
+    ["P-A", "P-B", "P-D"],
+  );
+  assert.deepEqual(seq.steps[2].valves, ["V-3"]);
+  assert.equal(seq.steps[2].unvalved, 0);
+});
+
+test("alimentation : à l'entrée d'une composante, la conduite qui la relie à la source (P32 b)", () => {
+  // F (150 mm) est d'un secteur voisin : la composante G1-G2 (300 mm) entre en X1, alimentée par F
+  const segs = c2.n.segments.map((s) => s.idx).filter((si) => !["F", "L-E"].includes(c2.n.segments[si].id));
+  const seq = flushSequence(c2.n, c2.dist, segs, indexRincage(c2.n, RINCAGE_2));
+  assert.equal(seq.steps.length, 1);
+  assert.equal(seq.steps[0].flowLs, RINCAGE.hydrantMaxLs);
+  assert.equal(seq.steps[0].drop, true, "60 L/s dans F (150 mm) dépasse 2,4 m/s");
+  // l'alimentation n'est jamais fermée : F n'a pas de vanne, et ne compte pas comme branche sans vanne
+  assert.deepEqual(seq.steps[0].valves, []);
+  assert.equal(seq.steps[0].unvalved, 0);
+});
+
+test("vannes : une corde aux deux bouts sur le parcours ne compte qu'une fois", () => {
+  const segs: SegDef[] = [...SEGS_2, ["C", 1, 3, 150, "distribution", 150]];
+  const c = run(NODES_2, segs, { ...RINCAGE_2, adr: segs.map(() => 0) });
+  assert.deepEqual(ids(c, c.seq.steps[1].segs), ["G1", "G2", "L-F"]);
+  assert.equal(c.seq.steps[1].unvalved, 1);
+});
+
+test("campagne : longueur des conduites du secteur et longueur non rincée", () => {
+  // réseau 1 : 4 × 150 + 300 + 100 + 100 + 40 + 60 m ; B1b, B1c, B2, B2b non rincées
+  assert.equal(c1.seq.lengthM, 1200);
+  assert.equal(c1.seq.unflushedM, 300);
+  assert.equal(c2.seq.unflushedM, 0);
+});
+
 // --- tranches ---
 
 function checkTranches(steps: FlushStep[], tr: [number, number][]) {
@@ -353,6 +393,15 @@ test("route /api/aqueduc/rincage : 10 campagnes, vannes utilisées, tronçons du
   const tranche = centreCampaign.tranches.findIndex(([from, to]) => k >= from && k < to);
   const notes = planNotes(schedule(centreCampaign, tranche, atHour(SCENARIO_DAY, "14:00"), new Set(body.breakSegs)));
   assert.equal(notes.conflict?.proposeAt, atHour(SCENARIO_DAY, "18:45"));
+  // flottants à 3 décimales au plus ; positions à 6 (P32 d)
+  const decimals = (x: number) => (Number.isInteger(x) ? 0 : String(x).split(".")[1].length);
+  for (const c of body.campaigns)
+    for (const s of c.steps) {
+      for (const x of [s.volumeM3, s.flowLs, s.velocity, s.flushMin]) assert.ok(decimals(x) <= 3, `${s.hydrant} : ${x}`);
+      for (const x of s.at) assert.ok(decimals(x) <= 6, `${s.hydrant} : ${x}`);
+    }
+  for (const [lng, lat] of Object.values(body.valves)) assert.ok(decimals(lng) <= 6 && decimals(lat) <= 6);
+  assert.ok(body.campaigns.every((c) => Number.isInteger(c.lengthM) && Number.isInteger(c.unflushedM) && c.unflushedM < c.lengthM));
   const gz = gzipSync(text).length + gzipSync(readFileSync("data/aqueduc/rincage.json")).length;
   console.log(`rinçage : réponse ${(text.length / 1000).toFixed(0)} ko brut, ${(gzipSync(text).length / 1000).toFixed(0)} ko gzip ; avec rincage.json ${(gz / 1000).toFixed(0)} ko gzip`);
   assert.ok(gz <= 500_000, `${gz} octets gzip`);
