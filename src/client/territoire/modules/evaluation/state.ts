@@ -14,10 +14,12 @@ import { circlePolygon } from "./layers";
 
 /**
  * Cadrage de l'environnement : la ville entière (zoom de la ville, spec 5.2 : on y distingue un
- * quartier cher d'un quartier modeste), légèrement inclinée ; le centre tombe dans un quartier dense,
- * où le cercle au clavier trouve des unités.
+ * quartier cher d'un quartier modeste), vue de haut. L'emprise des unités (−72,774 à −72,423 ;
+ * 46,278 à 46,465, Pointe-du-Lac comprise) tient dans la zone libre d'un écran de 1440 × 860 : à
+ * droite du panneau (352 px), entre la barre et la frise ; le centre est décalé vers l'ouest et le
+ * sud d'autant, et le zoom laisse 6 % de marge.
  */
-export const EVALUATION_CAMERA = { center: [-72.565, 46.355] as [number, number], zoom: 12.1, pitch: 30, bearing: 0 };
+export const EVALUATION_CAMERA = { center: [-72.6786, 46.3519] as [number, number], zoom: 10.6, pitch: 0, bearing: 0 };
 
 /** Cercle au clavier : rayon par défaut, bornes et pas (m). */
 export const CIRCLE = { radiusM: 500, min: 100, max: 3000, step: 100 } as const;
@@ -95,6 +97,11 @@ export function stepStack(d: EvaluationData, delta: -1 | 1) {
 export const startDrawing = () => evaluationStore.setState({ drawing: true, sector: null });
 export const stopDrawing = () => evaluationStore.setState({ drawing: false });
 export const setSectorValue = (sector: Sector | null) => evaluationStore.setState({ sector, drawing: false });
+
+/** Numéro de chaque secteur, dans l'ordre de création (version de sa surface dans la scène). */
+const serials = new WeakMap<Sector, number>();
+let serial = 0;
+export const sectorVersion = (s: Sector) => serials.get(s) ?? (serials.set(s, ++serial), serial);
 
 /** Contour affiché du secteur. */
 export const sectorPolygon = (s: Sector): Polygon => (s.kind === "polygon" ? s.poly : circlePolygon(s.center, s.radiusM));

@@ -2,11 +2,14 @@
  * Lignes de la fiche d'une unité d'évaluation (spec 5.2) : adresse, matricule, utilisation, logements,
  * valeurs (terrain, bâtiment, totale), année de construction, superficie du terrain, étages. Une
  * valeur inconnue (0 dans les colonnes) se lit « Non inscrit au rôle » : le rôle n'inscrit jamais 0
- * logement (P25b) ; aucune ligne d'indice (la fiche ne montre jamais l'indice d'usage). Module pur.
+ * logement (P25b) ; une valeur du bâtiment à 0 se lit « Aucun bâtiment au rôle » (P38 : 4 241 des
+ * 4 930 sont des terrains vagues). Aucune ligne d'indice (la fiche ne montre jamais l'indice d'usage).
+ * Aussi : la lecture d'un taux saisi. Module pur.
  */
 import { formatMatricule, type EvaluationData } from "@/lib/evaluation/data";
 
 export const NON_INSCRIT = "Non inscrit au rôle";
+export const AUCUN_BATIMENT = "Aucun bâtiment au rôle";
 
 const NBSP = "\u00a0";
 const nf0 = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 0 });
@@ -29,10 +32,17 @@ export function unitRows(d: EvaluationData, i: number, address?: string): { labe
     { label: "Utilisation", value: known(cubf, (c) => `${c} · ${d.cubfLabels[String(c)] ?? "libellé absent du domaine CUBF"}`) },
     { label: "Logements", value: known(d.log[i], nf0.format) },
     { label: "Terrain", value: known(d.vt[i], money) },
-    { label: "Bâtiment", value: known(d.vb[i], money) },
+    { label: "Bâtiment", value: d.vb[i] > 0 ? money(d.vb[i]) : AUCUN_BATIMENT },
     { label: "Totale", value: known(d.vi[i], money) },
     { label: "Année de construction", value: known(d.an[i], String) },
     { label: "Superficie du terrain", value: known(d.sup[i], (s) => `${nf0.format(s)}${NBSP}m²`) },
     { label: "Étages", value: known(d.et[i], nf0.format) },
   ];
+}
+
+/** Taux saisi, en $ par 100 $ : virgule ou point décimal ; null si vide, négatif ou illisible. */
+export function parseRate(text: string): number | null {
+  const t = text.trim().replace(",", ".");
+  if (!/^\d+(\.\d*)?$|^\.\d+$/.test(t)) return null;
+  return Number(t);
 }

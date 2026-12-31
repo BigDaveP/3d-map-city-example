@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { unitRows } from "../src/client/territoire/modules/evaluation/rows";
+import { AUCUN_BATIMENT, parseRate, unitRows } from "../src/client/territoire/modules/evaluation/rows";
 import type { EvaluationData } from "../src/lib/evaluation/data";
 
 const NON = "Non inscrit au rôle";
@@ -68,4 +68,27 @@ test("unitRows : 0 logement se lit « Non inscrit au rôle », jamais « 0 » (P
 
 test("unitRows : l'adresse choisie dans la recherche remplace la première adresse au rôle (P37)", () => {
   assert.equal(value(unitRows(data(), 0, "227 rue des Forges"), "Adresse"), "227 rue des Forges");
+});
+
+test("unitRows : valeur du bâtiment à 0 → « Aucun bâtiment au rôle » (P38) ; terrain et totale à 0 restent « Non inscrit au rôle »", () => {
+  const d = data();
+  d.vb[0] = 0;
+  d.vt[0] = 0;
+  d.vi[0] = 0;
+  const rows = unitRows(d, 0);
+  assert.equal(AUCUN_BATIMENT, "Aucun bâtiment au rôle");
+  assert.equal(value(rows, "Bâtiment"), AUCUN_BATIMENT);
+  assert.equal(value(rows, "Terrain"), NON);
+  assert.equal(value(rows, "Totale"), NON);
+});
+
+test("parseRate : virgule ou point décimal, espaces ; vide, négatif ou texte → null", () => {
+  assert.equal(parseRate("2,5"), 2.5);
+  assert.equal(parseRate("1.5"), 1.5);
+  assert.equal(parseRate(" 0,75 "), 0.75);
+  assert.equal(parseRate("0"), 0);
+  assert.equal(parseRate(""), null);
+  assert.equal(parseRate("-1"), null);
+  assert.equal(parseRate("abc"), null);
+  assert.equal(parseRate("2,5,1"), null);
 });

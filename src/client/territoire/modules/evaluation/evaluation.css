@@ -43,13 +43,13 @@
 .ev-revenue { margin: 6px 0 0; font-size: var(--tr-text-sm); line-height: 1.4; color: var(--tr-ink); }
 .ev-revenue .aq-num { font-weight: 600; }
 
-.ev-legend { display: grid; gap: 6px; padding: 0 16px 8px; }
+.ev-legend { display: grid; gap: 4px; padding: 0 16px 8px; }
 .ev-seg { display: grid; gap: 2px; padding: 2px; border: 1px solid var(--tr-line); border-radius: var(--r-sm); background: var(--tr-surface-2); }
-.ev-seg button { min-height: 28px; padding: 0 8px; border: 0; border-radius: calc(var(--r-sm) - 2px); background: none; font: var(--tr-text-xs) var(--tr-font); color: var(--tr-ink-2); text-align: left; cursor: pointer; }
+.ev-seg button { min-height: 24px; padding: 0 8px; border: 0; border-radius: calc(var(--r-sm) - 2px); background: none; font: var(--tr-text-xs) var(--tr-font); color: var(--tr-ink-2); text-align: left; cursor: pointer; }
 .ev-seg button:hover { color: var(--tr-ink); }
 .ev-seg button[aria-checked="true"] { background: var(--tr-surface); font-weight: 600; color: var(--tr-ink); box-shadow: var(--shadow-1); }
 .ev-seg button:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 1px; }
-.ev-classes { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; font-size: var(--tr-text-xs); color: var(--tr-ink); }
+.ev-classes { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; font-size: var(--tr-text-xs); color: var(--tr-ink); }
 .ev-classes li { display: flex; align-items: center; gap: 8px; }
 .ev-foot { padding: 8px 16px 12px; }
 

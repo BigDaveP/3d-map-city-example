@@ -52,9 +52,11 @@ export function drawReducer(s: DrawState, e: DrawEvent, toPx: (p: Pt) => Pt = (p
 export const ringOf = (vertices: readonly Pt[]): Polygon => [[...vertices, vertices[0]]];
 
 /**
- * Dessin sur la carte : `onDone(poly)` au secteur fermé, `onCancel()` à Échap. Entrée et Échap sont
- * pris avant tout autre écouteur (fenêtre, capture) : ni bouton activé, ni fiche fermée. Renvoie le
- * retrait complet (écouteurs, brouillon, zoom au double-clic).
+ * Dessin sur la carte : `onDone(poly)` au secteur fermé, `onCancel()` à Échap. Échap est pris avant
+ * tout autre écouteur (fenêtre, capture) : la fiche ne se ferme pas. Entrée ne ferme le secteur que si
+ * le focus est sur la page, la carte ou le bouton qui a lancé le dessin (`data-ev-draw`) ; sur tout
+ * autre bouton ou champ, Entrée garde son effet. Renvoie le retrait complet (écouteurs, brouillon,
+ * zoom au double-clic).
  */
 export function attachDrawer(map: MlMap, onDone: (poly: Polygon) => void, onCancel: () => void): () => void {
   let s = DRAW_START;
@@ -76,6 +78,8 @@ export function attachDrawer(map: MlMap, onDone: (poly: Polygon) => void, onCanc
       onCancel();
     } else draw();
   };
+  const drawsOnEnter = (t: EventTarget | null) =>
+    !(t instanceof Element) || t === document.body || t === document.documentElement || map.getContainer().contains(t) || !!t.closest("[data-ev-draw]");
   const at = (e: MapMouseEvent): Pt => [e.lngLat.lng, e.lngLat.lat];
   const onClick = (e: MapMouseEvent) => step({ kind: "click", at: at(e) });
   const onDbl = (e: MapMouseEvent) => {
@@ -88,8 +92,7 @@ export function attachDrawer(map: MlMap, onDone: (poly: Polygon) => void, onCanc
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Enter" && e.key !== "Escape") return;
-    // un champ de saisie garde Entrée (taux) ; Échap annule toujours
-    if (e.key === "Enter" && e.target instanceof HTMLInputElement) return;
+    if (e.key === "Enter" && !drawsOnEnter(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
     step({ kind: "key", key: e.key });

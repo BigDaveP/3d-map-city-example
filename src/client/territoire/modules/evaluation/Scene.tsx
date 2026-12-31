@@ -20,7 +20,7 @@ import { useTerritoire } from "../../useTerritoire";
 import type { SceneCtx } from "../types";
 import type { EvaluationView } from "./index";
 import { SECTOR_KEY, SECTOR_SIZE, SectorCard } from "./SectorCard";
-import { evaluationStore, sectorAnchor, useEvaluation, type Sector } from "./state";
+import { evaluationStore, sectorAnchor, sectorVersion, useEvaluation } from "./state";
 import { TAG_SIZE, ValueTag, valueKey } from "./ValueTag";
 
 type ML = typeof import("maplibre-gl");
@@ -31,11 +31,6 @@ export const LIFT_M = 12;
 const SCALE = 1;
 /** Compensation de la distance, bornée (comme les fiches de la Collecte). */
 const DISTANCE: [number, number] = [0.7, 2];
-
-/** Numéro de chaque secteur (version de la surface : un nouveau secteur est recapturé sans attendre). */
-const serials = new WeakMap<Sector, number>();
-let serial = 0;
-const sectorVersion = (s: Sector) => serials.get(s) ?? (serials.set(s, ++serial), serial);
 
 function layerOptions(ml: ML, map: MlMap, view: EvaluationView): HicHostProps["layerOptions"] {
   return {
@@ -70,6 +65,7 @@ function HicMarks({ ctx, view }: { ctx: SceneCtx; view: EvaluationView }) {
       const mat = view.d.mat[selection];
       list.push({ key: valueKey(mat), ...TAG_SIZE, version: 0, focusable: false, render: () => <ValueTag mat={mat} value={view.d.vi[selection]} drawable /> });
     }
+    // un nouveau secteur est recapturé sans attendre
     if (sector) list.push({ key: SECTOR_KEY, ...SECTOR_SIZE, version: sectorVersion(sector), focusable: false, render: () => <SectorCard view={view} sector={sector} drawable /> });
     return list;
   }, [selection, sector, view]);

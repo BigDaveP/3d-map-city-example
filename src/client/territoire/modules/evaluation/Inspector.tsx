@@ -12,7 +12,7 @@ import { ROLE_ATTRIBUTION } from "@/lib/territoire/about";
 import { UiIcon } from "../../shell/EnvIcon";
 import { useTerritoire } from "../../useTerritoire";
 import type { EvaluationView } from "./index";
-import { NON_INSCRIT, unitRows } from "./rows";
+import { AUCUN_BATIMENT, NON_INSCRIT, unitRows } from "./rows";
 import { evaluationStore, selectUnit, stackOf, stepStack, useEvaluation } from "./state";
 
 const nf0 = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 0 });
@@ -71,7 +71,7 @@ export function EvaluationInspector({ view }: { view: EvaluationView }) {
         {rows.slice(4, 7).map((r) => (
           <div key={r.label}>
             <dt>{r.label}</dt>
-            <dd className={r.value === NON_INSCRIT ? undefined : "aq-num"}>{r.value}</dd>
+            <dd className={r.value === NON_INSCRIT || r.value === AUCUN_BATIMENT ? undefined : "aq-num"}>{r.value}</dd>
           </div>
         ))}
       </dl>

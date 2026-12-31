@@ -2,7 +2,8 @@
 /**
  * Panneau de l'Évaluation (spec 5.2) :
  *  - opérations : « Dessiner un secteur » (pointeur : clic, clic, clic, double-clic ou Entrée, Échap)
- *    et son repli au clavier, « Cercle autour du centre » (rayon de 100 à 3 000 m, « Calculer ») ; puis
+ *    et son repli au clavier, « Cercle autour du centre » de la zone libre de la carte (rayon de 100 à
+ *    3 000 m, « Calculer ») ; puis
  *    le bilan du secteur : unités et logements, valeur totale et médiane, répartition par utilisation,
  *    âge médian, part de la valeur foncière de la ville, deux taux (taux de démo par défaut) et les
  *    recettes foncières estimées ; « Aucune unité dans ce secteur » quand il est vide ;
@@ -13,10 +14,11 @@ import { useId, useMemo, useState } from "react";
 import { cityShare, DEMO_RATES, FAMILY_LABEL, medianAge, moneyShort, unitMetric, type ColorBy, type TaxRates } from "@/lib/evaluation/aggregate";
 import { ROLE_ATTRIBUTION } from "@/lib/territoire/about";
 import { EnvPanel } from "../../shell/EnvPanel";
+import { freeArea } from "../collecte/camera";
 import type { SceneCtx } from "../types";
 import type { EvaluationView } from "./index";
 import { colorClasses, UNKNOWN_COLOR } from "./layers";
-import { money, NON_INSCRIT } from "./rows";
+import { money, NON_INSCRIT, parseRate } from "./rows";
 import { CIRCLE, evaluationStore, isDemoRates, sectorResult, sectorRevenue, setSectorValue, startDrawing, stopDrawing, useEvaluation, type Sector } from "./state";
 
 const NBSP = "\u00a0";
@@ -59,7 +61,7 @@ function Legend({ view }: { view: EvaluationView }) {
           </button>
         ))}
       </div>
-      <p className="ev-hint">7 classes de quantiles : chacune compte à peu près le même nombre d&apos;unités.</p>
+      <p className="ev-hint">7 quantiles : autant d&apos;unités dans chaque classe.</p>
       <ul className="ev-classes">
         {classes.map((c, j) => (
           <li key={j}>
@@ -82,27 +84,33 @@ function Legend({ view }: { view: EvaluationView }) {
   );
 }
 
-/** Champ d'un taux, en $ par 100 $ d'évaluation ; une saisie invalide ne change pas le taux. */
+/** Taux affiché à la française (« 0,75 »). */
+const rateText = (r: number) => String(r).replace(".", ",");
+
+/**
+ * Champ d'un taux, en $ par 100 $ d'évaluation : texte (`inputMode="decimal"`), virgule ou point
+ * décimal ; une saisie invalide ne change pas le taux. Un champ `type="number"` lirait « 2,5 » comme 25
+ * dans certains navigateurs.
+ */
 function RateField({ label, k }: { label: string; k: keyof TaxRates }) {
   const id = useId();
   const rate = useEvaluation((s) => s.rates[k]);
-  const [text, setText] = useState(String(rate));
-  const shown = Number(text.replace(",", ".")) === rate ? text : String(rate);
+  const [text, setText] = useState(rateText(rate));
+  const shown = parseRate(text) === rate ? text : rateText(rate);
   return (
     <div className="ev-rate">
       <label htmlFor={id}>{label}</label>
       <input
         id={id}
-        type="number"
+        type="text"
         inputMode="decimal"
-        min={0}
-        step={0.01}
+        autoComplete="off"
         value={shown}
         data-rate={k}
         onChange={(e) => {
           setText(e.target.value);
-          const v = Number(e.target.value.replace(",", "."));
-          if (e.target.value !== "" && Number.isFinite(v) && v >= 0) evaluationStore.setState((s) => ({ rates: { ...s.rates, [k]: v } }));
+          const v = parseRate(e.target.value);
+          if (v !== null) evaluationStore.setState((s) => ({ rates: { ...s.rates, [k]: v } }));
         }}
       />
       <span className="ev-rate-u">$ par 100{NBSP}$</span>
@@ -117,6 +125,8 @@ function SectorBilan({ view, sector }: { view: EvaluationView; sector: Sector })
   const age = medianAge(agg);
   const demo = isDemoRates(rates);
   const max = agg.byFamily[0]?.units ?? 1;
+  // secteur vide : médiane et âge sans objet (« — »), pas « Non inscrit au rôle »
+  const empty = agg.units === 0;
   return (
     <section className="ev-result" aria-label="Bilan du secteur">
       <header className="ev-result-h">
@@ -125,7 +135,7 @@ function SectorBilan({ view, sector }: { view: EvaluationView; sector: Sector })
           Effacer
         </button>
       </header>
-      {agg.units === 0 && (
+      {empty && (
         <p className="ev-empty" role="status">
           Aucune unité dans ce secteur
         </p>
@@ -145,11 +155,11 @@ function SectorBilan({ view, sector }: { view: EvaluationView; sector: Sector })
         </div>
         <div>
           <dt>Valeur médiane</dt>
-          <dd className={agg.medianValue === null ? undefined : "aq-num"}>{agg.medianValue === null ? NON_INSCRIT : money(agg.medianValue)}</dd>
+          <dd className={agg.medianValue === null ? undefined : "aq-num"}>{empty ? "—" : agg.medianValue === null ? NON_INSCRIT : money(agg.medianValue)}</dd>
         </div>
         <div>
           <dt>Âge médian</dt>
-          <dd className={age === null ? undefined : "aq-num"}>{age === null ? NON_INSCRIT : `${nf0.format(age)} ans`}</dd>
+          <dd className={age === null ? undefined : "aq-num"}>{empty ? "—" : age === null ? NON_INSCRIT : `${nf0.format(age)} ans`}</dd>
         </div>
         <div>
           <dt>Part de la valeur de la ville</dt>
@@ -196,14 +206,16 @@ function Operations({ ctx, view }: { ctx: SceneCtx; view: EvaluationView }) {
   const [circle, setCircle] = useState(false);
   const [radius, setRadius] = useState<number>(CIRCLE.radiusM);
   const radiusId = useId();
+  // centre de ce que le visiteur voit : la zone libre (hors panneau, fiche et frise), pas celui du canvas
   const calc = () => {
-    const c = ctx.map.getCenter();
+    const [x0, y0, x1, y1] = freeArea(ctx.map);
+    const c = ctx.map.unproject([(x0 + x1) / 2, (y0 + y1) / 2]);
     setSectorValue({ kind: "cercle", center: [c.lng, c.lat], radiusM: radius });
   };
   return (
     <div className="ev-ops">
       <div className="ev-tools">
-        <button type="button" className="aq-btn" aria-pressed={drawing} onClick={drawing ? stopDrawing : startDrawing}>
+        <button type="button" className="aq-btn" aria-pressed={drawing} data-ev-draw="" onClick={drawing ? stopDrawing : startDrawing}>
           {drawing ? "Annuler le dessin" : "Dessiner un secteur"}
         </button>
         <button type="button" className="aq-btn" aria-expanded={circle} onClick={() => setCircle(!circle)}>
