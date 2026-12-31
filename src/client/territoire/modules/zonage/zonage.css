@@ -1,0 +1,92 @@
+/*
+ * Zonage : panneau (consigne, filtre, légende des groupes d'usage), codes de zone (au sol en
+ * HTML-in-Canvas, marqueurs de comparaison en classique), épingle d'adresse, fiche et comparaison.
+ * Jetons de territoire/theme.css ; la couleur d'un groupe arrive par --zn-c (palette de layers.ts).
+ */
+
+.zn-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.zn-h { display: flex; align-items: center; gap: 4px; margin: 0; font-size: var(--tr-text-sm); font-weight: 600; color: var(--tr-ink); }
+.zn-credit { margin: 0; font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink-3); }
+.zn-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; color: var(--tr-accent); cursor: pointer; }
+.zn-link:hover { text-decoration: underline; }
+.zn-sw { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(20, 33, 51, 0.18); }
+
+/* ---------------------------------------------------------------- panneau */
+@media (min-width: 721px) {
+  .zn-panel { width: 320px; }
+}
+.zn-status { display: grid; gap: 8px; }
+.zn-hint { margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink-2); }
+.zn-filter { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 4px 8px; border: 1px solid var(--tr-line); border-radius: var(--r-sm); background: var(--tr-surface-2); font-size: var(--tr-text-xs); color: var(--tr-ink); }
+.zn-filter b { font-weight: 600; }
+
+.zn-legend { padding: 0 16px 8px; }
+.zn-legend summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; list-style: none; cursor: pointer; }
+.zn-legend summary::-webkit-details-marker { display: none; }
+.zn-legend summary .tr-ui-i { color: var(--tr-ink-3); transition: transform var(--tr-fast) var(--tr-ease); }
+.zn-legend[open] summary .tr-ui-i { transform: rotate(90deg); }
+.zn-legend summary:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; border-radius: var(--r-sm); }
+.zn-legend-sum { font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.zn-fam { margin-top: 8px; }
+.zn-fam-h { margin: 0 0 2px; font-size: var(--tr-text-xs); font-weight: 600; color: var(--tr-ink-2); }
+.zn-fam ul { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.zn-fam button { display: grid; grid-template-columns: 12px 34px 1fr auto; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; font: var(--tr-text-xs) var(--tr-font); color: var(--tr-ink); text-align: left; cursor: pointer; }
+.zn-fam button:hover { background: var(--tr-surface-2); }
+.zn-fam button:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 1px; }
+.zn-fam button[aria-pressed="true"] { border-color: var(--tr-accent); background: var(--tr-accent-soft); }
+.zn-g-code { font-weight: 600; }
+.zn-g-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tr-ink-2); }
+.zn-g-n { color: var(--tr-ink-2); }
+.zn-foot { display: grid; gap: 2px; padding: 8px 16px 12px; }
+
+/* ---------------------------------------------------------------- codes de zone */
+.zn-label { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; margin: 0; padding: 0; border: 0; background: none; font-family: var(--tr-font); color: var(--tr-ink); text-align: center; white-space: nowrap; cursor: pointer; }
+.zn-label-code { font-weight: 800; line-height: 1.05; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
+.zn-label-group { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow: hidden; font-weight: 600; line-height: 1.2; color: var(--tr-ink-2); text-overflow: ellipsis; }
+.zn-label-sw { flex: none; width: 10px; height: 10px; border-radius: 2px; background: var(--zn-c); }
+
+/* au sol (HTML-in-Canvas) : plaque claire bordée de la couleur du groupe ; capturée telle quelle */
+.zn-label[drawable] { box-sizing: border-box; overflow: hidden; padding: 4px 10px; border: 3px solid var(--zn-c); border-radius: 14px; background: rgba(255, 255, 255, 0.88); }
+.zn-label[drawable] .zn-label-code { font-size: 26px; }
+.zn-label[drawable] .zn-label-group { font-size: 14px; }
+.zn-label[drawable][aria-pressed="true"] { border-color: var(--tr-accent); border-width: 5px; background: rgba(255, 255, 255, 0.96); }
+.zn-label[drawable][data-side] { border-color: var(--tr-accent); border-width: 5px; background: var(--tr-accent-soft); }
+.zn-label[drawable][data-side] .zn-label-code { font-size: 21px; }
+.zn-label[drawable]:focus-visible { outline: none; border-color: var(--tr-focus); border-style: double; border-width: 7px; }
+
+/* marqueurs de comparaison (mode classique) */
+.zn-flat .zn-label { pointer-events: auto; padding: 4px 10px; border: 2px solid var(--tr-accent); border-radius: var(--r-md); background: var(--tr-veil); box-shadow: var(--shadow-1); }
+.zn-flat .zn-label-code { font-size: 15px; }
+.zn-flat .zn-label-group { font-size: var(--tr-text-xs); }
+.zn-flat .zn-label:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
+
+/* épingle de l'adresse sélectionnée */
+.zn-pin { pointer-events: none; }
+.zn-pin-dot { display: block; width: 16px; height: 16px; margin-bottom: 2px; border: 3px solid var(--tr-surface); border-radius: 50% 50% 50% 0; background: var(--tr-accent); box-shadow: var(--shadow-1); transform: rotate(-45deg); }
+
+/* ---------------------------------------------------------------- fiche */
+.zn-inspector.zn-wide { width: 440px; }
+.zn-insp-sub, .zn-card .aq-insp-sub { display: inline-flex; align-items: center; gap: 6px; }
+.zn-address { margin: 4px 0 0; padding: 4px 8px; border-radius: var(--r-sm); background: var(--tr-accent-soft); font-size: var(--tr-text-xs); font-weight: 500; color: var(--tr-ink); }
+.zn-bars { display: grid; gap: 4px; margin: 4px 0 8px; padding: 0; list-style: none; font-size: var(--tr-text-xs); }
+.zn-bars li { display: grid; grid-template-columns: minmax(0, 1fr) 72px 32px; align-items: center; gap: 8px; }
+.zn-bar-l { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tr-ink-2); }
+.zn-bar { display: block; height: 6px; overflow: hidden; border-radius: 3px; background: var(--tr-line); }
+.zn-bar > span { display: block; height: 100%; background: var(--env-zonage); }
+.zn-bar-n { text-align: right; color: var(--tr-ink); }
+.zn-bar-unknown .zn-bar-l { font-style: italic; }
+.zn-index { margin: 0; font-size: var(--tr-text-sm); color: var(--tr-ink-2); }
+.zn-index .aq-num { font: 600 var(--tr-text-xl) var(--tr-font); font-variant-numeric: tabular-nums; color: var(--tr-ink); }
+.zn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.zn-actions .aq-btn { width: auto; padding: 0 16px; }
+.zn-picking { flex: 1 1 100%; margin: 0; font-size: var(--tr-text-xs); font-weight: 500; color: var(--sev-info-text); }
+
+/* comparaison : deux colonnes compactes, valeurs différentes soulignées */
+.zn-cmp { width: 100%; margin: 8px 0; border-collapse: collapse; font-size: var(--tr-text-xs); table-layout: fixed; }
+.zn-cmp th, .zn-cmp td { padding: 4px 6px; border-bottom: 1px solid var(--tr-line); vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+.zn-cmp thead th { font-size: var(--tr-text-sm); font-weight: 700; color: var(--tr-ink); }
+.zn-cmp thead th:first-child { width: 34%; }
+.zn-cmp tbody th { font-weight: 500; color: var(--tr-ink-2); }
+.zn-cmp td { color: var(--tr-ink); }
+.zn-cmp .zn-diff { font-weight: 600; text-decoration: underline; text-decoration-color: var(--env-zonage); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.zn-close-cmp { width: auto; margin-top: 8px; padding: 0 16px; }

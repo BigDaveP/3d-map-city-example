@@ -16,7 +16,12 @@
  *   SHOT_CL_OPT / SHOT_CL_OPTROUTE / SHOT_CL_GHOST=chemin.png : Collecte à 10:00, comparaison après
  *   l'optimiseur, parcours optimisé tracé, relecture avec le fantôme de la semaine dernière ;
  *   SHOT_CL_BINS / SHOT_CL_SLOW / SHOT_CL_SNOW=chemin.png : Collecte à 10:30, bacs oubliés avec
- *   « Planifier un retour », carte des lenteurs, puis la note de neige à 08:00.
+ *   « Planifier un retour », carte des lenteurs, puis la note de neige à 08:00 ;
+ *   SHOT_ZN_HIC / SHOT_ZN_COMPARE / SHOT_ZN_CLASSIC=chemin.png : Zonage, codes au sol après la
+ *   rotation, comparaison (HTML-in-Canvas), comparaison (classique) ;
+ *   SHOT_ZN_CARD_HIC / SHOT_ZN_CARD_CLASSIC=chemin.png : fiche de la zone d'une adresse, au retour
+ *   de l'Aqueduc.
+ *   ONLY=zonage,routes : ne lance que ces fonctions (noms séparés par des virgules).
  * Chaque page de l'application a son horloge épinglée à 12:00 de la journée de référence
  * (`pin`) : les vérifications ne dépendent pas de l'heure du lancement.
  * Sortie : une ligne OK/ÉCHEC par point de contrôle ; code de sortie 1 si un échec.
@@ -2630,6 +2635,239 @@ async function collecteBins(b: Browser) {
   await ctx2.close();
 }
 
+/**
+ * Zonage (mode `hic` ou `classic`), au cadrage d'ouverture (Centre-ville) : codes au sol (au moins 10,
+ * 12 au plus, aucun doublon dans les étiquettes MapLibre) et hystérésis après une rotation de 10° ;
+ * fiche avec « Ce qui est construit ici » et l'indice ; comparaison (deux colonnes, deux étiquettes au
+ * sol ou deux marqueurs, une différence soulignée) ; filtre de la légende ; démontage vers l'Aqueduc.
+ */
+async function zonage(b: Browser, mode: "hic" | "classic") {
+  const ZN = `/carte/zonage?mode=${mode}`;
+  console.log(`\n== ${ZN} : zones, codes au sol, fiche, comparaison, filtre`);
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}${ZN}`);
+  const ready = await p
+    .waitForFunction(() => (window as any).__territoire?.zonage && (window as any).__territoire.map.getLayer("zn-fill"), null, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("Zonage monté : couches zn-*, pilotage __territoire.zonage", ready);
+  if (!ready) {
+    check("aucune erreur console", errors.length === 0, errors.join(" | "));
+    await ctx.close();
+    return;
+  }
+  const labelState = () =>
+    p.evaluate(() => {
+      const w = window as any;
+      const map = w.__territoire.map;
+      const labels: string[] = w.__territoire.zonage.labels();
+      const L = w.__hicMap?.layer;
+      const keys: string[] = L ? [...L.panels.keys()] : [];
+      const rendered: string[] = map.queryRenderedFeatures({ layers: ["zn-codes"] }).map((f: any) => f.properties.code);
+      return {
+        mode: w.__territoire.store.getState().mode,
+        labels,
+        keys,
+        captured: keys.filter((k) => k.startsWith("zn:") && L.panels.get(k)?.tex).length,
+        rendered: rendered.length,
+        dup: rendered.filter((c) => labels.includes(c)),
+        dom: document.querySelectorAll('[data-panel^="zn:"]').length,
+        markers: document.querySelectorAll(".zn-flat").length,
+      };
+    });
+  if (mode === "hic") {
+    await p
+      .waitForFunction(() => {
+        const w = window as any;
+        const L = w.__hicMap?.layer;
+        const labels: string[] = w.__territoire.zonage.labels();
+        return w.__territoire.store.getState().api === "active" && L && labels.length > 0 && labels.every((c) => L.panels.get(`zn:${c}`)?.tex);
+      }, null, { timeout: 25_000 })
+      .catch(() => {});
+    await p.waitForTimeout(800);
+    const s0 = await labelState();
+    check(
+      "HTML-in-Canvas : 10 à 12 codes au sol zn:* capturés, autant que labels(), aucun en double dans les étiquettes MapLibre",
+      s0.mode === "hic" && s0.labels.length >= 10 && s0.labels.length <= 12 && s0.captured === s0.labels.length && s0.keys.length === s0.labels.length && s0.dup.length === 0 && s0.rendered > 0,
+      JSON.stringify({ ...s0, labels: s0.labels.join(" "), keys: undefined }),
+    );
+    await p.evaluate(() => {
+      const m = (window as any).__territoire.map;
+      m.easeTo({ bearing: m.getBearing() + 10, duration: 600 });
+    });
+    await p.waitForTimeout(1600);
+    const s1 = await labelState();
+    const kept = s0.labels.filter((c) => s1.labels.includes(c)).length;
+    check("rotation de 10° : au moins 10 des codes au sol restent (hystérésis), toujours 12 au plus", kept >= 10 && s1.labels.length <= 12 && s1.dup.length === 0, `${kept} gardés sur ${s0.labels.length} · ${s1.labels.length} affichés`);
+    if (process.env.SHOT_ZN_HIC) {
+      await p.screenshot({ path: process.env.SHOT_ZN_HIC });
+      console.log(`capture : ${process.env.SHOT_ZN_HIC}`);
+    }
+    // clavier : un code au sol est un bouton focusable ; Entrée sélectionne sa zone
+    const code = s1.labels[0];
+    await p.evaluate((c) => document.querySelector<HTMLElement>(`[data-panel="zn:${c}"]`)?.focus(), code);
+    await p.keyboard.press("Enter");
+    await p.waitForTimeout(300);
+    const kb = await p.evaluate(() => ({ selected: (window as any).__territoire.zonage.selected(), tag: document.activeElement?.tagName, panel: (document.activeElement as HTMLElement | null)?.dataset.panel }));
+    check(`clavier : code au sol ${code} focusable (bouton), Entrée sélectionne sa zone`, kb.selected === code && kb.tag === "BUTTON" && kb.panel === `zn:${code}`, JSON.stringify(kb));
+    await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  } else {
+    await p.waitForTimeout(1500);
+    const s0 = await labelState();
+    check("mode classique : codes MapLibre affichés, aucune surface zn:*, aucune inscription HTML", s0.mode === "classic" && s0.rendered > 0 && s0.dom === 0 && s0.labels.length === 0, JSON.stringify({ ...s0, keys: undefined }));
+  }
+
+  // deux zones bien visibles, de groupes différents, hors du panneau (gauche) et de la fiche (droite)
+  const pair = await p.evaluate(() => {
+    const w = window as any;
+    const z = w.__territoire.zonage;
+    const seen = new Map<string, string>();
+    for (const f of w.__territoire.map.queryRenderedFeatures({ layers: ["zn-fill"] })) seen.set(f.properties.code, f.properties.g);
+    const r = w.__territoire.map.getContainer().getBoundingClientRect();
+    const ok = [...seen].filter(([c]) => {
+      const [x, y] = z.point(c);
+      return x > 400 && x < 1040 && y > 160 && y < 620 && w.__territoire.map.queryRenderedFeatures([x - r.left, y - r.top], { layers: ["zn-fill"] })[0]?.properties.code === c;
+    });
+    const a = ok.find(([, g]) => g === "RES") ?? ok[0];
+    const bz = ok.find(([, g]) => a && g !== a[1]);
+    return a && bz ? [a[0], bz[0], a[1]] : null;
+  });
+  check("deux zones cliquables de groupes différents au centre de la vue", !!pair, JSON.stringify(pair));
+  if (!pair) {
+    await ctx.close();
+    return;
+  }
+  const [A, B, groupA] = pair;
+  const clickZone = async (code: string) => {
+    const [x, y] = await p.evaluate((c) => (window as any).__territoire.zonage.point(c), code);
+    await p.mouse.click(x, y);
+    await p.waitForTimeout(400);
+  };
+  await clickZone(A);
+  const card = p.locator('[data-testid="inspector"]');
+  await card.waitFor({ timeout: 5_000 }).catch(() => {});
+  const cardText = await card.innerText().catch(() => "");
+  const sel = await p.evaluate(() => ({ selected: (window as any).__territoire.zonage.selected(), place: (window as any).__territoire.store.getState().place }));
+  check(`clic sur ${A} : fiche avec « Ce qui est construit ici » et « Indice, à vérifier », lieu gardé (place.zone)`, sel.selected === A && cardText.includes(A) && cardText.includes("Ce qui est construit ici") && cardText.includes("Indice, à vérifier") && sel.place?.zone === A, `${JSON.stringify(sel)} · ${cardText.slice(0, 160).replace(/\n/g, " | ")}`);
+
+  // comparaison
+  await card.getByRole("button", { name: "Comparer" }).click();
+  await clickZone(B);
+  await p.locator(".zn-compare").waitFor({ timeout: 5_000 }).catch(() => {});
+  if (mode === "hic") {
+    await p
+      .waitForFunction(() => ["zcmp:A", "zcmp:B"].every((k) => (window as any).__hicMap?.layer?.panels.get(k)?.tex), null, { timeout: 10_000 })
+      .catch(() => {});
+  }
+  const cmp = await p.evaluate(
+    ([a, b]) => {
+      const w = window as any;
+      const L = w.__hicMap?.layer;
+      const filter = JSON.stringify(w.__territoire.map.getFilter("zn-codes"));
+      return {
+        compare: w.__territoire.zonage.compare(),
+        cols: document.querySelectorAll(".zn-compare thead th[data-col]").length,
+        diffs: document.querySelectorAll(".zn-compare .zn-diff").length,
+        underlined: [...document.querySelectorAll<HTMLElement>(".zn-compare .zn-diff")].every((e) => getComputedStyle(e).textDecorationLine.includes("underline")),
+        cards: document.querySelectorAll(".zn-card").length,
+        zcmp: L ? ["zcmp:A", "zcmp:B"].filter((k) => L.panels.get(k)?.tex).length : 0,
+        zcmpText: [...document.querySelectorAll<HTMLElement>('[data-panel^="zcmp:"], .zn-flat .zn-label')].map((e) => e.querySelector(".zn-label-code")?.textContent ?? ""),
+        flat: [...document.querySelectorAll<HTMLElement>(".zn-flat button")].length,
+        excluded: filter.includes(`"${a}"`) && filter.includes(`"${b}"`),
+        surfaces: L ? [...L.panels.keys()].length : 0,
+      };
+    },
+    [A, B],
+  );
+  check(
+    `« Comparer » puis ${B} : deux colonnes, au moins une différence soulignée, une seule vue (pas de fiche en plus)`,
+    JSON.stringify(cmp.compare) === JSON.stringify([A, B]) && cmp.cols === 2 && cmp.diffs >= 1 && cmp.underlined && cmp.cards === 0,
+    JSON.stringify(cmp),
+  );
+  if (mode === "hic")
+    check(
+      "HTML-in-Canvas : étiquettes au sol zcmp:A et zcmp:B (« A · code », « B · code »), codes exclus des étiquettes MapLibre, 12 surfaces au plus",
+      cmp.zcmp === 2 && cmp.zcmpText.join("|") === `A · ${A}|B · ${B}` && cmp.excluded && cmp.surfaces <= 12,
+      JSON.stringify({ zcmp: cmp.zcmp, text: cmp.zcmpText, excluded: cmp.excluded, surfaces: cmp.surfaces }),
+    );
+  else check("mode classique : deux marqueurs de comparaison (boutons) « A · code », « B · code », codes exclus des étiquettes MapLibre", cmp.flat === 2 && cmp.zcmpText.join("|") === `A · ${A}|B · ${B}` && cmp.excluded, JSON.stringify({ flat: cmp.flat, text: cmp.zcmpText, excluded: cmp.excluded }));
+  if (mode === "hic" && process.env.SHOT_ZN_COMPARE) {
+    await p.waitForTimeout(800);
+    await p.screenshot({ path: process.env.SHOT_ZN_COMPARE });
+    console.log(`capture : ${process.env.SHOT_ZN_COMPARE}`);
+  }
+  if (mode === "classic" && process.env.SHOT_ZN_CLASSIC) {
+    await p.screenshot({ path: process.env.SHOT_ZN_CLASSIC });
+    console.log(`capture : ${process.env.SHOT_ZN_CLASSIC}`);
+  }
+  await p.getByRole("button", { name: "Fermer la comparaison" }).click();
+  await p.waitForTimeout(500);
+  const closed = await p.evaluate(() => ({ compare: (window as any).__territoire.zonage.compare(), cards: document.querySelectorAll(".zn-card").length, tables: document.querySelectorAll(".zn-compare").length, zcmp: document.querySelectorAll('[data-panel^="zcmp:"], .zn-flat').length }));
+  check("« Fermer la comparaison » : retour à une fiche, plus d'étiquette de comparaison", closed.compare === null && closed.cards === 1 && closed.tables === 0 && closed.zcmp === 0, JSON.stringify(closed));
+
+  // filtre par groupe d'usage (légende)
+  const entry = p.locator(`.zn-legend button[data-group="${groupA}"]`);
+  await entry.click();
+  await p.waitForTimeout(300);
+  const filt = await p.evaluate(() => ({ filter: (window as any).__territoire.zonage.filter(), opacity: JSON.stringify((window as any).__territoire.map.getPaintProperty("zn-fill", "fill-opacity")) }));
+  check(`légende : « ${groupA} » atténue les autres groupes (0,15), bouton enfoncé`, filt.filter === groupA && filt.opacity.includes(`"${groupA}"`) && filt.opacity.includes("0.15") && (await entry.getAttribute("aria-pressed")) === "true", JSON.stringify(filt));
+  await entry.click();
+  await p.waitForTimeout(300);
+  check("légende : second clic, filtre retiré", (await p.evaluate(() => (window as any).__territoire.zonage.filter())) === null);
+
+  // adresse cherchée dans la barre : lieu commun écrit, sa zone sélectionnée, épingle à l'adresse
+  await p.locator(".aq-search input").fill("225 des Forges");
+  const hit = p.locator('[role="option"]', { hasText: "des Forges" }).first();
+  await hit.waitFor({ timeout: 15_000 }).catch(() => {});
+  await hit.click().catch(() => {});
+  await p.waitForFunction(() => !!(window as any).__territoire.store.getState().place?.mat, null, { timeout: 10_000 }).catch(() => {});
+  await p.waitForTimeout(1500);
+  const addr = await p.evaluate(() => {
+    const w = window as any;
+    return { place: w.__territoire.store.getState().place, selected: w.__territoire.zonage.selected(), focus: w.__territoire.store.getState().focus, pins: document.querySelectorAll(".zn-pin").length, card: document.querySelector('[data-testid="inspector"]')?.textContent ?? "" };
+  });
+  check(
+    "recherche « 225 des Forges » : lieu commun (matricule, zone), zone de l'adresse sélectionnée, épingle, « Adresse sélectionnée » dans la fiche, focus consommé",
+    !!addr.place?.mat && !!addr.place.zone && addr.selected === addr.place.zone && addr.pins === 1 && addr.card.includes("Adresse sélectionnée : 225") && addr.focus === null,
+    JSON.stringify({ ...addr, card: addr.card.slice(0, 80) }),
+  );
+
+  // vers l'Aqueduc : rien du Zonage ne reste
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Aqueduc/ }).click();
+  await p.waitForURL(`**${AQ}**`, { timeout: 10_000 }).catch(() => {});
+  await p.waitForFunction(() => (window as any).__aqueduc && (window as any).__territoire.map.getLayer("aq-pipes"), null, { timeout: 20_000 }).catch(() => {});
+  await p.waitForTimeout(500);
+  const left = await p.evaluate(() => {
+    const w = window as any;
+    const style = w.__territoire.map.getStyle();
+    const L = w.__hicMap?.layer;
+    return {
+      layers: style.layers.filter((l: any) => l.id.startsWith("zn-")).map((l: any) => l.id),
+      sources: Object.keys(style.sources).filter((s) => s.startsWith("zn-")),
+      surfaces: [...(L ? L.panels.keys() : []), ...[...document.querySelectorAll<HTMLElement>("[data-panel]")].map((e) => e.dataset.panel ?? "")].filter((k: string) => k.startsWith("zn:") || k.startsWith("zcmp:")),
+      markers: document.querySelectorAll(".zn-flat, .zn-pin").length,
+      api: !!w.__territoire.zonage,
+    };
+  });
+  check("vers l'Aqueduc : aucune couche ni source zn-*, aucune surface zn:* ni zcmp:*, aucun marqueur, pilotage retiré", left.layers.length === 0 && left.sources.length === 0 && left.surfaces.length === 0 && left.markers === 0 && !left.api, JSON.stringify(left));
+  // retour au Zonage : le lieu gardé (spec 5.4) resélectionne sa zone
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Zonage/ }).click();
+  await p.waitForFunction(() => (window as any).__territoire.zonage?.selected(), null, { timeout: 20_000 }).catch(() => {});
+  const back = await p.evaluate(() => ({ place: (window as any).__territoire.store.getState().place, selected: (window as any).__territoire.zonage?.selected() ?? null, pins: document.querySelectorAll(".zn-pin").length }));
+  check("retour au Zonage : le lieu gardé est là, sa zone sélectionnée, épingle à l'adresse", back.place?.mat === addr.place?.mat && back.selected === addr.place?.zone && back.pins === 1, JSON.stringify(back));
+  if (process.env[`SHOT_ZN_CARD_${mode.toUpperCase()}`]) {
+    await p.waitForTimeout(2500);
+    await p.screenshot({ path: process.env[`SHOT_ZN_CARD_${mode.toUpperCase()}`] });
+    console.log(`capture : ${process.env[`SHOT_ZN_CARD_${mode.toUpperCase()}`]}`);
+  }
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
 /** Comme `legendVisible`, pour le panneau de la Collecte : légende et attributions dans le pied fixe, visibles. */
 async function legendVisibleCl(p: Page) {
   return p.evaluate(() => {
@@ -2646,37 +2884,48 @@ async function legendVisibleCl(p: Page) {
   });
 }
 
+/**
+ * `ONLY=zonage,routes` : ne lance que les fonctions nommées (liste séparée par des virgules) ; sans
+ * ONLY, toutes.
+ */
+const ONLY = new Set((process.env.ONLY ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+async function step<A extends unknown[]>(f: (...args: A) => Promise<void>, ...args: A) {
+  if (ONLY.size === 0 || ONLY.has(f.name)) await f(...args);
+}
+
 const b = await chromium.launch();
 try {
-  await homeWithoutJs(b);
-  await homeJs(b);
-  await aboutPage(b);
-  await ssrWithoutJs(b);
-  await routes();
-  await bellInScene(b);
-  await collecte(b);
-  await collecteLive(b);
-  await collecteOptim(b);
-  await collecteBins(b);
-  await movingHic(b);
-  await deneigement(b, "hic");
-  await deneigement(b, "classic");
-  await meteoDown(b);
-  await snowDay(b);
-  await envSwitch(b);
-  await narrow(b, false);
-  await narrow(b, true);
-  await classic(b);
-  await homeHic(b);
-  await defaultMode(b);
-  await startupError(b);
-  await undergroundHic(b);
-  await scenarioHic(b);
-  await scenarioClassic(b);
-  await appBar(b);
-  await withoutApi();
-  await fallbackNote(b);
-  await benchPage();
+  await step(homeWithoutJs, b);
+  await step(homeJs, b);
+  await step(aboutPage, b);
+  await step(ssrWithoutJs, b);
+  await step(routes);
+  await step(bellInScene, b);
+  await step(collecte, b);
+  await step(collecteLive, b);
+  await step(collecteOptim, b);
+  await step(collecteBins, b);
+  await step(movingHic, b);
+  await step(deneigement, b, "hic");
+  await step(deneigement, b, "classic");
+  await step(zonage, b, "hic");
+  await step(zonage, b, "classic");
+  await step(meteoDown, b);
+  await step(snowDay, b);
+  await step(envSwitch, b);
+  await step(narrow, b, false);
+  await step(narrow, b, true);
+  await step(classic, b);
+  await step(homeHic, b);
+  await step(defaultMode, b);
+  await step(startupError, b);
+  await step(undergroundHic, b);
+  await step(scenarioHic, b);
+  await step(scenarioClassic, b);
+  await step(appBar, b);
+  await step(withoutApi);
+  await step(fallbackNote, b);
+  await step(benchPage);
 } finally {
   await b.close();
 }
