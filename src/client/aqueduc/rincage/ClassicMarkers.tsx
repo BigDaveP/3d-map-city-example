@@ -73,6 +73,7 @@ export function FlushMarkers({ ml, map }: { ml: ML; map: MlMap }) {
     SURFACE_SIZE.valve,
     at ? map.project(at) : null,
     SURFACE_SIZE.crew,
+    { w: map.getCanvas().clientWidth, h: map.getCanvas().clientHeight },
   );
   return (
     <>

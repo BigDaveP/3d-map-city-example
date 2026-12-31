@@ -111,6 +111,8 @@ export function crewLabel(v: CrewView): string {
 
 /** Écart vertical entre deux niveaux d'étiquettes empilées (px CSS). */
 export const STACK_GAP_PX = 4;
+/** Une montée d'empilement n'élargit pas une boîte à l'écran au-delà de ce facteur (P42). */
+export const STACK_GROW_MAX = 1.25;
 
 /** Boîte à l'écran (px) : gauche, haut, droite, bas. */
 export interface ScreenBox {
@@ -127,18 +129,33 @@ export interface ScreenBox {
  * l'étiquette i à ce niveau, telle que la surface y serait dessinée (en HTML-in-Canvas, la perspective
  * agrandit une surface élevée vers la caméra) ; null : hors de l'écran (niveau 0). Si monter d'un niveau
  * ne la remonte pas à l'écran (vue de dessus), ou au-delà de 32 niveaux, elle reste au niveau 0.
+ *
+ * Plafond (P42) : une montée qui élargirait la boîte de plus de `STACK_GROW_MAX` fois sa largeur au
+ * niveau 0 (perspective, caméra peu inclinée), ou qui la pousserait hors de `view` (écran, px) par un
+ * bord que la boîte au niveau 0 ne dépasse pas, la laisse au niveau 0 : vue de loin, des étiquettes qui
+ * se recouvrent valent mieux qu'une fiche démesurée ou hors de l'écran.
  */
-export function stackBoxes(n: number, boxAt: (i: number, level: number) => ScreenBox | null, crewAt: ((level: number) => ScreenBox | null) | null): { levels: number[]; crew: number } {
+export function stackBoxes(
+  n: number,
+  boxAt: (i: number, level: number) => ScreenBox | null,
+  crewAt: ((level: number) => ScreenBox | null) | null,
+  view: { w: number; h: number } | null = null,
+): { levels: number[]; crew: number } {
   const hits = (a: ScreenBox, b: ScreenBox) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const width = (b: ScreenBox) => b.x1 - b.x0;
+  const out = (b: ScreenBox) => (view ? [b.x0 < 0, b.y0 < 0, b.x1 > view.w, b.y1 > view.h] : [false, false, false, false]);
   const placed: ScreenBox[] = [];
   const lowest = (at: (level: number) => ScreenBox | null) => {
     const ground = at(0);
+    const groundOut = ground ? out(ground) : [];
     let prev: ScreenBox | null = null;
     for (let level = 0; level < 32; level++) {
       const b = level ? at(level) : ground;
-      if (!b) return { level: 0, box: ground };
+      if (!b || !ground) return { level: 0, box: ground };
       // un niveau qui ne monte pas à l'écran (vue de dessus : on monte vers la caméra) n'aide pas
       if (prev && b.y1 > prev.y1 - 1) return { level: 0, box: ground };
+      // plafond : trop agrandie par la perspective, ou poussée hors de l'écran
+      if (level && (width(b) > STACK_GROW_MAX * width(ground) || out(b).some((o, k) => o && !groundOut[k]))) return { level: 0, box: ground };
       if (!placed.some((x) => hits(b, x))) return { level, box: b };
       prev = b;
     }
@@ -155,18 +172,19 @@ export function stackBoxes(n: number, boxAt: (i: number, level: number) => Scree
 /**
  * `stackBoxes` pour des boîtes de taille fixe à l'écran (marqueurs DOM du mode classique) : `tags`,
  * points à l'écran (px), le bas de chaque boîte posé sur son point au niveau 0 ; un niveau élève le bas
- * d'une boîte de `size.h + STACK_GAP_PX`.
+ * d'une boîte de `size.h + STACK_GAP_PX`. `view` : l'écran (px), pour le plafond de `stackBoxes`.
  */
 export function stackLevels(
   tags: readonly { x: number; y: number }[],
   size: { w: number; h: number },
   crew: { x: number; y: number } | null,
   card: { w: number; h: number },
+  view: { w: number; h: number } | null = null,
 ): { levels: number[]; crew: number } {
   const step = size.h + STACK_GAP_PX;
   const box = (p: { x: number; y: number }, s: { w: number; h: number }, level: number): ScreenBox => {
     const y1 = p.y - level * step;
     return { x0: p.x - s.w / 2, x1: p.x + s.w / 2, y0: y1 - s.h, y1 };
   };
-  return stackBoxes(tags.length, (i, level) => box(tags[i], size, level), crew ? (level) => box(crew, card, level) : null);
+  return stackBoxes(tags.length, (i, level) => box(tags[i], size, level), crew ? (level) => box(crew, card, level) : null, view);
 }

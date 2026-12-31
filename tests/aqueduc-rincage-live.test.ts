@@ -175,3 +175,65 @@ test("stackBoxes : la boîte de chaque niveau telle qu'elle serait dessinée ; l
   // hors de l'écran (derrière la caméra) : niveau 0, et pas d'obstacle pour les suivantes
   assert.deepEqual(stackBoxes(2, (i, level) => (i === 0 ? null : tagAt(i, level)), null), { levels: [0, 0], crew: 0 });
 });
+
+/**
+ * Caméra à perspective (P42) : écran `VIEW`, focale 800 px, cible au sol au centre de l'écran à 300 m,
+ * inclinée de `pitch` degrés depuis la verticale. Une surface face caméra de w × h px (0,375 m par px au
+ * sol) est posée au point `at` (m), son bas élevé de 14 px plus 30 px par niveau, comme `liftPx`.
+ */
+const VIEW = { w: 1280, h: 800 };
+function billboards(pitch: number) {
+  const th = (pitch * Math.PI) / 180;
+  const D = 300;
+  const F = 800;
+  const M = D / F;
+  const cam = [0, -D * Math.sin(th), D * Math.cos(th)];
+  const fwd = [0, Math.sin(th), -Math.cos(th)];
+  const up = [0, Math.cos(th), Math.sin(th)];
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const screen = (p: number[]): [number, number] | null => {
+    const q = [p[0] - cam[0], p[1] - cam[1], p[2] - cam[2]];
+    const z = dot(q, fwd);
+    return z <= 1 ? null : [VIEW.w / 2 + (F * q[0]) / z, VIEW.h / 2 - (F * dot(q, up)) / z];
+  };
+  return (at: [number, number], size: { w: number; h: number }, level: number) => {
+    const lift = (14 + level * 30) * M;
+    const pts: [number, number][] = [];
+    for (const u of [-size.w / 2, size.w / 2])
+      for (const v of [0, size.h]) {
+        const q = screen([at[0] + u * M, at[1] + v * M * up[1], lift + v * M * up[2]]);
+        if (!q) return null;
+        pts.push(q);
+      }
+    const xs = pts.map((q) => q[0]);
+    const ys = pts.map((q) => q[1]);
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  };
+}
+
+test("stackBoxes (P42) : 7 vannes et un poteau au même point ; aucune montée n'agrandit une boîte de plus de 1,25 fois ni ne la pousse hors de l'écran (niveau 0 sinon)", () => {
+  const tag = { w: 128, h: 26 };
+  const card = { w: 264, h: 118 };
+  const width = (b: { x0: number; x1: number }) => b.x1 - b.x0;
+  const onScreen = (b: { x0: number; y0: number; x1: number; y1: number }) => b.x0 >= 0 && b.y0 >= 0 && b.x1 <= VIEW.w && b.y1 <= VIEW.h;
+  // 10° : vue presque de dessus, monter rapproche de la caméra (670 px de large à la re-revue) ;
+  // 58° (par défaut) au centre ou plus loin : la fiche sortait par le haut (−84 px à la re-revue)
+  for (const [pitch, y] of [[10, 0], [10, 100], [58, 0], [58, 60], [58, 120]] as const) {
+    const box = billboards(pitch);
+    const at: [number, number] = [0, y];
+    const r = stackBoxes(8, (_, level) => box(at, tag, level), (level) => box(at, card, level), VIEW);
+    const all = [...r.levels.map((level) => [tag, level] as const), [card, r.crew] as const];
+    for (const [size, level] of all) {
+      const b = box(at, size, level)!;
+      const b0 = box(at, size, 0)!;
+      assert.ok(width(b) <= 1.25 * width(b0), `${pitch}° y=${y} : ${width(b).toFixed(0)} px au niveau ${level}, ${width(b0).toFixed(0)} px au sol`);
+      assert.ok(onScreen(b), `${pitch}° y=${y} : boîte au niveau ${level} hors de l'écran (haut ${b.y0.toFixed(0)} px)`);
+    }
+  }
+  // à 58° près du centre, l'empilement reste là où il tient : deux étiquettes, puis la fiche au-dessus
+  const box = billboards(58);
+  assert.deepEqual(stackBoxes(2, (_, level) => box([0, 0], tag, level), (level) => box([0, 0], card, level), VIEW), { levels: [0, 1], crew: 2 });
+  // une boîte déjà coupée au sol par un bord ne compte pas comme poussée hors de l'écran par ce bord
+  const low = (_: number, level: number) => ({ x0: 0, y0: 790 - 30 * level, x1: 100, y1: 810 - 30 * level });
+  assert.deepEqual(stackBoxes(2, low, null, VIEW), { levels: [0, 1], crew: 0 });
+});

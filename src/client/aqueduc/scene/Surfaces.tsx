@@ -158,6 +158,7 @@ function layerOptions(ml: ML, map: MlMap, net: NetIndex, flushAt: Map<string, [n
       keys.length,
       (i, level) => flushBox(kindOf(keys[i]), flushAt.get(keys[i])!, level, cam),
       crew ? (level) => flushBox("crew", crew, level, cam) : null,
+      { w: canvas.clientWidth, h: canvas.clientHeight },
     );
     stack = { levels: new Map(keys.map((k, i) => [k, r.levels[i]])), crew: r.crew };
     return stack;
