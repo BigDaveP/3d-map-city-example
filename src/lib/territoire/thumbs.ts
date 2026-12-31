@@ -1,9 +1,9 @@
 /**
  * Vignettes des environnements : captures de la scène 3D (accueil et sélecteur), produites par
  * `npm run thumbs:territoire` (scripts/territoire-thumbs.ts) dans public/territoire : la vue de
- * l'environnement dans un état réel de la journée, avec une légende d'un chiffre. Le Zonage et
- * l'Évaluation gardent pour l'instant le fond de carte de leur secteur, en gris, jusqu'à leurs vraies
- * captures ; leur légende vient déjà des totaux des données de référence (`REF_TOTALS`). Module pur.
+ * l'environnement dans un état réel de la journée, avec une légende d'un chiffre. Le Zonage (codes de
+ * zone posés au sol) et l'Évaluation (unités du rôle colorées) sont de vraies captures, comme les
+ * autres ; leur légende vient des totaux des données de référence (`REF_TOTALS`). Module pur.
  */
 import { COSTS } from "../collecte/costs";
 import type { EnvId } from "./envs";
@@ -49,12 +49,18 @@ export const THUMBS: Record<EnvId, Thumb> = {
     alt: "Vue 3D de quartiers de Trois-Rivières à 10 h : rues du jour colorées selon l'avancement de la collecte, camions simulés et leurs fiches dans la scène",
     caption: `${COSTS.fleet.ordures + COSTS.fleet.recyclage} camions en tournée à 10 h (simulé)`,
   },
-  zonage: { src: "/territoire/mini-zonage.webp", width: W, height: H, alt: "Fond de carte du centre-ville, en gris", caption: `${nf(REF_TOTALS.zones)} zones en vigueur` },
+  zonage: {
+    src: "/territoire/mini-zonage.webp",
+    width: W,
+    height: H,
+    alt: "Vue 3D du centre-ville : zones de zonage colorées selon leur groupe d'usage, codes de zone posés au sol dans la scène, entre les bâtiments",
+    caption: `${nf(REF_TOTALS.zones)} zones en vigueur`,
+  },
   evaluation: {
     src: "/territoire/mini-evaluation.webp",
     width: W,
     height: H,
-    alt: "Fond de carte d'un quartier résidentiel, en gris",
+    alt: "Vue du dessus de Trois-Rivières, de part et d'autre de la rivière Saint-Maurice : les unités du rôle 2026 en points colorés selon la valeur au mètre carré de terrain, bleu pâle à la campagne, bleu foncé dans les quartiers denses",
     caption: `${nf(REF_TOTALS.units)} unités du rôle 2026`,
   },
 };

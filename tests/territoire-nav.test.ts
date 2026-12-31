@@ -5,7 +5,32 @@ import { test } from "node:test";
 import { originTrialMeta } from "../src/lib/origin-trial";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import { aqueducAlerts, deneigementAlerts } from "../src/lib/territoire/alerts";
-import { ADDRESSES_ATTRIBUTION, ATTRIBUTIONS, COLLECTE_CONSTANTS, COLLECTE_SIMULATED, DEMO_CONSTANTS, NON_OFFICIAL, REALITY, ROADS_ATTRIBUTION, ROLE_ATTRIBUTION, SOURCES, VISIT_CREDITS, ZONAGE_ATTRIBUTION } from "../src/lib/territoire/about";
+import {
+  ADDRESSES_ATTRIBUTION,
+  ATTRIBUTIONS,
+  COLLECTE_CONSTANTS,
+  COLLECTE_SIMULATED,
+  COMPATIBLE_TABLE,
+  DEMO_CONSTANTS,
+  FLUSH_VALVES_NOTE,
+  NON_OFFICIAL,
+  REALITY,
+  REF_ATTRIBUTIONS,
+  REF_CONSTANTS,
+  REF_LIMITS,
+  RINCAGE_CREDIT,
+  ROADS_ATTRIBUTION,
+  ROLE_ATTRIBUTION,
+  SOURCES,
+  VISIT_CREDITS,
+  ZONAGE_ATTRIBUTION,
+} from "../src/lib/territoire/about";
+import { RINCAGE } from "../src/lib/aqueduc/rincage";
+import { DEMO_RATES } from "../src/lib/evaluation/aggregate";
+import { COMPATIBLE } from "../src/lib/zonage/usage";
+import { CIRCLE, EVALUATION_CAMERA } from "../src/client/territoire/modules/evaluation/state";
+import { CLASSES } from "../src/client/territoire/modules/evaluation/layers";
+import { ZONAGE_CAMERA } from "../src/client/territoire/modules/zonage/state";
 import { moneyShort } from "../src/lib/evaluation/aggregate";
 import { atHour, DAY_TIMES, type EnvAction } from "../src/lib/territoire/day";
 import { ENV_IDS, ENVS } from "../src/lib/territoire/envs";
@@ -240,9 +265,126 @@ test("résumé sans JavaScript de l'Évaluation : valeur totale, unités, répar
   assert.doesNotMatch(html, /À venir|NaN|undefined/);
 });
 
-test("À propos : attributions du zonage et du rôle (P4)", () => {
+test("À propos : attributions du zonage et du rôle (P4), le rôle publié sur Données Québec comme le dit data/evaluation/SOURCE.md", () => {
   assert.equal(ZONAGE_ATTRIBUTION, "Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0");
-  assert.equal(ROLE_ATTRIBUTION, "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, CC-BY 4.0");
+  assert.equal(ROLE_ATTRIBUTION, "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0");
+  assert.ok(readFileSync("data/evaluation/SOURCE.md", "utf8").includes(`attribution : « ${ROLE_ATTRIBUTION} »`));
+  assert.ok(readFileSync("data/zonage/SOURCE.md", "utf8").includes(`attribution : « ${ZONAGE_ATTRIBUTION} »`));
+  // affichées dans la démo (Zonage, Évaluation, rinçage) : listées dans « À propos »
+  assert.deepEqual([...REF_ATTRIBUTIONS], [ZONAGE_ATTRIBUTION, ROLE_ATTRIBUTION, RINCAGE_CREDIT]);
+});
+
+test("À propos (lot 2b) : sources du zonage, du rôle, des vannes, des poteaux et des quartiers, chacune avec sa page Données Québec et CC-BY 4.0", () => {
+  for (const [name, href] of [
+    ["Zonage", "https://www.donneesquebec.ca/recherche/dataset/zonage-v3r"],
+    ["Rôle d'évaluation foncière", "https://www.donneesquebec.ca/recherche/dataset/roles-d-evaluation-fonciere-du-quebec"],
+    ["Vannes de réseau", "https://www.donneesquebec.ca/recherche/dataset/vanne-reseau-v3r"],
+    ["Poteaux d'incendie", "https://www.donneesquebec.ca/recherche/dataset/poteaux-incendie-v3r"],
+    ["Quartiers", "https://www.donneesquebec.ca/recherche/dataset/quartier-nom-populaire-v3r"],
+  ]) {
+    const s = SOURCES.find((x) => x.dataset.startsWith(name));
+    assert.ok(s, name);
+    assert.equal(s.href, href, name);
+    assert.equal(s.licence, "CC-BY 4.0", name);
+  }
+  assert.equal(SOURCES.find((x) => x.dataset.startsWith("Rôle"))!.publisher, "Ministère des Affaires municipales et de l'Habitation");
+  // le RQA sert aussi au compte des adresses touchées par un rinçage
+  assert.match(SOURCES.find((x) => x.dataset.includes("Référentiel québécois des adresses"))!.use, /rinçage/);
+});
+
+test("À propos (lot 2b) : réel et simulé du Zonage et de l'Évaluation avec les vrais comptes, plus de « à venir »", () => {
+  const nf = (n: number) => n.toLocaleString("fr-CA");
+  assert.ok(REALITY.zonage.real.includes(`${nf(REF_TOTALS.zones)} zones`), REALITY.zonage.real);
+  assert.ok(REALITY.evaluation.real.includes(`${nf(REF_TOTALS.units)} unités`), REALITY.evaluation.real);
+  assert.match(REALITY.evaluation.real, /caviardé/);
+  assert.match(REALITY.zonage.simulated, /indice d'usage/i);
+  assert.match(REALITY.evaluation.simulated, /taux de démo/);
+  assert.match(REALITY.aqueduc.real, /vannes et les poteaux d'incendie/);
+  for (const r of Object.values(REALITY)) assert.doesNotMatch(`${r.real} ${r.simulated}`, /à venir|1 666/i);
+});
+
+test("À propos (lot 2b) : la phrase des vannes réelles et simulées, mot pour mot (spec 5.3)", () => {
+  assert.equal(
+    FLUSH_VALVES_NOTE,
+    "Le scénario de bris garde ses vannes simulées ; les vannes et poteaux réels de la Ville servent seulement au rinçage, et le contrôle de chevauchement compare des conduites.",
+  );
+});
+
+test("À propos (lot 2b) : chaque constante épinglée du plan, avec sa valeur et son statut", () => {
+  const find = (env: string, re: RegExp) => {
+    const c = REF_CONSTANTS.find((x) => x.env === env && re.test(x.label));
+    assert.ok(c, `${env} ${re}`);
+    assert.ok(c.status, `${env} ${re} : statut`);
+    return c;
+  };
+  // zonage : simplification, codes au sol, étiquettes MapLibre, familles neutres, seuil de l'indice, caméra
+  assert.match(find("zonage", /Simplification/).value, /1,5 m/);
+  const labels = find("zonage", /Codes au sol/).value;
+  for (const w of ["12", "0,8", "40 px", "140 px", "500 ms"]) assert.ok(labels.includes(w), w);
+  assert.match(find("zonage", /Orientation des codes/).value, /45°/);
+  assert.match(find("zonage", /Étiquettes MapLibre/).value, /zoom 13.*zoom 14/);
+  assert.match(find("zonage", /neutres/).value, /4 et 9/);
+  assert.match(find("zonage", /Indice d'usage/).value, /5 unités/);
+  assert.ok(find("zonage", /Caméra d'arrivée/).value.includes(`zoom ${ZONAGE_CAMERA.zoom}`) && find("zonage", /Caméra d'arrivée/).value.includes(`${ZONAGE_CAMERA.pitch}°`));
+  // évaluation : couleurs, cercle, taux de démo, résiduel, caméra
+  const colors = find("evaluation", /Couleurs/).value;
+  assert.ok(colors.includes(`${CLASSES} classes`) && colors.includes("1,5 px") && colors.includes("7 px") && colors.includes("gris"), colors);
+  const circle = find("evaluation", /Cercle au clavier/).value;
+  for (const n of [CIRCLE.radiusM, CIRCLE.min, CIRCLE.max, CIRCLE.step]) assert.ok(circle.includes(`${n.toLocaleString("fr-CA")} m`), `${circle} : ${n}`);
+  const rates = find("evaluation", /Taux/);
+  assert.ok(rates.value.includes(DEMO_RATES.residuel.toFixed(2).replace(".", ",")) && rates.value.includes(DEMO_RATES.nonResidentiel.toFixed(2).replace(".", ",")), rates.value);
+  assert.equal(rates.status, "taux de démo");
+  assert.match(find("evaluation", /non résidentiel/).value, /famille CUBF 1/);
+  assert.ok(find("evaluation", /Caméra d'arrivée/).value.includes(`zoom ${String(EVALUATION_CAMERA.zoom).replace(".", ",")}`));
+  // rinçage : chaque valeur de RINCAGE, « valeur de démo »
+  const r = REF_CONSTANTS.filter((x) => x.env === "rincage");
+  const all = r.map((x) => `${x.label} ${x.value}`).join(" | ");
+  for (const v of [
+    `${String(RINCAGE.targetVelocity).replace(".", ",")} m/s`,
+    `${RINCAGE.volumes} volumes`,
+    `${RINCAGE.hydrantMaxLs} L/s`,
+    `${RINCAGE.setupMin} min`,
+    `${RINCAGE.travelMin} min`,
+    `${RINCAGE.trancheHours} h`,
+    `${String(RINCAGE.feedVelocityMax).replace(".", ",")} m/s`,
+    `${RINCAGE.valveSearchM} m`,
+    `${RINCAGE.noticeAfterH} h après la fin`,
+  ])
+    assert.ok(all.includes(v), v);
+  assert.ok(r.filter((x) => /Vitesse cible|Volumes|Débit maximal|Préparation|Baisse de pression/.test(x.label)).every((x) => x.status === "valeur de démo"));
+  // et les constantes du rinçage hors de RINCAGE (P18)
+  assert.match(find("rincage", /Adresses touchées/).value, /40 m/);
+  assert.match(find("rincage", /Heure de départ proposée/).value, /8 h.*23 h/);
+  assert.match(find("rincage", /Chevauchement/).value, /14 h 00 à 18 h 43.*18 h 45/);
+  const season = find("rincage", /Saison/);
+  assert.match(season.value, /mai à octobre/);
+  assert.equal(season.status, "artifice de démo");
+});
+
+test("À propos (lot 2b) : les valeurs recopiées des modules de la carte sont celles du code", () => {
+  const src = (f: string) => readFileSync(f, "utf8");
+  const scene = src("src/client/territoire/modules/zonage/Scene.tsx");
+  for (const [k, v] of [["LABEL_MAX", 12], ["LABEL_MARGIN", 40], ["LABEL_MIN_BOX", 140], ["LABEL_EVERY_MS", 500]] as const) assert.match(scene, new RegExp(`export const ${k} = ${v};`), k);
+  assert.match(scene, /Math\.round\(bearing \/ 45\) \* 45/);
+  assert.match(src("src/lib/zonage/labels.ts"), /max = 12, bonus = 0\.8\)/);
+  const zl = src("src/client/territoire/modules/zonage/layers.ts");
+  assert.ok(zl.includes("minzoom: 13") && zl.includes("minzoom: 14"));
+  assert.match(src("src/client/territoire/modules/evaluation/layers.ts"), /\["interpolate", \["linear"\], \["zoom"\], 11, 1\.5, 17, 7\]/);
+  assert.deepEqual(CIRCLE, { radiusM: 500, min: 100, max: 3000, step: 100 });
+  assert.equal(CLASSES, 7);
+  assert.deepEqual([ZONAGE_CAMERA.zoom, ZONAGE_CAMERA.pitch, EVALUATION_CAMERA.zoom, EVALUATION_CAMERA.pitch], [16, 50, 10.6, 0]);
+});
+
+test("À propos (lot 2b) : table CUBF × groupe d'usage, une ligne par groupe, marquée approximative", () => {
+  assert.equal(COMPATIBLE_TABLE.length, Object.keys(COMPATIBLE).length);
+  const res = COMPATIBLE_TABLE.find((x) => x.group === "RES")!;
+  assert.match(res.families, /1 Résidentiel/);
+  assert.match(COMPATIBLE_TABLE.find((x) => x.group === "ZTP")!.families, /Aucune/);
+});
+
+test("À propos (lot 2b) : limites connues (couverture du rinçage, vannes à plus de 150 m, étiquettes, bâtiment à 0, indice)", () => {
+  const all = REF_LIMITS.join(" ");
+  for (const w of ["18 km sur 29 km", "sans poteau d'incendie en aval", "150 m", "se chevaucher", "Aucun bâtiment au rôle", "à vérifier", "moins de 5 unités"]) assert.ok(all.includes(w), w);
 });
 
 test("À propos : phrase « non officielle » mot pour mot, quatre attributions, sources avec licence et lien", () => {
@@ -253,7 +395,7 @@ test("À propos : phrase « non officielle » mot pour mot, quatre attributions,
     "Météo : Environnement et Changement climatique Canada (Licence du gouvernement ouvert – Canada)",
     "Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap",
   ]);
-  assert.equal(SOURCES.length, 6);
+  assert.equal(SOURCES.length, 11);
   for (const s of SOURCES) assert.ok(s.publisher && s.licence && s.href.startsWith("https://") && s.licenceHref.startsWith("https://"), s.dataset);
   assert.deepEqual(Object.keys(REALITY), Object.keys(ENVS));
   for (const t of [DAY_TIMES.defaultDecisionAt, DAY_TIMES.decisionDeadline, DAY_TIMES.banStart]) assert.ok(DEMO_CONSTANTS.some((c) => c.value === t), t);
@@ -280,9 +422,9 @@ test("À propos : sources, simulations et constantes de la Collecte", () => {
   assert.ok(DEMO_CONSTANTS.some((c) => c.value === DAY_TIMES.collecteStart));
 });
 
-test("vidéo de la visite : les crédits contiennent les six attributions (dont AQréseau et RQA) et les trois mentions de simulation", () => {
+test("vidéo de la visite : les crédits contiennent les attributions (dont AQréseau, RQA, zonage, rôle, vannes et poteaux) et les mentions de simulation", () => {
   const all = VISIT_CREDITS.join(" · ");
-  for (const a of [...ATTRIBUTIONS, ROADS_ATTRIBUTION, ADDRESSES_ATTRIBUTION]) assert.ok(all.includes(a), a);
+  for (const a of [...ATTRIBUTIONS, ROADS_ATTRIBUTION, ADDRESSES_ATTRIBUTION, ...REF_ATTRIBUTIONS]) assert.ok(all.includes(a), a);
   assert.match(all, /Capteurs, mesures et incidents : simulation/);
   assert.match(all, /Feux, ressources et avancement : simulation/);
   assert.match(all, /Camions, tournées et bacs : simulation/);

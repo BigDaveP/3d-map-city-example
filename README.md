@@ -6,21 +6,23 @@
 
 Un outil de gestion du territoire municipal, côté administration : une même scène 3D de
 Trois-Rivières où chaque service de la ville est un **environnement**. Le gestionnaire voit les
-alertes en arrivant, entre dans un environnement, fait une opération (isoler un bris, décréter une
-interdiction de stationner, planifier le retour d'un camion de collecte), puis passe à un autre
+alertes en arrivant, entre dans un environnement, fait une opération (isoler un bris, planifier le
+rinçage d'un secteur, décréter une interdiction de stationner, planifier le retour d'un camion de
+collecte, comparer deux zones, dessiner un secteur pour sa valeur foncière), puis passe à un autre
 environnement sans que la carte se recharge.
 
 C'est surtout une démonstration de l'API expérimentale **HTML-in-Canvas** (Chrome/Edge) dans un
 vrai contexte de gestion : du vrai HTML (boutons, focus clavier, noms pour les lecteurs d'écran)
-dessiné **dans** la scène WebGL, posé au sol ou accroché à un camion qui roule, masqué par les
-bâtiments, et présent dans les vidéos exportées. Sans l'API, tout reste utilisable en mode classique
+dessiné **dans** la scène WebGL, posé au sol (codes de zone, secteurs) ou accroché à un camion ou
+à une équipe qui roule, masqué par les bâtiments, et présent dans les vidéos exportées. Sans l'API, tout reste utilisable en mode classique
 (étiquettes DOM plates).
 
 ![Déneigement à 23 h 30 : les zones A et B en vigueur, marquages posés au sol dans la scène](docs/territoire/deneigement-2330-hic.png)
 
 Bilan des possibilités, environnement par environnement : **[CAPABILITIES.md](CAPABILITIES.md)**.
-Règles d'emploi de l'API : **[RULES.md](RULES.md)**. Vidéo de la visite (19 s, accueil → Aqueduc →
-Déneigement → Collecte) : [`public/territoire/visite-hic.webm`](public/territoire/visite-hic.webm).
+Règles d'emploi de l'API : **[RULES.md](RULES.md)**. Vidéo de la visite (22 s, accueil → Aqueduc →
+Déneigement → Collecte → Zonage → Évaluation → rinçage) :
+[`public/territoire/visite-hic.webm`](public/territoire/visite-hic.webm).
 
 ## Pages
 
@@ -30,25 +32,30 @@ Déneigement → Collecte) : [`public/territoire/visite-hic.webm`](public/territ
 | `/carte/aqueduc` | Vue 3D de l'environnement Aqueduc |
 | `/carte/deneigement` | Vue 3D de l'environnement Déneigement |
 | `/carte/collecte` | Vue 3D de l'environnement Collecte |
-| `/a-propos` | Démo non officielle, sources et licences, réel et simulé, crédits |
+| `/carte/zonage` | Vue 3D de l'environnement Zonage |
+| `/carte/evaluation` | Vue de l'environnement Évaluation foncière |
+| `/a-propos` | Démo non officielle, sources et licences, réel et simulé, constantes de démo, limites connues, crédits |
 | `/bench` | Banc de mesures classique vs HTML-in-Canvas (lien discret depuis « À propos ») |
 
 Les vues `/carte/*` partagent une seule scène MapLibre : le sélecteur d'environnement (en bas à
 gauche) fait voler la caméra, remplace les couches et les inscriptions, et met l'URL à jour, sans
 recharger la carte. Le mode se force par `?mode=classic` ou `?mode=hic`.
 
+**Rendu.** Les pages sont rendues par le serveur à chaque requête : le layout racine est dynamique
+(`force-dynamic`), parce qu'il ajoute le jeton d'Origin Trial lu à l'exécution : aucune page n'est
+prérendue au build. Les données versionnées passent par des API statiques (`force-static`, générées
+au build), servies avec `cache-control: public, max-age=86400` sous une adresse marquée de leur
+empreinte (`?v=`) ; la météo, la série et le flux de l'aqueduc restent dynamiques.
+
 ## Les cinq environnements
 
 | Environnement | Lot | Ce qu'on y fait | Réel | Simulé |
 |---|---|---|---|---|
-| **Aqueduc** | 1 | Pressions, qualité, âge, rinçage ; scénario guidé du bris de 14 h (coupe sous la rue, vannes à fermer) ; vue souterraine | Tracé des 24 137 conduites | Capteurs, mesures, secteurs, adresses, débits, bris |
+| **Aqueduc** | 1, 2b | Pressions, qualité, âge, rinçage ; scénario guidé du bris de 14 h (coupe sous la rue, vannes à fermer) ; vue souterraine ; planifier le rinçage unidirectionnel d'un secteur (journée de la campagne, heure de départ) et suivre l'équipe d'étape en étape, vannes fermées et poteau ouvert dans la scène | Tracé des 24 137 conduites ; pour le rinçage, les vannes et les poteaux d'incendie de la Ville et les adresses du RQA | Capteurs, mesures, secteurs, adresses, débits, bris (et ses vannes) ; durées, volumes, débits et baisses de pression du rinçage (règles de démo) |
 | **Déneigement** | 1 | Décider l'interdiction de stationner de la nuit par zone (cocher, décider) ; assigner des ressources ; suivre l'avancement | Les 3 zones de stationnement de nuit ; la prévision d'ECCC quand elle annonce de la neige | Feux d'interdiction (inspirés du système de la Ville de Québec), ressources, avancement, neige quand la prévision réelle n'en annonce pas assez |
 | **Collecte** | 2a | Suivre les camions de la journée sur les vraies rues, chacun avec sa fiche dans la scène ; ouvrir la fiche d'une tournée (cette semaine et les 8 précédentes) ; optimiser un parcours (heuristique dans un Web Worker) et le comparer au parcours planifié ; rejouer une tournée contre un fantôme ; planifier le retour d'un camion pour un bac oublié ; voir une tournée en retard après une panne ; carte des lenteurs ; carburant et CO₂ estimés ; collecte ralentie le matin après une nuit d'interdiction | Réseau routier (AQréseau) et adresses (RQA) de Trois-Rivières | Camions, secteurs, tournées, parcours, aléas de chaque semaine (dont de rares pannes), bacs par côté de rue (estimés à partir des adresses), bacs oubliés (signalements 311), garage et site de dépôt |
-| **Zonage** | 2b | **À venir** | | |
-| **Évaluation foncière** | 2b | **À venir** | | |
-
-Zonage et Évaluation forment le lot 2b : ils figurent à l'accueil et dans le sélecteur, marqués
-« À venir » et inactifs (`/carte/zonage` ramène à l'accueil).
+| **Zonage** | 2b | Voir les zones par groupe d'usage, leurs codes posés au sol entre les bâtiments ; ouvrir la fiche d'une zone (ce qui y est construit, indice d'usage « à vérifier ») ; comparer deux zones ; chercher un code | Les 1 665 zones de la Ville ; le rôle 2026 pour ce qui y est construit | Rien : l'indice d'usage est calculé (table CUBF × groupe approximative) |
+| **Évaluation foncière** | 2b | Colorer les 52 147 unités du rôle (valeur au m² de terrain, valeur totale, année) ; ouvrir la fiche d'une unité, sa valeur posée sur elle dans la scène ; dessiner un secteur ou un cercle autour du centre : unités, valeur, recettes estimées | Rôle d'évaluation foncière 2026 (MAMH), caviardé ; quartiers de la Ville | Rien : les recettes sont estimées aux taux de démo, sans catégories ni exemptions |
 
 ![Collecte à 10 h : les camions sur les vraies rues, chacun suivi par sa fiche HTML dans la scène](docs/territoire/collecte-1000-hic.png)
 
@@ -77,7 +84,8 @@ npm run dev
 
 Ouvrir <http://localhost:3000/> : HTML-in-Canvas si le navigateur l'active, sinon mode classique.
 Aucune base de données ni clé n'est nécessaire. Les conduites, les zones, les feux simulés, les rues
-et les tournées de la collecte sont versionnés dans `data/`. Le serveur appelle en direct la météo d'Environnement Canada ; le
+et les tournées de la collecte, les zones de zonage, les unités du rôle, les vannes et les poteaux sont
+versionnés dans `data/`. Le serveur appelle en direct la météo d'Environnement Canada ; le
 navigateur charge les tuiles OpenFreeMap. Sans JavaScript, l'accueil et chaque vue 3D affichent un
 résumé rendu par le serveur.
 
@@ -93,6 +101,11 @@ en vidéo » (la vidéo de la visite) et « Comment l'activer ».
 | Météo de la ville (citypageweather) | Environnement et Changement climatique Canada | [Licence du gouvernement ouvert – Canada](https://ouvert.canada.ca/fr/licence-du-gouvernement-ouvert-canada) | Conditions, prévision et neige des 36 h à venir (accueil, Déneigement) | [API GéoMet](https://api.weather.gc.ca/collections/citypageweather-realtime), appelée en direct par le serveur, **sans clé API**, cache de 30 min (un échec est gardé 90 s, les appels simultanés partagent une requête) ; en cas de panne, la dernière prévision reçue, marquée comme telle, sinon « Météo indisponible » et la neige simulée |
 | Réseau routier AQréseau (Adresses Québec) | Ministère des Ressources naturelles et des Forêts | CC-BY 4.0 | Rues, classes et noms de rue de la Collecte (6 716 arêtes) | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/adresses-quebec), extrait le 7 déc. 2026 : [data/collecte/SOURCE.md](data/collecte/SOURCE.md) |
 | Référentiel québécois des adresses (RQA) | Ministère des Ressources naturelles et des Forêts | CC-BY 4.0 | Adresses de Trois-Rivières, d'où la Collecte estime les bacs de chaque côté de rue | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/referentiel-quebecois-des-adresses), extrait le 7 déc. 2026 : [data/collecte/SOURCE.md](data/collecte/SOURCE.md) |
+| Zonage | Ville de Trois-Rivières | CC-BY 4.0 | Les 1 665 zones et leur groupe d'usage (Zonage) | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/zonage-v3r) : [data/zonage/SOURCE.md](data/zonage/SOURCE.md) |
+| Rôle d'évaluation foncière du Québec, géoréférencé 2026 | Ministère des Affaires municipales et de l'Habitation | CC-BY 4.0 | Les 52 147 unités de Trois-Rivières (Évaluation ; ce qui est construit dans chaque zone). Rôle caviardé : aucun propriétaire, et la licence interdit la réidentification | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/roles-d-evaluation-fonciere-du-quebec), archive de 573 Mo : [data/evaluation/SOURCE.md](data/evaluation/SOURCE.md) |
+| Vannes de réseau | Ville de Trois-Rivières | CC-BY 4.0 | Vannes fermées par le rinçage (Aqueduc). Le scénario du bris garde ses vannes simulées | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/vanne-reseau-v3r) : [data/aqueduc/SOURCE.md](data/aqueduc/SOURCE.md) |
+| Poteaux d'incendie | Ville de Trois-Rivières | CC-BY 4.0 | Poteaux ouverts par le rinçage (Aqueduc) | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/poteaux-incendie-v3r) : [data/aqueduc/SOURCE.md](data/aqueduc/SOURCE.md) |
+| Quartiers (nom populaire) | Ville de Trois-Rivières | CC-BY 4.0 | Quartier de chaque unité du rôle (recherche, fiche) | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/quartier-nom-populaire-v3r) : [data/zonage/SOURCE.md](data/zonage/SOURCE.md) |
 | Fond de carte (style « liberty ») | OpenFreeMap, OpenMapTiles, contributeurs OpenStreetMap | ODbL (données OSM) | Rues, bâtiments 3D, noms de lieux | [openfreemap.org](https://openfreemap.org) |
 
 L'attribution est affichée partout où les données apparaissent : contrôle d'attribution de la
@@ -104,6 +117,9 @@ DOM, absent du canvas enregistré) :
 - « Zones de stationnement de nuit : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 » ;
 - « Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0 » ;
 - « Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0 » ;
+- « Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 » ;
+- « Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0 » ;
+- « Vannes et poteaux : Ville de Trois-Rivières » (rinçage) ;
 - « Météo : Environnement et Changement climatique Canada (Licence du gouvernement ouvert – Canada) » ;
 - « Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap ».
 
@@ -127,8 +143,14 @@ secteurs, les tournées et leurs parcours, les aléas de chaque semaine (rues fe
 ralentissements, heure de la pause prévue, pannes), les bacs par côté de rue (estimés à partir des
 adresses), les signalements de bacs oubliés, le garage et le site de dépôt ; aucun jeu ouvert de
 collecte n'a été trouvé. Les
-constantes (vitesses, temps d'arrêt, capacités, carburant, CO₂) sont dans « À propos ». Pour toute la
-ville : l'horloge et le déroulé de la journée scénarisée, rejoué chaque jour, collecte comprise.
+constantes (vitesses, temps d'arrêt, capacités, carburant, CO₂) sont dans « À propos ». Dans le Zonage
+et l'Évaluation, rien n'est simulé : l'indice d'usage, les agrégats et les recettes sont calculés et
+nommés comme tels (« indice, à vérifier », « estimé », « taux de démo »). Dans le rinçage, la séquence
+est calculée sur les vraies conduites, vannes et poteaux ; ses durées, volumes, débits et baisses de
+pression sont des valeurs de démo. Le scénario de bris garde ses vannes simulées ; les vannes et poteaux
+réels de la Ville servent seulement au rinçage, et le contrôle de chevauchement compare des conduites.
+Toutes ces constantes sont dans « À propos ». Pour toute la ville : l'horloge et le déroulé de la
+journée scénarisée, rejoué chaque jour, collecte comprise.
 
 ## Commandes
 
@@ -148,8 +170,9 @@ npx next start -p 3300
 | `npm run territoire:data` | Retélécharge les zones de stationnement de nuit, régénère les feux simulés et réécrit `data/territoire/` (dont `SOURCE.md`). Inutile pour lancer la démo. |
 | `npm run aqueduc:data` | Retélécharge les conduites et réécrit `data/aqueduc/trois-rivieres.json` et `SOURCE.md` (la section des seuils est conservée). Inutile pour lancer la démo. |
 | `npm run collecte:data` | Télécharge AQréseau et le RQA (80 Mo et 1 Go, gardés hors du dépôt dans `COLLECTE_CACHE`), puis réécrit `data/collecte/` : rues et bacs estimés (`rues.json`), zone de nuit de chaque rue, secteurs, parcours, historique (`tournees.json`), résumé lu par les alertes (`resume.json`) et `SOURCE.md`. Une étape seule : `npm run collecte:data -- tournees` (étapes `rues`, `zones`, `secteurs`, `tournees`). Inutile pour lancer la démo. Les navigateurs gardent ces fichiers un jour, sous une adresse marquée de leur empreinte (`?v=`, calculée au démarrage par `next.config.ts`) : après une régénération, relancez `next dev` (ou refaites `npm run build`) pour en obtenir une nouvelle. |
-| `npm run thumbs:territoire` | Régénère les cinq vignettes de l'accueil (`public/territoire/mini-*.webp`), vraies captures de la scène. |
-| `npm run proofs:territoire` | Régénère les preuves : `docs/territoire/` (accueil, Aqueduc, Déneigement à 23 h 30, fiche de zone, passage d'un environnement à l'autre, Collecte : camions et fiches, fiche masquée par un immeuble, optimiseur, course fantôme, bacs oubliés, carte des lenteurs ; sans l'API, images de la vidéo, `proofs.json`), la vidéo de la visite `public/territoire/visite-hic.webm`, et les preuves détaillées de l'Aqueduc dans `docs/aqueduc/`. Environ 10 min (6 min pour `ONLY=territoire`) ; demande `ffmpeg` et `ffprobe`. `ONLY=territoire` ou `ONLY=aqueduc` pour une seule série. `proofs:aqueduc` en est l'alias. |
+| `npm run reference:data` | Prépare les données du lot 2b, par étapes : `zonage` (zones simplifiées, `data/zonage/zones.json`), `evaluation` (unités du rôle 2026 de Trois-Rivières et index de la recherche, `data/evaluation/`), `rincage` (vannes, poteaux et adresses du RQA par conduite, `data/aqueduc/rincage.json`), `agregats` (ce qui est construit dans chaque zone et son indice d'usage, `data/zonage/construit.json`) ; chacune réécrit son `SOURCE.md`. Une partie : `npm run reference:data -- zonage evaluation` (dans l'ordre donné). Les sources sont téléchargées une fois dans `COLLECTE_CACHE`, hors du dépôt : le rôle géoréférencé du Québec est une archive de **573 Mo** (GeoPackage de 2,8 Go), le RQA 1 Go. Comme pour la Collecte, relancez `next dev` ou refaites `npm run build` après une régénération : l'empreinte `?v=` change. Inutile pour lancer la démo. |
+| `npm run thumbs:territoire` | Régénère les cinq vignettes de l'accueil (`public/territoire/mini-*.webp`), vraies captures de la scène à une densité de 2 (Zonage : codes au sol en HTML-in-Canvas ; Évaluation : unités colorées). `ONLY=zonage,evaluation` pour certaines seulement. |
+| `npm run proofs:territoire` | Régénère les preuves : `docs/territoire/` (accueil, Aqueduc, Déneigement à 23 h 30, fiche de zone, passage d'un environnement à l'autre, Collecte : camions et fiches, fiche masquée par un immeuble, optimiseur, course fantôme, bacs oubliés, carte des lenteurs ; lot 2b à une densité de 2 : codes de zone masqués par un bâtiment, comparaison de deux zones, valeur d'une unité, secteur dessiné, rinçage planifié, équipe de rinçage ; sans l'API, images de la vidéo, `proofs.json`), la vidéo de la visite `public/territoire/visite-hic.webm`, et les preuves détaillées de l'Aqueduc dans `docs/aqueduc/`. Environ 15 min (10 min pour `ONLY=territoire`) ; demande `ffmpeg` et `ffprobe`. `ONLY=territoire` ou `ONLY=aqueduc` pour une seule série ; `STEPS=zonage,evaluation,rincage,visite…` pour quelques preuves, sans réécrire `proofs.json`. `proofs:aqueduc` en est l'alias. |
 | `npm run bench:aqueduc` | Banc classique vs HTML-in-Canvas de l'environnement Aqueduc (20, 60, 120 étiquettes ; rotation, caméra immobile, scénario ; vue souterraine). Écrit `bench/results/aqueduc.csv` et `aqueduc-meta.json`, affichés sur `/bench`. Environ 12 min. Variables : `REPEAT`, `TAGS`, `MODES`, `SCALE`, `UNDERGROUND=0`. |
 | `npm run bench:aqueduc -- --quick` | Essai rapide du banc (une configuration par mode, phases courtes, environ 40 s) ; écrit dans le dossier temporaire du système, jamais dans `bench/results/`. |
 
@@ -172,12 +195,20 @@ Vérification de bout en bout (Chromium de Playwright) contre un serveur de prod
 avec et sans JavaScript, cloche des alertes, « À propos », changement d'environnement sans
 rechargement, Déneigement (décision, feux, fiche, nuit), panne de la météo, deux modes, vue
 souterraine, scénario, Collecte (camions et fiches mobiles, fiche de tournée, optimiseur en worker,
-relecture et course fantôme, bacs oubliés et retours, carte des lenteurs, neige de la nuit), 390 px,
-bandeau sans l'API, repli, `/bench` :
+relecture et course fantôme, bacs oubliés et retours, carte des lenteurs, neige de la nuit), Zonage
+(codes au sol, fiche, comparaison, recherche), Évaluation (fiche d'une unité, secteur dessiné, cercle
+au clavier), rinçage (plan, conflit avec le bris, équipe en route), 390 px, bandeau sans l'API, repli,
+`/bench` :
 
 ```bash
 BASE_URL=http://localhost:3300 npx tsx tests/e2e/smoke.ts
 ```
+
+`ONLY` limite le parcours à certaines de ses fonctions, par leur nom dans `tests/e2e/smoke.ts`
+(par exemple `ONLY=zonage,evaluation` ou `ONLY=rincagePlan,rincageRun,aboutPage`).
+
+Un test unitaire, « advance : la vitesse compte… » (`tests/collecte-replay.test.ts`), dépend de
+l'horloge réelle : il peut échouer sur une machine très chargée ; il passe quand on le relance seul.
 
 Variables facultatives de captures (`SHOT_HOME`, `SHOT_DN_2330`, `SHOT_NOAPI`…) : voir l'en-tête
 de `tests/e2e/smoke.ts`.
@@ -225,7 +256,7 @@ docker compose up --build
 
 Image `node:22-alpine`, build standalone, utilisateur non root, `HEALTHCHECK` sur
 `/api/aqueduc/series`. Les données versionnées (`data/aqueduc`, `data/territoire`, `data/collecte`,
-par `outputFileTracingIncludes`), les résultats du banc, les vignettes et la vidéo de
+`data/zonage`, `data/evaluation`, par `outputFileTracingIncludes`), les résultats du banc, les vignettes et la vidéo de
 `public/territoire/` y sont inclus. Le conteneur doit pouvoir joindre `api.weather.gc.ca` en
 HTTPS pour la météo (sinon « Météo indisponible »). Seule variable, facultative :
 `HIC_ORIGIN_TRIAL_TOKEN`. Sur Coolify : déployer le `Dockerfile` et renseigner le jeton si besoin.
@@ -235,7 +266,9 @@ HTTPS pour la météo (sinon « Météo indisponible »). Seule variable, facult
 - **Routes** (Next.js 16, App Router) : l'accueil `src/app/page.tsx` ; la scène persistante dans
   `src/app/carte/layout.tsx`, qui survit à la navigation entre `/carte/[env]` ; les API
   `src/app/api/aqueduc/*` (réseau, série, flux SSE des capteurs), `src/app/api/territoire/*`
-  (zones et feux, météo) et `src/app/api/collecte/*` (rues, tournées, résumé ; statiques).
+  (zones et feux, météo), `src/app/api/collecte/*` (rues, tournées, résumé), `src/app/api/zonage/*`
+  (zones, ce qui y est construit), `src/app/api/evaluation/*` (unités, recherche) et
+  `/api/aqueduc/rincage` (campagnes, vannes et poteaux) ; ces API de données sont statiques.
 - **Environnements** (`src/client/territoire/modules/`) : chaque module apporte son cadrage, ses
   couches, ses surfaces HTML-in-Canvas, son panneau, sa fiche et son attribution ; il est monté à
   l'arrivée et démonté sans fuite au départ. Horloge, actions du visiteur et alertes sont communes

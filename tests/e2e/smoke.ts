@@ -188,7 +188,7 @@ async function ssrWithoutJs(b: Browser) {
       /Valeur foncière totale\s+[\d,\s]+\s?G\$/.test(evText) &&
       evText.includes("Rôle caviardé") &&
       evText.includes("Résidentiel") &&
-      evText.includes("Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, CC-BY 4.0") &&
+      evText.includes("Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0") &&
       !/NaN|undefined/.test(evText),
     `${ev?.status()} ${evText.slice(0, 160).replace(/\n/g, " | ")}`,
   );
@@ -1397,8 +1397,27 @@ async function aboutPage(b: Browser) {
     "Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
     "Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
   );
-  check("les six lignes de licence (dont AQréseau et RQA de la Collecte)", lines.every((l) => text.includes(l)), lines.filter((l) => !text.includes(l)).join(" | "));
-  check("tableau des sources : 6 jeux, éditeur, licence et lien", (await p.locator(".tr-table").first().locator("tbody tr").count()) === 6 && (await p.locator('a[href^="https://www.donneesquebec.ca/"]').count()) === 4);
+  lines.push(
+    "Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
+    "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0",
+    "Vannes et poteaux : Ville de Trois-Rivières",
+  );
+  check("les neuf lignes d'attribution (dont AQréseau et RQA de la Collecte ; zonage, rôle, vannes et poteaux du lot 2b)", lines.every((l) => text.includes(l)), lines.filter((l) => !text.includes(l)).join(" | "));
+  check("tableau des sources : 11 jeux, éditeur, licence et lien (9 pages Données Québec)", (await p.locator(".tr-table").first().locator("tbody tr").count()) === 11 && (await p.locator('a[href^="https://www.donneesquebec.ca/"]').count()) === 9);
+  const ref = {
+    zonage: await p.locator("[data-testid=zonage-constants] tbody tr").count(),
+    evaluation: await p.locator("[data-testid=evaluation-constants] tbody tr").count(),
+    rincage: await p.locator("[data-testid=rincage-constants] tbody tr").count(),
+    cubf: await p.locator("[data-testid=cubf-table] tbody tr").count(),
+    limits: await p.locator("[data-testid=ref-limits] li").count(),
+  };
+  check(
+    "lot 2b : constantes du zonage, de l'évaluation et du rinçage (taux de démo, valeur de démo, artifice de démo), table CUBF × groupe (25 groupes, approximative), limites, phrase des vannes réelles, plus de « à venir »",
+    ref.zonage >= 6 && ref.evaluation >= 4 && ref.rincage >= 10 && ref.cubf === 25 && ref.limits >= 5 && text.includes("taux de démo") && text.includes("valeur de démo") && text.includes("artifice de démo") && text.includes("approximati") &&
+      text.includes("Le scénario de bris garde ses vannes simulées ; les vannes et poteaux réels de la Ville servent seulement au rinçage, et le contrôle de chevauchement compare des conduites.") &&
+      !/à venir/i.test(text),
+    JSON.stringify(ref),
+  );
   const consts = await p.locator("[data-testid=collecte-constants] tbody tr").count();
   check(
     "collecte : simulations (« la collecte a lieu chaque jour dans la démo », 8 semaines) et constantes (+20 min, 15 km/h, 12 min)",

@@ -3,12 +3,14 @@
 Ce que l'API HTML-in-Canvas permet dans un vrai contexte de gestion municipale, environnement par
 environnement, avec les preuves. Démo non officielle : données ouvertes réelles de
 Trois-Rivières (conduites, zones de stationnement de nuit, réseau routier AQréseau, adresses du RQA,
-météo d'ECCC) et données simulées, marquées comme telles (voir le
+zonage, rôle d'évaluation foncière 2026 du MAMH, vannes et poteaux d'incendie, météo d'ECCC) et
+données simulées, marquées comme telles (voir le
 [README](README.md#données-et-licences)).
 
 L'outil affiche les mêmes composants React de deux façons, sur la même carte MapLibre :
 
-- **Classique** : les inscriptions (secteurs, capteurs, zones, fiches des camions) sont des marqueurs DOM plats,
+- **Classique** : les inscriptions (secteurs, capteurs, zones, fiches des camions, codes de zone, valeur
+  d'une unité, équipe de rinçage) sont des marqueurs DOM plats,
   toujours au premier plan, absents du canvas.
 - **HTML-in-Canvas** : les mêmes éléments sont montés dans le canvas de la carte, capturés en
   textures et dessinés par une custom layer (`src/client/hic3d/`) qui partage la profondeur des
@@ -16,10 +18,12 @@ L'outil affiche les mêmes composants React de deux façons, sur la même carte 
 
 Preuves régénérables par `npm run proofs:territoire` : [`docs/territoire/`](docs/territoire/)
 pour l'outil, [`docs/aqueduc/`](docs/aqueduc/) pour le détail de l'Aqueduc, chacun avec son
-`proofs.json`. Celles de l'outil (`docs/territoire/`) ont été reprises le 8 décembre 2026 avec la
-Collecte ; celles du détail de l'Aqueduc datent du 25 novembre 2026. Toutes **sans GPU** (WebGL
-logiciel SwiftShader, Chromium 158.0.8127.36, 1440 × 860, DPR 1), horloge épinglée sur la journée
-scénarisée (ou son lendemain, pour la Collecte au centre-ville et la fin de la visite).
+`proofs.json`. Celles de l'outil (`docs/territoire/`) ont été reprises le 31 décembre 2026 avec le
+lot 2b (Zonage, Évaluation, rinçage) ; celles du détail de l'Aqueduc datent du 25 novembre 2026.
+Toutes **sans GPU** (WebGL logiciel SwiftShader, Chromium 159.0.8154.112 pour l'outil, 1440 × 860),
+horloge épinglée sur la journée scénarisée (ou son lendemain, pour la Collecte au centre-ville et la
+fin de la visite). Les preuves du lot 2b sont prises à une densité de 2 (2880 × 1720) ; les autres
+gardent la densité de 1 de leur première prise.
 
 ## En bref
 
@@ -33,15 +37,17 @@ scénarisée (ou son lendemain, pour la Collecte au centre-ville et la fin de la
   inscriptions ; en mode classique, elles n'y sont pas.
 - **Suivre ce qui bouge.** La fiche d'un camion de collecte est une surface HTML qui le suit
   dans la 3D pendant qu'il roule, passe derrière les immeubles, et s'ouvre d'un clic.
-- **Une scène pour toute la ville.** Passer de l'Aqueduc au Déneigement, puis à la Collecte,
-  change les surfaces montées dans le même canvas, sans recharger la carte.
+- **Une scène pour toute la ville.** Passer de l'Aqueduc au Déneigement, puis à la Collecte, au
+  Zonage et à l'Évaluation, change les surfaces montées dans le même canvas, sans recharger la carte.
+- **Écrire sur la ville elle-même.** Les codes de zone sont posés au sol entre les bâtiments, la
+  valeur d'une unité au-dessus d'elle, le bilan d'un secteur dans le secteur dessiné.
 
 ## Matrice : la plateforme
 
 | Capacité | Classique | HTML-in-Canvas | Preuve | Note |
 |---|---|---|---|---|
 | Une scène, plusieurs environnements | Oui | **Oui, mêmes surfaces remplacées dans le même canvas** | [Aqueduc](docs/territoire/bascule-1-aqueduc.png) → [Déneigement](docs/territoire/bascule-2-deneigement.png) · `bascule`, `sameMapAcrossEnvs: true` | Sélecteur d'environnement : même objet carte (`__id` 1 → 1), même canvas, un seul canvas dans la page, pas de rechargement. Les 12 surfaces de l'Aqueduc sont démontées ; restent `zone:A`, `zone:B`, `zone:C`. |
-| Inscriptions dans la vidéo exportée | **Non** (carte seule) | **Oui** | [visite-hic.webm](public/territoire/visite-hic.webm) · images : [accueil](docs/territoire/visite-accueil.png), [bris](docs/territoire/visite-aqueduc.png), [décision](docs/territoire/visite-decision.png), [23 h 30](docs/territoire/visite-nuit.png), [collecte](docs/territoire/visite-collecte.png) | Visite de 19,0 s, WebM VP9 1440 × 930, 2,6 Mo : accueil, Aqueduc (bris), Déneigement (décision, 23 h 30), puis la Collecte le lendemain matin, horloge ×60 : les camions roulent et leurs fiches les suivent. Sous l'image de la carte (1440 × 804), le bandeau des crédits : les six attributions (dont AQréseau et le RQA) et les trois mentions de simulation. Les parties carte sont enregistrées depuis le canvas par `recordMap` (5,1 images/s sans GPU) ; l'accueil, sans carte, est filmé à part. |
+| Inscriptions dans la vidéo exportée | **Non** (carte seule) | **Oui** | [visite-hic.webm](public/territoire/visite-hic.webm) · images : [accueil](docs/territoire/visite-accueil.png), [bris](docs/territoire/visite-aqueduc.png), [décision](docs/territoire/visite-decision.png), [23 h 30](docs/territoire/visite-nuit.png), [collecte](docs/territoire/visite-collecte.png), [zonage](docs/territoire/visite-zonage.png), [évaluation](docs/territoire/visite-evaluation.png), [rinçage](docs/territoire/visite-rincage.png) | Visite de 22,1 s, WebM VP9 1440 × 974, 2,9 Mo : accueil, Aqueduc (bris), Déneigement (décision, 23 h 30), la Collecte le lendemain matin (×60 : les camions roulent et leurs fiches les suivent), le Zonage (codes au sol, 3,2 s), l'Évaluation (un secteur dessiné et son bilan, 3,2 s), puis le rinçage du lendemain (l'équipe, ses vannes fermées et son poteau ouvert, 4,1 s). Sous l'image de la carte (1440 × 804), le bandeau des crédits (170 px) : les neuf attributions (dont AQréseau, le RQA, le zonage, le rôle, les vannes et poteaux) et les trois mentions de simulation, sur cinq lignes. La carte est enregistrée depuis le canvas par `recordMap` (5,3 images/s sans GPU), puis montée sans les arrivées dans chaque environnement ; l'accueil, sans carte, est filmé à part. |
 | Accueil et alertes | DOM | DOM | [accueil](docs/territoire/accueil.png) | L'accueil n'a pas de carte : HTML-in-Canvas n'y sert à rien. Ses vignettes sont de vraies captures de la scène (Collecte : camions et fiches à 10 h). À 14 h 05 : le bris, « Tournée mar-ord-3 en retard de 45 min » (« panne de 47 min à 9 h 20 », depuis 9 h 20), « 19 bacs oubliés signalés dans 11 tournées (simulé) » et un camion plein ; carte « 9 camions en tournée · 1 en retard ». La pause étant prévue au plan, une tournée passe en retard sur une panne (rare, 5 % des cases ; la matinée de démo a la sienne, choisie) ou sur des retours planifiés. |
 | Sans l'API | Oui | **Oui, par repli** | [sans API](docs/territoire/sans-api.png) · `sans_api` | Chrome avec `--disable-blink-features=CanvasDrawElement` : mode classique, bandeau « Votre navigateur n'active pas HTML-in-Canvas », bouton « Voir la version HTML-in-Canvas en vidéo » (la visite). |
 
@@ -87,15 +93,60 @@ simulés. Ici, HTML-in-Canvas porte une surface qui **bouge** : la fiche de chaq
 | Carte des lenteurs (8 semaines) | Couche de lignes | Couche de lignes | [lenteurs](docs/territoire/collecte-lenteurs.png) · `collecte.lenteurs` | 1 341 rues tracées, 922 avec du temps perdu ; elle remplace l'état des rues. L'historique est rejoué sans neige : seuls les ralentissements de chaque semaine comptent ; la légende ajoute la classe grise « < 30 s ». Des rues, pas des équipes : ni les pauses ni les vidages n'y comptent. |
 | Dans la vidéo exportée | Non | **Oui** | [image de la visite](docs/territoire/visite-collecte.png) | Les fiches des camions, en mouvement, sont dans l'enregistrement du canvas. |
 
-## Lot 2b : à venir
+## Matrice : Zonage
 
-Zonage et Évaluation foncière sont annoncés à l'accueil et dans le sélecteur, « À venir ». Ce que la
-conception prévoit d'y inscrire dans la scène :
+Les 1 665 zones de la Ville et le rôle 2026 sont réels ; rien n'est simulé. L'indice d'usage (part
+des unités dont l'usage CUBF est attendu dans le groupe de la zone) est calculé, « à vérifier », et
+n'est pas calculé sous 5 unités comptées. Captures à une densité de 2.
 
-| Environnement | Dans la scène (HTML-in-Canvas) | Données |
-|---|---|---|
-| Zonage | Codes de zone posés au sol en perspective, masqués par les bâtiments ; comparaison de deux zones | Réelles (1 666 zones, CC-BY 4.0) |
-| Évaluation | Valeur de l'unité sélectionnée et total d'un secteur dessiné à la main | Réelles (rôle 2026, caviardé, sans réidentification) |
+| Capacité | Classique | HTML-in-Canvas | Preuve | Note |
+|---|---|---|---|---|
+| Codes de zone posés au sol, en perspective | Étiquettes MapLibre à plat | **Oui, au plus 12, les zones les plus visibles** | [canvas](docs/territoire/zonage-codes-hic.png) · [classique](docs/territoire/zonage-codes-classic.png) · `lot2b.zonage_codes_*` | Code et groupe d'usage, couchés au sol au centre de la zone, orientés au quart de tour le plus proche du cap. Les autres codes restent des étiquettes MapLibre ; un code posé au sol en est retiré. |
+| Masqués par les bâtiments, clics compris | **Non** : l'étiquette passe par-dessus | **Oui** | `lot2b.zonage_codes_hic.clicMasque`, `clicDegage` | Vue basse (zoom 16,8, inclinaison 58°) cherchée cap par cap jusqu'à un code en partie derrière un bâtiment, confirmée au pointeur : PIR-3115, derrière le bâtiment de la zone PIR-3057 (236 points de son image masqués, 556 dégagés). Clic sur la partie cachée : le bouton du code ne le reçoit pas (`clicsSurLeCode: 0`, `passThrough: 1`), la carte le reçoit et ouvre la zone d'en dessous (PIR-3057) ; sur la partie dégagée, le bouton le reçoit (`clicsSurLeCode: 1`). La partie cachée reste visible en fantôme, comme les marquages de l'Aqueduc. |
+| Comparaison de deux zones | Deux marqueurs DOM | **Deux étiquettes au sol, « A · code » et « B · code », sur leurs zones** | [canvas](docs/territoire/zonage-comparaison-hic.png) · [classique](docs/territoire/zonage-comparaison-classic.png) · `lot2b.zonage_comparaison_*` | Clic sur une zone, « Comparer », clic sur la deuxième (ici RES-3648 et PIL-3064) : tableau à deux colonnes, les 9 lignes qui diffèrent soulignées. Les étiquettes `zcmp:A` et `zcmp:B` sont à moins de 1 px du point de leur zone. |
+| Fiche, focus clavier, lecteur d'écran | Oui | **Oui** | smoke `zonage` | Chaque code au sol est un `<button>` nommé par son code, son groupe et « Ouvrir la fiche ». La fiche dit ce qui est construit dans la zone (unités, logements, valeur, année médiane, utilisation principale) et l'indice d'usage. |
+
+## Matrice : Évaluation foncière
+
+Les 52 147 unités du rôle 2026 de Trois-Rivières (MAMH) sont réelles ; le rôle est caviardé et sa
+licence interdit la réidentification : aucun propriétaire, et aucune liste d'unités par indice. Les
+recettes d'un secteur sont estimées aux taux de démo, sans catégories ni exemptions. Captures à une
+densité de 2.
+
+| Capacité | Classique | HTML-in-Canvas | Preuve | Note |
+|---|---|---|---|---|
+| Valeur de l'unité sélectionnée, posée sur elle | Marqueur DOM au point de l'unité | **Étiquette face caméra, relevée de 12 m au-dessus de l'unité** | [canvas](docs/territoire/evaluation-unite-hic.png) · [classique](docs/territoire/evaluation-unite-classic.png) · `lot2b.evaluation_unite_*` | Le 790 rue Saint-Francois-Xavier (graphie du rôle ; 12 logements, 925 200 $), seul à son point. Vue du dessus : le milieu du bas de l'étiquette tombe sur `point(mat)` (écart mesuré : 0 px, tolérance 4 px). En biais (inclinaison 55°), le bas de l'étiquette est à 0 px de la projection du point relevé de 12 m, calculée à part avec la matrice de la même image. |
+| Bilan d'un secteur dessiné, dans la scène | Marqueur DOM | **Fiche posée dans le secteur** | [canvas](docs/territoire/evaluation-secteur-hic.png) · [classique](docs/territoire/evaluation-secteur-classic.png) · `lot2b.evaluation_secteur_*` | « Dessiner un secteur », quatre clics et un double-clic : 96 unités, 46,2 M$, médiane 272 700 $, recettes estimées 587 563 $/an, mêmes nombres que `sector()` et que le panneau. Le cercle au clavier (« Cercle autour du centre ») donne le même bilan. |
+| Coloration de 52 147 unités | Couche de cercles | Couche de cercles | [vignette](public/territoire/mini-evaluation.webp) | Valeur au m² de terrain (par défaut), valeur totale ou année : 7 classes de même effectif. Ce sont des points : une couche MapLibre ordinaire dans les deux modes. |
+
+## Matrice : rinçage de secteur (Aqueduc)
+
+La séquence est calculée sur le vrai réseau, de la source vers les extrémités, avec les vannes et les
+poteaux d'incendie réels de la Ville et les adresses du RQA (à moins de 40 m). Durées, volumes,
+débits, baisses de pression et saison sont des règles de démo, listées dans « À propos ». Le scénario
+de bris garde ses vannes simulées ; les vannes et poteaux réels de la Ville servent seulement au
+rinçage, et le contrôle de chevauchement compare des conduites.
+
+| Capacité | Classique | HTML-in-Canvas | Preuve | Note |
+|---|---|---|---|---|
+| Plan d'une journée de campagne | DOM et couches | DOM et couches | [canvas](docs/territoire/rincage-plan.png) · [classique](docs/territoire/rincage-plan-classic.png) · `lot2b.rincage_plan_*` | À 13 h 20 : Centre-ville, journée 7 sur 9, celle qui rince la conduite du bris ; départ proposé à 14 h 00. 17 étapes, 5 h 59, 279 m³ (estimé), 305 adresses touchées, avis d'eau colorée de 14 h 00 à 21 h 58. Note de conflit : « Chevauche le bris de conduite 13C1949 (14 h à 18 h 43) sur 1 étape : départ proposé à 18 h 45 », avec le bouton ; note de saison (24 novembre). « Planifier » reste actif. La tranche, numérotée, est tracée sur la carte. |
+| Fiche de l'équipe qui suit sa route | Marqueur DOM | **Surface mobile dans la scène** | [canvas](docs/territoire/rincage-equipe-hic.png) · [classique](docs/territoire/rincage-equipe-classic.png) · `lot2b.rincage_equipe_*` | Journée 1, départ 9 h 00, étape 6 sur 14 (poteau 13P1184, vannes 13V4100 et 13V4262). Pendant 4 s à ×60, l'équipe roule du poteau précédent au sien : la fiche suit (10 déplacements sur 11 échantillons, 63 px), son contenu recapturé au plus toutes les 2 s. |
+| États des vannes et du poteau, dans la scène | Marqueurs DOM | **Étiquettes « Fermée » et « Ouvert » à leur point** | même preuve, `aT0Plus16` | À t0 + 16 min : phase rinçage, « 2 vannes fermées · poteau 13P1184 ouvert », « Rinçage · 60 L/s » ; les étiquettes `valve:13V4100`, `valve:13V4262` (« Fermée ») et `hydrant:13P1184` (« Ouvert ») sont des surfaces du canvas. |
+| Couverture honnête | Oui | Oui | panneau du plan | Le Centre-ville rince 18 km sur ses 29 km : une conduite sans poteau en aval ne se rince pas dans un seul sens. 4 étapes sur 17 de la journée 7 n'ont aucune vanne à moins de 150 m : rinçage sans isolation, dit tel quel. Sur toute la ville, environ 697 km sur 940 km. |
+
+**Limites connues du lot 2b.**
+
+- Les vannes à plus de 150 m d'un poteau ne sont pas cherchées : l'étape est faite sans isolation.
+- Caméra peu inclinée ou éloignée : les étiquettes des vannes et du poteau peuvent se chevaucher
+  (et les numéros d'étape, une couche MapLibre, passent par-dessus) ; les codes de zone au sol n'ont
+  pas de règle de collision, deux codes voisins peuvent se toucher.
+- Une unité sans bâtiment au rôle est affichée « Aucun bâtiment au rôle » (valeur du bâtiment 0) ;
+  les logements non inscrits, « Non inscrits au rôle ».
+- L'indice d'usage est « à vérifier » : droits acquis, usages complémentaires et exceptions ne sont
+  pas dans les données ; il n'est pas calculé sous 5 unités comptées.
+- Pendant une capture en cours (une étiquette qui vient d'apparaître, une fiche qui change à ×300),
+  une image de la vidéo peut montrer l'ancienne texture ou une texture partielle : le HTML capturé
+  ne s'anime pas seul.
 
 ## Ce qui n'est pas propre à HTML-in-Canvas
 
@@ -238,13 +289,15 @@ du réseau, une vanne à une rue. HTML-in-Canvas permet de les inscrire dans la 
 vrai HTML : boutons focalisables, noms accessibles avec leur mention de simulation, clics bloqués
 derrière les immeubles, fiches ouvertes depuis la scène, et des vidéos exportées qui contiennent
 les inscriptions. Une surface peut aussi suivre un objet qui bouge : la fiche d'un camion de collecte
-reste accrochée à lui, passe derrière les immeubles et s'ouvre d'un clic. Une même scène porte
+reste accrochée à lui, passe derrière les immeubles et s'ouvre d'un clic. On peut aussi écrire sur la
+ville elle-même : les codes de zone couchés au sol entre les bâtiments, la valeur d'une unité du rôle
+au-dessus d'elle, le bilan d'un secteur dans le secteur dessiné. Une même scène porte
 plusieurs services de la ville : changer d'environnement remplace les surfaces dans le même canvas. Le mode classique montre la même information, mais
 par-dessus la ville, sans profondeur, et rien de tout cela n'apparaît dans les vidéos.
 
 **Le bon usage reste sobre.** Peu d'éléments dans la scène, choisis par environnement, par
-couche active et par état (au plus 8 fiches de camion) ; tout le reste (panneau, fiche, frise,
-accueil, alertes, optimiseur) en DOM ordinaire. Les feux du déneigement, les bacs oubliés et la carte
-des lenteurs, de simples points et lignes, restent des couches MapLibre. Les captures
+couche active et par état (au plus 8 fiches de camion, 12 codes de zone) ; tout le reste (panneau, fiche, frise,
+accueil, alertes, optimiseur) en DOM ordinaire. Les feux du déneigement, les bacs oubliés, la carte
+des lenteurs et les 52 147 unités du rôle, de simples points et lignes, restent des couches MapLibre. Les captures
 ont un coût réel sans GPU (mesures ci-dessus), et le mode classique reste indispensable : l'API
 est expérimentale (flag ou Origin Trial) et chaque visiteur sans elle y bascule.

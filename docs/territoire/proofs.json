@@ -1,13 +1,13 @@
 {
   "environment": {
-    "date": "2026-12-08T05:25:18.120Z",
-    "browser": "Chromium 158.0.8127.36",
+    "date": "2026-12-31T22:43:32.974Z",
+    "browser": "Chromium 159.0.8154.112",
     "flags": [
       "--enable-blink-features=CanvasDrawElement"
     ],
     "webgl": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
     "gpu": false,
-    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz × 4",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.80GHz × 4",
     "viewport": {
       "width": 1440,
       "height": 860
@@ -28,8 +28,8 @@
       "aqueduc",
       "deneigement",
       "collecte",
-      "zonage (à venir)",
-      "evaluation (à venir)"
+      "zonage",
+      "evaluation"
     ],
     "collecte": "9 camions en tournée · 1 en retard (simulé)",
     "errors": []
@@ -46,6 +46,7 @@
       "sector:centre-ville",
       "sector:sainte-cecile",
       "sector:saint-philippe",
+      "incident:13C1949",
       "sensor:D-10",
       "sensor:P-27",
       "sensor:P-24",
@@ -53,7 +54,6 @@
       "sensor:P-12",
       "sensor:D-03",
       "sensor:R-01",
-      "incident:13C1949",
       "sensor:P-14"
     ],
     "incident": true,
@@ -191,7 +191,7 @@
           0,
           0,
           1.4,
-          0
+          1
         ],
         "capturesMax": 0
       },
@@ -257,11 +257,11 @@
         "bearing": 167.49999999999997
       },
       "capRetenu": 167.5,
-      "partMasquee": 0.54,
+      "partMasquee": 0.55,
       "clicMasque": {
         "point": [
-          759,
-          424
+          757,
+          390
         ],
         "elementFromPoint": "canvas",
         "passThrough": 1,
@@ -269,8 +269,8 @@
       },
       "clicDegage": {
         "point": [
-          650,
-          415
+          641,
+          417
         ],
         "elementFromPoint": "span@truck:mer-ord-10",
         "passThrough": 0,
@@ -292,8 +292,8 @@
       "file": "docs/territoire/collecte-optimiseur.png",
       "tournee": "mar-ord-7",
       "worker": {
-        "partialMs": 197,
-        "doneMs": 1015,
+        "partialMs": 224,
+        "doneMs": 952,
         "state": "done"
       },
       "comparaison": {
@@ -406,38 +406,753 @@
       "errors": []
     }
   },
+  "lot2b": {
+    "deviceScaleFactor": 2,
+    "zonage_codes_hic": {
+      "file": "docs/territoire/zonage-codes-hic.png",
+      "camera": {
+        "center": [
+          -72.5455,
+          46.3455
+        ],
+        "zoom": 16.8,
+        "pitch": 58,
+        "bearing": 0
+      },
+      "state": {
+        "mode": "hic",
+        "api": "active",
+        "fallback": "",
+        "env": "zonage"
+      },
+      "codes": [
+        "RES-3060",
+        "PIL-3064",
+        "COL-3110",
+        "RES-3059",
+        "RES-3065",
+        "PIR-3115",
+        "PIR-3057",
+        "COL-3107",
+        "RES-3106",
+        "COL-3061",
+        "PIL-3062",
+        "RES-3063"
+      ],
+      "codeMasque": "PIR-3115",
+      "pointsMasques": 236,
+      "pointsDegages": 556,
+      "clicMasque": {
+        "point": [
+          667,
+          255
+        ],
+        "elementFromPoint": "canvas",
+        "clicsSurLeCode": 0,
+        "passThrough": 1,
+        "zoneSelectionnee": "PIR-3057"
+      },
+      "clicDegage": {
+        "point": [
+          779,
+          255
+        ],
+        "elementFromPoint": "button@zn:PIR-3115",
+        "clicsSurLeCode": 1,
+        "passThrough": 0,
+        "zoneSelectionnee": "PIR-3115"
+      },
+      "occlusion": {
+        "queries": 5,
+        "totalMs": 1267.8999999985099,
+        "blocked": 0,
+        "passThrough": 1
+      },
+      "errors": []
+    },
+    "zonage_codes_classic": {
+      "file": "docs/territoire/zonage-codes-classic.png",
+      "state": {
+        "mode": "classic",
+        "api": "détectée",
+        "fallback": "",
+        "env": "zonage"
+      },
+      "etiquettesMapLibre": 69,
+      "surfacesZn": 0,
+      "codeMasque": {
+        "code": "PIR-3115",
+        "dessinee": true
+      },
+      "errors": []
+    },
+    "zonage_comparaison_hic": {
+      "file": "docs/territoire/zonage-comparaison-hic.png",
+      "state": {
+        "mode": "hic",
+        "api": "active",
+        "fallback": "",
+        "env": "zonage"
+      },
+      "zones": [
+        "RES-3648",
+        "PIL-3064"
+      ],
+      "compare": [
+        "RES-3648",
+        "PIL-3064"
+      ],
+      "etiquettes": [
+        "A · RES-3648Résidentielle",
+        "B · PIL-3064Publique locale"
+      ],
+      "surfaces": [
+        "zcmp:A",
+        "zcmp:B"
+      ],
+      "captures": {
+        "A": 1,
+        "B": 1
+      },
+      "placement": {
+        "A": {
+          "ecartPx": 0.3
+        },
+        "B": {
+          "ecartPx": 0.3
+        }
+      },
+      "lignes": [
+        "Groupe d'usageRESPIL",
+        "DescriptionRésidentiellePublique et institutionnelle locale",
+        "StatutEn vigueurEn vigueur",
+        "En vigueur depuis7 octobre 20265 janvier 2022",
+        "Superficie7 731 m²7 574 m²",
+        "Unités d'évaluation33",
+        "Logements1Non inscrits au rôle",
+        "Valeur foncière totale1,8 M$1,5 M$",
+        "Valeur médiane252 400 $483 300 $",
+        "Année de construction médiane19112001",
+        "Utilisation principaleCommercial, 1 unité sur 3Transports, communications et services publics, 3 unités sur 3",
+        "Indice d'usageNon calculable (moins de 5 unités comptées)Non calculable (moins de 5 unités comptées)"
+      ],
+      "differences": 18,
+      "errors": []
+    },
+    "zonage_comparaison_classic": {
+      "file": "docs/territoire/zonage-comparaison-classic.png",
+      "state": {
+        "mode": "classic",
+        "api": "détectée",
+        "fallback": "",
+        "env": "zonage"
+      },
+      "zones": [
+        "RES-3648",
+        "PIL-3064"
+      ],
+      "compare": [
+        "RES-3648",
+        "PIL-3064"
+      ],
+      "etiquettes": [
+        "A · RES-3648Résidentielle",
+        "B · PIL-3064Publique locale"
+      ],
+      "surfaces": [],
+      "captures": null,
+      "placement": {
+        "A": {
+          "ecartPx": 0.5
+        },
+        "B": {
+          "ecartPx": 0.3
+        }
+      },
+      "lignes": [
+        "Groupe d'usageRESPIL",
+        "DescriptionRésidentiellePublique et institutionnelle locale",
+        "StatutEn vigueurEn vigueur",
+        "En vigueur depuis7 octobre 20265 janvier 2022",
+        "Superficie7 731 m²7 574 m²",
+        "Unités d'évaluation33",
+        "Logements1Non inscrits au rôle",
+        "Valeur foncière totale1,8 M$1,5 M$",
+        "Valeur médiane252 400 $483 300 $",
+        "Année de construction médiane19112001",
+        "Utilisation principaleCommercial, 1 unité sur 3Transports, communications et services publics, 3 unités sur 3",
+        "Indice d'usageNon calculable (moins de 5 unités comptées)Non calculable (moins de 5 unités comptées)"
+      ],
+      "differences": 18,
+      "errors": []
+    },
+    "evaluation_unite_hic": {
+      "file": "docs/territoire/evaluation-unite-hic.png",
+      "state": {
+        "mode": "hic",
+        "api": "active",
+        "fallback": "",
+        "env": "evaluation"
+      },
+      "matricule": "783448094900000000",
+      "selection": "783448094900000000",
+      "valeurDansLaScene": [
+        "Valeur au rôle 2026925 200 $"
+      ],
+      "ancrageVueDuDessus": {
+        "sol": [
+          720,
+          458
+        ],
+        "basDeLaSurface": [
+          720,
+          458
+        ],
+        "uniteA12m": [
+          720,
+          458
+        ],
+        "ecartPx": 0,
+        "ecartAuSolPx": 0
+      },
+      "ancrageEnBiais": {
+        "sol": [
+          720,
+          458
+        ],
+        "basDeLaSurface": [
+          720,
+          421
+        ],
+        "uniteA12m": [
+          720,
+          421
+        ],
+        "ecartPx": 0,
+        "ecartAuSolPx": 37
+      },
+      "fiche": [
+        "790 rue Saint-Francois-Xavier",
+        "Unité d'évaluation · rôle 2026",
+        "Matricule",
+        "7834-48-0949-0-000-0000",
+        "Utilisation",
+        "1000 · Logement",
+        "Logements",
+        "12",
+        "Valeurs au rôle",
+        "Terrain",
+        "108 400 $",
+        "Bâtiment",
+        "816 800 $",
+        "Totale",
+        "925 200 $",
+        "Bâtiment et terrain",
+        "Année de construction",
+        "1985",
+        "Superficie du terrain",
+        "803 m²",
+        "Étages",
+        "2",
+        "Rôle caviardé : aucun propriétaire n'y figure, et la démo n'en reconstitue aucun.",
+        "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0."
+      ],
+      "errors": []
+    },
+    "evaluation_secteur_hic": {
+      "file": "docs/territoire/evaluation-secteur-hic.png",
+      "state": {
+        "mode": "hic",
+        "api": "active",
+        "fallback": "",
+        "env": "evaluation"
+      },
+      "sommets": [
+        [
+          560,
+          300
+        ],
+        [
+          900,
+          260
+        ],
+        [
+          960,
+          560
+        ],
+        [
+          600,
+          600
+        ]
+      ],
+      "polygone": [
+        [
+          -72.55395990797226,
+          46.348161457565766
+        ],
+        [
+          -72.54878263737483,
+          46.34990694487061
+        ],
+        [
+          -72.54698674631186,
+          46.345504234345555
+        ],
+        [
+          -72.55130977438063,
+          46.34423249810655
+        ],
+        [
+          -72.55395990797226,
+          46.348161457565766
+        ]
+      ],
+      "sector": {
+        "units": 96,
+        "total": 46249900,
+        "revenue": 587563
+      },
+      "bilanDansLaScene": "Secteur dessiné46,2 M$96 unités · médiane 272 700 $Recettes estimées 587 563 $/antaux de démo, sans catégories ni exemptions",
+      "capture": true,
+      "panneau": [
+        "Secteur dessiné",
+        "Effacer",
+        "Unités",
+        "96",
+        "Logements inscrits",
+        "302",
+        "Valeur totale",
+        "46 249 900 $",
+        "Valeur médiane",
+        "272 700 $",
+        "Âge médian",
+        "101 ans",
+        "Part de la valeur de la ville",
+        "0,2 %",
+        "1 Résidentiel",
+        "53"
+      ],
+      "errors": []
+    },
+    "evaluation_unite_classic": {
+      "file": "docs/territoire/evaluation-unite-classic.png",
+      "state": {
+        "mode": "classic",
+        "api": "détectée",
+        "fallback": "",
+        "env": "evaluation"
+      },
+      "matricule": "783448094900000000",
+      "selection": "783448094900000000",
+      "valeurDansLaScene": [
+        "Valeur au rôle 2026925 200 $"
+      ],
+      "ancrageVueDuDessus": {
+        "sol": [
+          720,
+          458
+        ],
+        "basDuMarqueur": [
+          720,
+          458
+        ],
+        "ecartPx": 0
+      },
+      "ancrageEnBiais": {
+        "sol": [
+          720,
+          458
+        ],
+        "basDuMarqueur": [
+          720,
+          458
+        ],
+        "ecartPx": 0
+      },
+      "fiche": [
+        "790 rue Saint-Francois-Xavier",
+        "Unité d'évaluation · rôle 2026",
+        "Matricule",
+        "7834-48-0949-0-000-0000",
+        "Utilisation",
+        "1000 · Logement",
+        "Logements",
+        "12",
+        "Valeurs au rôle",
+        "Terrain",
+        "108 400 $",
+        "Bâtiment",
+        "816 800 $",
+        "Totale",
+        "925 200 $",
+        "Bâtiment et terrain",
+        "Année de construction",
+        "1985",
+        "Superficie du terrain",
+        "803 m²",
+        "Étages",
+        "2",
+        "Rôle caviardé : aucun propriétaire n'y figure, et la démo n'en reconstitue aucun.",
+        "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0."
+      ],
+      "errors": []
+    },
+    "evaluation_secteur_classic": {
+      "file": "docs/territoire/evaluation-secteur-classic.png",
+      "state": {
+        "mode": "classic",
+        "api": "détectée",
+        "fallback": "",
+        "env": "evaluation"
+      },
+      "sommets": [
+        [
+          560,
+          300
+        ],
+        [
+          900,
+          260
+        ],
+        [
+          960,
+          560
+        ],
+        [
+          600,
+          600
+        ]
+      ],
+      "polygone": [
+        [
+          -72.55395990797226,
+          46.348161457565766
+        ],
+        [
+          -72.54878263737483,
+          46.34990694487061
+        ],
+        [
+          -72.54698674631186,
+          46.345504234345555
+        ],
+        [
+          -72.55130977438063,
+          46.34423249810655
+        ],
+        [
+          -72.55395990797226,
+          46.348161457565766
+        ]
+      ],
+      "sector": {
+        "units": 96,
+        "total": 46249900,
+        "revenue": 587563
+      },
+      "bilanDansLaScene": "Secteur dessiné46,2 M$96 unités · médiane 272 700 $Recettes estimées 587 563 $/antaux de démo, sans catégories ni exemptions",
+      "capture": null,
+      "panneau": [
+        "Secteur dessiné",
+        "Effacer",
+        "Unités",
+        "96",
+        "Logements inscrits",
+        "302",
+        "Valeur totale",
+        "46 249 900 $",
+        "Valeur médiane",
+        "272 700 $",
+        "Âge médian",
+        "101 ans",
+        "Part de la valeur de la ville",
+        "0,2 %",
+        "1 Résidentiel",
+        "53"
+      ],
+      "errors": []
+    },
+    "rincage_plan_hic": {
+      "file": "docs/territoire/rincage-plan.png",
+      "state": {
+        "mode": "hic",
+        "api": "active",
+        "fallback": "",
+        "env": "aqueduc"
+      },
+      "heure": "mardi 24 nov., 13 h 20",
+      "journee": 7,
+      "depart": "14:00",
+      "notes": [
+        "conflict · Chevauche le bris de conduite 13C1949 (14 h à 18 h 43) sur 1 étape : départ proposé à 18 h 45, après la remise en eauPartir à 18 h 45",
+        "season · Hors de la saison habituelle (mai à octobre) : risque de gel des poteaux d'incendie ; à éviter un soir d'opération de déneigement"
+      ],
+      "planifierActif": true,
+      "resume": [
+        "Étapes",
+        "17",
+        "Durée",
+        "5 h 59, de 14 h 00 à 19 h 58",
+        "Eau évacuée",
+        "279 m³ (estimé)",
+        "Adresses touchées",
+        "305 (RQA, à moins de 40 m)",
+        "Avis d'eau colorée",
+        "de 14 h 00 à 21 h 58",
+        "18 km rincés sur 29 km du secteur ; les conduites sans poteau d'incendie en aval ne peuvent pas être rincées dans un seul sens",
+        "4 étapes sur 17 : aucune vanne à moins de 150 m : rinçage sans isolation",
+        "Chevauche le bris de conduite 13C1949 (14 h à 18 h 43) sur 1 étape : départ proposé à 18 h 45, après la remise en eau",
+        "Partir à 18 h 45",
+        "Hors de la saison habituelle (mai à octobre) : risque de gel des poteaux d'incendie ; à éviter un soir d'opération de déneigement",
+        "Planifier",
+        "Étapes (17)",
+        "Vannes et poteaux : Ville de Trois-Rivières"
+      ],
+      "carte": {
+        "shown": {
+          "steps": 17,
+          "pipes": 93,
+          "planned": false
+        },
+        "couches": [
+          "aq-flush-casing",
+          "aq-flush-pipes",
+          "aq-flush-valves",
+          "aq-flush-hydrants",
+          "aq-flush-num"
+        ]
+      },
+      "errors": []
+    },
+    "rincage_equipe_hic": {
+      "file": "docs/territoire/rincage-equipe-hic.png",
+      "state": {
+        "mode": "hic",
+        "api": "active",
+        "fallback": "",
+        "env": "aqueduc"
+      },
+      "plan": {
+        "secteur": "Centre-ville",
+        "journee": "1 sur 9",
+        "depart": "09:00",
+        "etape": 6,
+        "poteau": "13P1184",
+        "vannes": [
+          "13V4100",
+          "13V4262"
+        ]
+      },
+      "enRoute": {
+        "heures": "étape 6, de t0 + 30 s, 4 s à ×60",
+        "echantillons": 11,
+        "deplacements": 10,
+        "distancePx": 63,
+        "capturesEn4s": 2,
+        "fiche": [
+          "Équipe de rinçage · étape 6 sur 1421 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières",
+          "Équipe de rinçage · étape 6 sur 1418 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières"
+        ]
+      },
+      "aT0Plus16": {
+        "phase": "rincage",
+        "vannes": {
+          "closed": [
+            "13V4100",
+            "13V4262"
+          ],
+          "open": "13P1184"
+        },
+        "fiche": "Équipe de rinçage · étape 6 sur 146 minRinçage · 60 L/s2 vannes fermées · poteau 13P1184 ouvert7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières",
+        "etiquettes": [
+          "hydrant:13P1184 = 13P1184Ouvert",
+          "valve:13V4100 = 13V4100Fermée",
+          "valve:13V4262 = 13V4262Fermée"
+        ],
+        "hote": "canvas"
+      },
+      "errors": []
+    },
+    "rincage_plan_classic": {
+      "file": "docs/territoire/rincage-plan-classic.png",
+      "state": {
+        "mode": "classic",
+        "api": "détectée",
+        "fallback": "",
+        "env": "aqueduc"
+      },
+      "heure": "mardi 24 nov., 13 h 20",
+      "journee": 7,
+      "depart": "14:00",
+      "notes": [
+        "conflict · Chevauche le bris de conduite 13C1949 (14 h à 18 h 43) sur 1 étape : départ proposé à 18 h 45, après la remise en eauPartir à 18 h 45",
+        "season · Hors de la saison habituelle (mai à octobre) : risque de gel des poteaux d'incendie ; à éviter un soir d'opération de déneigement"
+      ],
+      "planifierActif": true,
+      "resume": [
+        "Étapes",
+        "17",
+        "Durée",
+        "5 h 59, de 14 h 00 à 19 h 58",
+        "Eau évacuée",
+        "279 m³ (estimé)",
+        "Adresses touchées",
+        "305 (RQA, à moins de 40 m)",
+        "Avis d'eau colorée",
+        "de 14 h 00 à 21 h 58",
+        "18 km rincés sur 29 km du secteur ; les conduites sans poteau d'incendie en aval ne peuvent pas être rincées dans un seul sens",
+        "4 étapes sur 17 : aucune vanne à moins de 150 m : rinçage sans isolation",
+        "Chevauche le bris de conduite 13C1949 (14 h à 18 h 43) sur 1 étape : départ proposé à 18 h 45, après la remise en eau",
+        "Partir à 18 h 45",
+        "Hors de la saison habituelle (mai à octobre) : risque de gel des poteaux d'incendie ; à éviter un soir d'opération de déneigement",
+        "Planifier",
+        "Étapes (17)",
+        "Vannes et poteaux : Ville de Trois-Rivières"
+      ],
+      "carte": {
+        "shown": {
+          "steps": 17,
+          "pipes": 93,
+          "planned": false
+        },
+        "couches": [
+          "aq-flush-casing",
+          "aq-flush-pipes",
+          "aq-flush-valves",
+          "aq-flush-hydrants",
+          "aq-flush-num"
+        ]
+      },
+      "errors": []
+    },
+    "rincage_equipe_classic": {
+      "file": "docs/territoire/rincage-equipe-classic.png",
+      "state": {
+        "mode": "classic",
+        "api": "détectée",
+        "fallback": "",
+        "env": "aqueduc"
+      },
+      "plan": {
+        "secteur": "Centre-ville",
+        "journee": "1 sur 9",
+        "depart": "09:00",
+        "etape": 6,
+        "poteau": "13P1184",
+        "vannes": [
+          "13V4100",
+          "13V4262"
+        ]
+      },
+      "enRoute": {
+        "heures": "étape 6, de t0 + 30 s, 4 s à ×60",
+        "echantillons": 17,
+        "deplacements": 16,
+        "distancePx": 65,
+        "capturesEn4s": null,
+        "fiche": [
+          "Équipe de rinçage · étape 6 sur 1421 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières",
+          "Équipe de rinçage · étape 6 sur 1418 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières"
+        ]
+      },
+      "aT0Plus16": {
+        "phase": "rincage",
+        "vannes": {
+          "closed": [
+            "13V4100",
+            "13V4262"
+          ],
+          "open": "13P1184"
+        },
+        "fiche": "Équipe de rinçage · étape 6 sur 146 minRinçage · 60 L/s2 vannes fermées · poteau 13P1184 ouvert7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières",
+        "etiquettes": [
+          "hydrant:13P1184 = 13P1184Ouvert",
+          "valve:13V4100 = 13V4100Fermée",
+          "valve:13V4262 = 13V4262Fermée"
+        ],
+        "hote": "marqueur DOM"
+      },
+      "errors": []
+    }
+  },
   "visite": {
     "file": "public/territoire/visite-hic.webm",
-    "octets": 2578991,
+    "octets": 2880989,
     "ffprobe": {
       "codec": "vp9",
       "width": 1440,
-      "height": 930,
-      "frames": 475,
-      "lastFrameS": 18.96
+      "height": 974,
+      "frames": 552,
+      "lastFrameS": 22.04
     },
-    "durationS": 19,
+    "durationS": 22.08,
     "parts": {
-      "accueilS": 2.5,
-      "carteS": 16.37,
-      "carteImagesEnregistrees": 112,
-      "carteImagesParS": 5.1,
-      "carte": "1440×804",
-      "bandeau": 126
+      "accueilS": 2,
+      "carte": [
+        {
+          "name": "aqueduc",
+          "deS": 0,
+          "aS": 2.24,
+          "dureeS": 2.24
+        },
+        {
+          "name": "deneigement",
+          "deS": 4.47,
+          "aS": 8.85,
+          "dureeS": 4.38
+        },
+        {
+          "name": "collecte",
+          "deS": 11.25,
+          "aS": 14.16,
+          "dureeS": 2.91
+        },
+        {
+          "name": "zonage",
+          "deS": 17.68,
+          "aS": 20.9,
+          "dureeS": 3.22
+        },
+        {
+          "name": "evaluation",
+          "deS": 33.14,
+          "aS": 36.3,
+          "dureeS": 3.17
+        },
+        {
+          "name": "rincage",
+          "deS": 47.24,
+          "aS": 51.38,
+          "dureeS": 4.14
+        }
+      ],
+      "carteEnregistreeS": 51.38,
+      "carteImagesEnregistrees": 316,
+      "carteImagesParS": 5.3,
+      "taille": "1440×804",
+      "bandeau": 170
     },
     "marksS": {
-      "selecteur": 4.59,
-      "arrivee": 7.61,
-      "decision": 9.18,
-      "nuit": 11.58,
-      "collecte": 13.14,
-      "camions": 15.69
+      "selecteur": 3.73,
+      "selecteurOuvert": 4.24,
+      "arrivee": 4.54,
+      "decision": 5.67,
+      "nuit": 7.59,
+      "finDeneigement": 8.62,
+      "camions": 8.82,
+      "finCollecte": 11.53,
+      "zonage": 11.73,
+      "finZonage": 14.75,
+      "evaluation": 14.95,
+      "finEvaluation": 17.92,
+      "rincage": 18.02,
+      "finRincage": 22.06
     },
     "credits": [
-      "Conduites : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 · Zones de stationnement de nuit : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
+      "Conduites : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 · Zones de stationnement de nuit : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 · Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
+      "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0 · Vannes et poteaux : Ville de Trois-Rivières",
       "Météo : Environnement et Changement climatique Canada (Licence du gouvernement ouvert – Canada) · Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap",
-      "Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
-      "Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
+      "Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0 · Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
       "Capteurs, mesures et incidents : simulation · Feux, ressources et avancement : simulation · Camions, tournées et bacs : simulation"
     ],
     "plans": {
@@ -466,16 +1181,69 @@
       "vitesse": 60,
       "capturees": true
     },
+    "zonage": {
+      "codes": [
+        "RES-3060",
+        "PIL-3064",
+        "COL-3110",
+        "RES-3059",
+        "RES-3065",
+        "COL-3061",
+        "PIR-3057",
+        "PIL-3062",
+        "RES-3063",
+        "PIR-3115",
+        "RES-3106",
+        "COL-3111"
+      ]
+    },
+    "evaluation": {
+      "sector": {
+        "units": 185,
+        "total": 126316900,
+        "revenue": 2229097
+      }
+    },
+    "rincage": {
+      "secteur": "Centre-ville",
+      "journee": "1 sur 9",
+      "etape": 6,
+      "poteau": "13P1184",
+      "vannes": {
+        "closed": [
+          "13V4100",
+          "13V4262"
+        ],
+        "open": "13P1184"
+      },
+      "active": {
+        "phase": "rincage",
+        "step": 5,
+        "crew": [
+          -72.531501,
+          46.347481
+        ],
+        "closed": [
+          "13V4100",
+          "13V4262"
+        ],
+        "open": "13P1184"
+      },
+      "fiche": "Équipe de rinçage · étape 6 sur 146 minRinçage · 60 L/s2 vannes fermées · poteau 13P1184 ouvert7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières"
+    },
     "recordMap": {
-      "octets": 1995244,
-      "ms": 22337
+      "octets": 5027642,
+      "ms": 60208
     },
     "images": {
-      "accueil": "docs/territoire/visite-accueil.png (1.2 s)",
-      "aqueduc": "docs/territoire/visite-aqueduc.png (4.0 s)",
-      "decision": "docs/territoire/visite-decision.png (11.4 s)",
-      "nuit": "docs/territoire/visite-nuit.png (12.9 s)",
-      "collecte": "docs/territoire/visite-collecte.png (18.5 s)"
+      "accueil": "docs/territoire/visite-accueil.png (1.0 s)",
+      "aqueduc": "docs/territoire/visite-aqueduc.png (3.0 s)",
+      "decision": "docs/territoire/visite-decision.png (7.4 s)",
+      "nuit": "docs/territoire/visite-nuit.png (8.5 s)",
+      "collecte": "docs/territoire/visite-collecte.png (11.2 s)",
+      "zonage": "docs/territoire/visite-zonage.png (14.5 s)",
+      "evaluation": "docs/territoire/visite-evaluation.png (17.6 s)",
+      "rincage": "docs/territoire/visite-rincage.png (21.9 s)"
     },
     "errors": []
   },

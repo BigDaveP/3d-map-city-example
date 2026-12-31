@@ -2,19 +2,64 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import "@/client/territoire/home/home.css";
 import { BrandMark, EnvIcon, UiIcon } from "@/client/territoire/shell/EnvIcon";
-import { ATTRIBUTIONS, COLLECTE_ATTRIBUTIONS, COLLECTE_CONSTANTS, COLLECTE_SIMULATED, DEMO_CONSTANTS, NON_OFFICIAL, REALITY, SOURCES, TRY_IT } from "@/lib/territoire/about";
+import {
+  ATTRIBUTIONS,
+  COLLECTE_ATTRIBUTIONS,
+  COLLECTE_CONSTANTS,
+  COLLECTE_SIMULATED,
+  COMPATIBLE_TABLE,
+  DEMO_CONSTANTS,
+  FLUSH_VALVES_NOTE,
+  NON_OFFICIAL,
+  REALITY,
+  REF_ATTRIBUTIONS,
+  REF_CONSTANTS,
+  REF_LIMITS,
+  SOURCES,
+  TRY_IT,
+  type RefConstant,
+} from "@/lib/territoire/about";
 import { ENV_IDS, ENVS } from "@/lib/territoire/envs";
 
 export const metadata: Metadata = {
   title: "À propos · Territoire · Trois-Rivières (démo non officielle)",
   description:
-    "Démo non officielle : sources et licences des données ouvertes, ce qui est réel et ce qui est simulé, constantes de la journée de démo et de la collecte.",
+    "Démo non officielle : sources et licences des données ouvertes, ce qui est réel et ce qui est simulé, constantes de la journée de démo, de la collecte, du zonage, de l'évaluation et du rinçage.",
 };
 
 export const viewport: Viewport = { themeColor: "#ffffff" };
 
 /** Heure « HH:MM » d'une constante en « 10 h 00 » ; les autres valeurs telles quelles. */
 const hour = (v: string) => (/^\d\d:\d\d$/.test(v) ? `${Number(v.slice(0, 2))} h ${v.slice(3)}` : v);
+
+/** Tableau des constantes d'un environnement du lot 2b : constante, valeur, statut. */
+function RefConstants({ env, id, title }: { env: RefConstant["env"]; id: string; title: string }) {
+  return (
+    <>
+      <h3 id={id}>{title}</h3>
+      <div className="tr-table-wrap">
+        <table className="tr-table" data-testid={`${env}-constants`} aria-labelledby={id}>
+          <thead>
+            <tr>
+              <th scope="col">Constante</th>
+              <th scope="col">Valeur</th>
+              <th scope="col">Statut</th>
+            </tr>
+          </thead>
+          <tbody>
+            {REF_CONSTANTS.filter((c) => c.env === env).map((c) => (
+              <tr key={c.label}>
+                <th scope="row">{c.label}</th>
+                <td>{c.value}</td>
+                <td>{c.status}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
 
 /** « À propos » (spec 5.1) : page ordinaire rendue par le serveur, sans JavaScript nécessaire. */
 export default function AboutPage() {
@@ -82,13 +127,15 @@ export default function AboutPage() {
           </div>
           <h3>Attributions affichées dans la démo</h3>
           <ul className="tr-attrib-list">
-            {[...ATTRIBUTIONS, ...COLLECTE_ATTRIBUTIONS].map((a) => (
+            {[...ATTRIBUTIONS, ...COLLECTE_ATTRIBUTIONS, ...REF_ATTRIBUTIONS].map((a) => (
               <li key={a}>{a}</li>
             ))}
           </ul>
           <p className="tr-muted">
             Les jeux ouverts sont prétraités une fois par script et versionnés (fichiers <code>SOURCE.md</code> du dépôt) ; seule la météo est
-            lue en direct, par le serveur, avec un cache de 30 minutes. Aucun logo, gabarit ni texte d&apos;une ville n&apos;est repris.
+            lue en direct, par le serveur, avec un cache de 30 minutes. Les pages sont rendues par le serveur à chaque requête ; les données
+            versionnées sont servies par des API statiques, gardées un jour en cache sous une adresse qui change avec elles. Aucun logo, gabarit
+            ni texte d&apos;une ville n&apos;est repris.
           </p>
         </section>
 
@@ -177,12 +224,59 @@ export default function AboutPage() {
           </div>
         </section>
 
+        <section aria-labelledby="lot2b">
+          <h2 id="lot2b">Zonage, évaluation foncière et rinçage</h2>
+          <p>
+            Les zones et le rôle sont réels ; ce que la démo en tire est calculé, et dit comme tel : « indice », « estimé », « taux de démo ».
+            Le rôle est caviardé et sa licence interdit la réidentification : aucun champ de propriétaire n&apos;est gardé, la fiche
+            d&apos;une unité ne montre jamais l&apos;indice d&apos;usage, et aucune liste d&apos;unités par indice n&apos;existe.
+          </p>
+          <p>
+            Le rinçage d&apos;un secteur est une séquence unidirectionnelle calculée sur le vrai réseau, de la source vers les extrémités,
+            avec les vannes et les poteaux d&apos;incendie réels de la Ville ; ses durées, volumes, débits et baisses de pression sont estimés
+            par les règles de démo ci-dessous, « à vérifier ». {FLUSH_VALVES_NOTE}
+          </p>
+          <RefConstants env="zonage" id="zonage-consts" title="Constantes du zonage" />
+          <h3 id="cubf">Table CUBF × groupe d&apos;usage (approximative)</h3>
+          <p className="tr-muted">
+            Familles CUBF attendues dans chaque groupe d&apos;usage, pour l&apos;indice d&apos;usage : un choix de la démo, approximatif. Les
+            usages permis et les normes sont dans la grille de spécifications du règlement de zonage, qui fait foi.
+          </p>
+          <div className="tr-table-wrap">
+            <table className="tr-table" data-testid="cubf-table" aria-labelledby="cubf">
+              <thead>
+                <tr>
+                  <th scope="col">Groupe d&apos;usage</th>
+                  <th scope="col">Familles CUBF attendues (approximatif)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {COMPATIBLE_TABLE.map((r) => (
+                  <tr key={r.group}>
+                    <th scope="row">{r.group}</th>
+                    <td>{r.families}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <RefConstants env="evaluation" id="evaluation-consts" title="Constantes de l'évaluation foncière" />
+          <RefConstants env="rincage" id="rincage-consts" title="Constantes du rinçage" />
+          <h3 id="limites">Limites connues</h3>
+          <ul data-testid="ref-limits">
+            {REF_LIMITS.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </section>
+
         <section aria-labelledby="hic">
           <h2 id="hic">Ce que montre HTML-in-Canvas</h2>
           <p>
             HTML-in-Canvas dessine de vrais éléments HTML (étiquettes de capteurs, marquages de secteurs et de zones, coupe sous la rue,
-            fiches des camions de la collecte) dans la scène WebGL : ils suivent la perspective, passent derrière les bâtiments et restent
-            cliquables et accessibles. La fiche d&apos;un camion le suit pendant qu&apos;il roule : sa position est relue à chaque image, son
+            fiches des camions de la collecte, codes de zone posés au sol, valeur d&apos;une unité du rôle, bilan d&apos;un secteur dessiné,
+            fiche de l&apos;équipe de rinçage et états des vannes et du poteau) dans la scène WebGL : ils suivent la perspective, passent
+            derrière les bâtiments et restent cliquables et accessibles. La fiche d&apos;un camion le suit pendant qu&apos;il roule : sa position est relue à chaque image, son
             contenu recapturé au plus toutes les 2 secondes. Sans l&apos;API, la démo passe en mode classique (marqueurs DOM au-dessus de la
             carte) et propose une vidéo de la version HTML-in-Canvas.
           </p>

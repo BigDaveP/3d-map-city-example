@@ -25,14 +25,24 @@
  *   relecture contre le fantôme du parcours optimisé roulé sous les aléas de la même semaine ;
  * - collecte-bacs.png, collecte-lenteurs.png : à 10:30, bacs oubliés signalés et un retour planifié,
  *   puis la carte des lenteurs (8 semaines) ;
- * - visite-{accueil,aqueduc,decision,nuit,collecte}.png : images extraites de la vidéo de la visite.
+ * - lot 2b, à une densité de 2 (section `lot2b` de proofs.json) : zonage-codes-{hic,classic}.png
+ *   (un code de zone posé au sol, en partie derrière un bâtiment : clic traversant sur la partie
+ *   cachée, reçu par le code sur la partie dégagée) ; zonage-comparaison-{hic,classic}.png (deux
+ *   zones comparées, étiquettes A et B sur leurs zones) ; evaluation-unite-{hic,classic}.png (la
+ *   valeur d'une unité posée sur elle, à 4 px près) ; evaluation-secteur-{hic,classic}.png (bilan
+ *   d'un secteur dessiné, dans la scène) ; rincage-plan.png et rincage-plan-classic.png (plan à
+ *   13:20, conflit avec le bris) ; rincage-equipe-{hic,classic}.png (fiche de l'équipe qui suit sa
+ *   route, puis vannes fermées et poteau ouvert) ;
+ * - visite-{accueil,aqueduc,decision,nuit,collecte,zonage,evaluation,rincage}.png : images extraites
+ *   de la vidéo de la visite.
  *
- * Vidéo de la visite (moins de 20 s) : accueil → Aqueduc (bris) → Déneigement (décision, puis 23:30)
- * → Collecte le lendemain matin (×60, camions et fiches), écrite dans public/territoire/visite-hic.webm
- * (la vidéo proposée par le bandeau sans l'API). Les
- * parties carte sont enregistrées dans la page par `recordMap` (src/client/aqueduc/video.ts, transpilé
- * et injecté tel quel), avec son bandeau de crédits (`VISIT_CREDITS`) ; l'accueil, sans carte, est
- * filmé par Playwright, puis ffmpeg assemble les deux.
+ * Vidéo de la visite (environ 20 s, moins de 3 Mo) : accueil → Aqueduc (bris) → Déneigement
+ * (décision, puis 23:30) → Collecte le lendemain matin (×60, camions et fiches) → Zonage (codes au
+ * sol) → Évaluation (secteur dessiné) → rinçage du lendemain (l'équipe, les vannes, le poteau), écrite
+ * dans public/territoire/visite-hic.webm (la vidéo proposée par le bandeau sans l'API). La carte est
+ * enregistrée dans la page par `recordMap` (src/client/aqueduc/video.ts, transpilé et injecté tel
+ * quel), avec son bandeau de crédits (`VISIT_CREDITS`), puis montée sans les arrivées dans chaque
+ * environnement ; l'accueil, sans carte, est filmé par Playwright, puis ffmpeg assemble le tout.
  *
  * Toujours dans docs/territoire/ : proofs.json, environnement (navigateur, WebGL, `"gpu"`),
  * `sameMapAcrossEnvs` et détails de chaque preuve.
@@ -42,7 +52,8 @@
  * scénario) et leurs images à 5 s, proofs.json (clic sur une partie masquée, arbre ARIA, focus).
  *
  * `ONLY=territoire` ou `ONLY=aqueduc` limite à l'une des deux séries ; `STEPS=collecte` (ou
- * `collecte-direct`, `-masque`, `-optim`, `-bacs`), `STEPS=visite`… pour la mise au point. Chromium de Playwright, WebGL
+ * `collecte-direct`, `-masque`, `-optim`, `-bacs`), `STEPS=zonage`, `evaluation`, `rincage`,
+ * `STEPS=visite`… pour la mise au point. Chromium de Playwright, WebGL
  * logiciel (SwiftShader). Demande `ffmpeg` et `ffprobe`. L'horloge commune est épinglée par
  * `window.__territoire.store` sur la journée de référence (`SCENARIO_DAY`, ou son lendemain pour la
  * Collecte au centre-ville et la fin de la visite) à l'ouverture de chaque page : les captures ne
@@ -379,31 +390,72 @@ function recorderScript() {
   return `(() => { const exports = {}; ${js}\nwindow.__video = exports; })();`;
 }
 
+/** Une journée en ms (le rinçage de la vidéo est planifié le lendemain du scénario). */
+const DAY_MS = 24 * 3_600_000;
+/** Évaluation dans la vidéo : Saint-Philippe et le Centre-ville en biais, le secteur dessiné au milieu. */
+const EV_VIDEO = { center: [-72.5485, 46.3475] as [number, number], zoom: 15.4, pitch: 45, bearing: -15 };
+/** Coins du secteur dessiné dans la vidéo (px de la page). */
+const EV_VIDEO_CORNERS: [number, number][] = [
+  [600, 300],
+  [930, 270],
+  [980, 560],
+  [640, 590],
+];
+
 /**
- * Vidéo de la visite : partie carte d'abord (Aqueduc à 14:05, le bris ; sélecteur → Déneigement ;
- * décision A + B, la zone C retirée de la décision par défaut ; 23:30, A et B en vigueur ; sélecteur →
- * Collecte le lendemain à 10:00, horloge ×60 : les camions roulent, leurs fiches les suivent dans la
- * scène), enregistrée dans la page par `recordMap` avec le bandeau des crédits ; puis l'accueil filmé
- * par Playwright à la taille de la carte, posé sur le même bandeau, et les deux assemblés par ffmpeg.
- * La page ouvre la Collecte avant l'enregistrement : son module (rues, tournées) est chargé une fois par
- * page, son arrivée en fin de visite ne montre donc pas de chargement.
+ * Vidéo de la visite : partie carte d'abord, enregistrée dans la page par `recordMap` avec le bandeau
+ * des crédits, d'un seul tenant (la carte survit aux changements d'environnement) :
+ *  - Aqueduc à 14:05, le bris (lent tour) ; sélecteur → Déneigement ; décision A + B, la zone C
+ *    retirée de la décision par défaut ; 23:30, A et B en vigueur ;
+ *  - Collecte le lendemain à 10:00, horloge ×60 : les camions roulent, leurs fiches les suivent ;
+ *  - Zonage, caméra d'arrivée : codes de zone posés au sol, lent tour ;
+ *  - Évaluation : « Dessiner un secteur », quatre clics et un double-clic, le bilan posé dans la scène ;
+ *  - Aqueduc, rinçage du lendemain (planifié d'avance) : l'équipe arrive à son poteau à ×300, vannes
+ *    fermées, puis le poteau s'ouvre (×10 ensuite, le temps que les captures suivent).
+ * Les arrivées dans un environnement (chargement, captures) sont coupées au montage : seuls les
+ * intervalles notés dans `keep` sont gardés. Puis l'accueil filmé par Playwright à la taille de la
+ * carte, posé sur le même bandeau ; le tout assemblé par ffmpeg. Les modules (Collecte, Zonage,
+ * Évaluation, données du rinçage) sont chargés une fois avant l'enregistrement.
  */
 async function visit(b: Browser, ctx: BrowserContext) {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "territoire-visite-"));
-  /** enregistrement de la carte, coupé ensuite 2,8 s après l'arrivée des fiches des camions */
-  const MAP_MAX_MS = 22_000;
-  const HOME_S = 2.5;
+  /** durée de l'enregistrement de la carte ; le montage n'en garde que les intervalles `keep` */
+  const MAP_MAX_MS = 60_000;
+  const HOME_S = 2;
   const marks: Record<string, number> = {};
 
-  // 1. carte : un seul enregistrement, la carte survit au changement d'environnement ; la Collecte
-  // ouverte d'abord (module chargé), puis l'Aqueduc par le sélecteur
+  // 0. modules chargés une fois : Collecte, Zonage, Évaluation, puis l'Aqueduc
   const { p, errors } = await newPage(ctx);
   await p.goto(`${BASE}/carte/collecte?mode=hic`);
   await p.waitForFunction(() => (window as any).__territoire?.collecte, null, { timeout: 60_000 });
+  await switchTo(p, /Zonage/, "zonage");
+  await p.waitForFunction(() => (window as any).__territoire.zonage && (window as any).__territoire.map.getLayer("zn-fill"), null, { timeout: 60_000 });
+  await switchTo(p, /Évaluation/, "evaluation");
+  await p.waitForFunction(() => (window as any).__territoire.evaluation && (window as any).__territoire.map.getLayer("ev-units"), null, { timeout: 60_000 });
   await switchTo(p, /Aqueduc/, "aqueduc");
   await p.waitForFunction(() => (window as any).__aqueduc?.store.getState().live.t > 0, null, { timeout: 60_000 });
   await p.waitForFunction(() => (window as any).__territoire.store.getState().api === "active" && (window as any).__hicMap?.layer, null, { timeout: 30_000 });
+  // rinçage du lendemain, planifié d'avance à 08:20 : Centre-ville, journée 1, départ 09:00 ; puis
+  // le formulaire refermé et la caméra d'arrivée de l'Aqueduc rétablie (le plan cadre sa tranche)
+  const arrival = await p.evaluate(() => {
+    const m = (window as any).__territoire.map;
+    return { center: m.getCenter().toArray(), zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() };
+  });
+  await setClock(p, atHour(SCENARIO_DAY + DAY_MS, "08:20"));
+  await p.getByRole("button", { name: "Planifier un rinçage" }).click();
+  const form = p.getByTestId("flush-form");
+  await form.waitFor({ timeout: 30_000 });
+  await form.getByLabel("Secteur", { exact: true }).selectOption("centre-ville");
+  await p.waitForTimeout(400);
+  await form.getByRole("button", { name: "Planifier", exact: true }).click();
+  await p.getByTestId("flush-planned").waitFor({ timeout: 5_000 });
+  const plan = await p.evaluate(() => (window as any).__territoire.store.getState().actions.findLast((a: any) => a.kind === "rincage").plan);
+  const k = Math.max(1, plan.steps.findIndex((s: { valves: string[] }, i: number) => i > 0 && s.valves.length >= 2));
+  const flushStep = plan.steps[k] as { t0: number; at: [number, number]; hydrant: string; valves: string[] };
   await pinAqueduc(p, AT.afterBreak);
+  const toggle = p.locator(".aq-flush-toggle");
+  if ((await toggle.count()) && (await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
+  await p.evaluate((c) => (window as any).__territoire.map.jumpTo(c), arrival);
   await settle(p, 2500);
   await p.addScriptTag({ content: recorderScript() });
   await p.evaluate(
@@ -425,20 +477,25 @@ async function visit(b: Browser, ctx: BrowserContext) {
       );
       // lent tour autour du centre-ville pendant le bris
       const m = w.__territoire.map;
-      m.easeTo({ bearing: m.getBearing() + 15, duration: 2000, easing: (t: number) => t });
+      m.easeTo({ bearing: m.getBearing() + 12, duration: 1600, easing: (t: number) => t });
     },
     [[...VISIT_CREDITS], MAP_MAX_MS] as const,
   );
   /** secondes écoulées depuis le début de l'enregistrement (horloge de la page) */
   const now = () => p.evaluate(() => (performance.now() - (window as any).__visitT0) / 1000);
-  await p.waitForTimeout(2000);
+  /** pendant l'enregistrement, la page est saturée (un rendu par image) : clics directs, sans les
+   * attentes de stabilité de Playwright, sur les mêmes contrôles qu'un visiteur */
+  const pick = async (name: RegExp) => {
+    await p.evaluate(() => document.querySelector<HTMLButtonElement>(".tr-switcher-btn")!.click());
+    const btn = p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name });
+    await btn.waitFor({ timeout: 5_000 });
+    await btn.dispatchEvent("click");
+  };
+  const still = () => p.waitForFunction(() => !(window as any).__territoire.map.isMoving() && (window as any).__territoire.map.areTilesLoaded(), null, { timeout: 10_000, polling: 100 }).catch(() => {});
+  await p.waitForTimeout(1600);
   marks.selecteur = await now();
-  // pendant l'enregistrement, la page est saturée (un rendu par image) : clics directs, sans les
-  // attentes de stabilité de Playwright, sur les mêmes contrôles qu'un visiteur
-  await p.evaluate(() => document.querySelector<HTMLButtonElement>(".tr-switcher-btn")!.click());
-  const env = p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Déneigement/ });
-  await env.waitFor({ timeout: 5_000 });
-  await env.dispatchEvent("click");
+  await pick(/Déneigement/);
+  marks.selecteurOuvert = await now();
   await p.waitForFunction(() => {
     const w = window as any;
     const L = w.__hicMap?.layer;
@@ -447,31 +504,27 @@ async function visit(b: Browser, ctx: BrowserContext) {
   marks.arrivee = await now();
   const plansDefault = await snowPlans(p);
   // l'état par défaut (A, B, C programmées) reste un instant à l'écran
-  await p.waitForTimeout(1200);
+  await p.waitForTimeout(800);
   // décision : la zone C retirée de la décision par défaut (A, B, C) ; ses feux s'éteignent
   await p.locator(".dn-zone-opt", { hasText: "Zone C" }).locator("input").dispatchEvent("click");
   await p.getByRole("button", { name: "Décider pour ce soir" }).dispatchEvent("click");
   marks.decision = await now();
   const plansDecided = await snowPlans(p);
   // le marquage de C est recapturé (au plus une capture par élément toutes les 2 s)
-  await p.waitForTimeout(2000);
+  await p.waitForTimeout(1500);
   await setClock(p, AT.night);
   marks.nuit = await now();
   await p.waitForTimeout(400);
   const plansNight = await snowPlans(p);
-  await p.waitForTimeout(1000);
-  // lendemain matin : la Collecte par le sélecteur, horloge ×60 (les camions roulent) ; l'heure est
-  // posée avant l'arrivée, qui cadre les secteurs du jour
-  marks.collecte = await now();
-  await p.evaluate((t) => {
-    (window as any).__territoire.store.setState({ clock: { t0: t, speed: 60, startedAt: Date.now() } });
-    document.querySelector<HTMLButtonElement>(".tr-switcher-btn")!.click();
-  }, AT.nextMorning);
-  const cl = p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Collecte/ });
-  await cl.waitFor({ timeout: 5_000 });
-  await cl.dispatchEvent("click");
+  await p.waitForTimeout(500);
+  marks.finDeneigement = await now();
+
+  // lendemain matin : la Collecte, horloge ×60 (les camions roulent) ; l'heure est posée avant
+  // l'arrivée, qui cadre les secteurs du jour
+  await p.evaluate((t) => (window as any).__territoire.store.setState({ clock: { t0: t, speed: 60, startedAt: Date.now() } }), AT.nextMorning);
+  await pick(/Collecte/);
   await p.waitForFunction(() => (window as any).__territoire.env === "collecte" && (window as any).__territoire.collecte, null, { timeout: 15_000 });
-  await p.waitForFunction(() => !(window as any).__territoire.map.isMoving(), null, { timeout: 10_000, polling: 100 }).catch(() => {});
+  await still();
   const cardsOk = await cardsCaptured(p, 15_000);
   marks.camions = await now();
   const collecteAt = {
@@ -481,8 +534,74 @@ async function visit(b: Browser, ctx: BrowserContext) {
     capturees: cardsOk,
   };
   // caméra immobile : les camions roulent, leurs fiches les suivent
+  await p.waitForTimeout(2300);
+  marks.finCollecte = await now();
+
+  // Zonage : codes de zone posés au sol, lent tour (horloge ×1)
+  await p.evaluate(() => {
+    const st = (window as any).__territoire.store;
+    const c = st.getState().clock;
+    st.setState({ clock: { t0: c.t0 + (Date.now() - c.startedAt) * c.speed, speed: 1, startedAt: Date.now() } });
+  });
+  await pick(/Zonage/);
+  await p.waitForFunction(() => (window as any).__territoire.env === "zonage", null, { timeout: 15_000 });
+  await still();
+  await zonageLabelsReady(p);
+  const zonageAt = await p.evaluate(() => ({ codes: (window as any).__territoire.zonage.labels() as string[] }));
+  marks.zonage = await now();
+  await p.evaluate(() => {
+    const m = (window as any).__territoire.map;
+    m.easeTo({ bearing: m.getBearing() + 10, duration: 2800, easing: (t: number) => t });
+  });
   await p.waitForTimeout(2800);
-  const end = Math.min(await now(), MAP_MAX_MS / 1000);
+  marks.finZonage = await now();
+
+  // Évaluation : un secteur dessiné, son bilan posé dans la scène
+  await pick(/Évaluation/);
+  await p.waitForFunction(() => (window as any).__territoire.env === "evaluation" && (window as any).__territoire.map.getLayer("ev-units"), null, { timeout: 15_000 });
+  await still();
+  await p.evaluate((c) => (window as any).__territoire.map.jumpTo(c), EV_VIDEO);
+  await still();
+  await p.waitForTimeout(300);
+  marks.evaluation = await now();
+  await p.getByRole("button", { name: "Dessiner un secteur" }).dispatchEvent("click");
+  for (const [x, y] of EV_VIDEO_CORNERS) {
+    await p.mouse.click(x, y);
+    await p.waitForTimeout(220);
+  }
+  await p.mouse.dblclick(EV_VIDEO_CORNERS[3][0], EV_VIDEO_CORNERS[3][1]);
+  await p.waitForFunction(() => (window as any).__hicMap?.layer?.panels.get("ev-sector")?.tex, null, { timeout: 10_000 }).catch(() => {});
+  const evaluationAt = await p.evaluate(() => ({ sector: (window as any).__territoire.evaluation.sector() }));
+  await p.waitForTimeout(1300);
+  marks.finEvaluation = await now();
+
+  // Aqueduc, rinçage du lendemain : l'équipe en route vers le poteau de l'étape, à ×300
+  await setClock(p, flushStep.t0 + 4 * 60_000);
+  await pick(/Aqueduc/);
+  await p.waitForFunction(() => (window as any).__territoire.env === "aqueduc" && (window as any).__aqueduc?.store.getState().live.t > 0, null, { timeout: 15_000 });
+  await still();
+  await p.evaluate((at) => (window as any).__territoire.map.jumpTo({ center: at, zoom: 16.9, pitch: 50, bearing: -20, offset: [180, 70] }), flushStep.at);
+  await still();
+  await p.waitForFunction(() => (window as any).__hicMap?.layer?.panels.get("crew:rincage")?.tex, null, { timeout: 10_000 }).catch(() => {});
+  await p.evaluate((t) => (window as any).__territoire.store.setState({ clock: { t0: t, speed: 300, startedAt: Date.now() } }), flushStep.t0 + 4 * 60_000);
+  marks.rincage = await now();
+  // ×300 jusqu'à l'ouverture du poteau (t0 + 15 min), puis ×10 : la fiche et les étiquettes,
+  // recapturées au plus toutes les 2 s, rattrapent l'état du rinçage
+  await p.waitForTimeout(2300);
+  await p.evaluate(() => {
+    const st = (window as any).__territoire.store;
+    const c = st.getState().clock;
+    st.setState({ clock: { t0: c.t0 + (Date.now() - c.startedAt) * c.speed, speed: 10, startedAt: Date.now() } });
+  });
+  await p.waitForTimeout(1700);
+  marks.finRincage = await now();
+  const rincageAt = await p.evaluate(() => ({
+    active: (window as any).__territoire.rincage.active(),
+    vannes: (window as any).__territoire.rincage.valves(),
+    fiche: (document.querySelector("[data-crew]")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+  }));
+  if (marks.finRincage > MAP_MAX_MS / 1000 - 0.5) throw new Error(`visite : l'enregistrement (${MAP_MAX_MS / 1000} s) est plus court que la visite (${marks.finRincage.toFixed(1)} s)`);
+
   const rec = (await p.evaluate(() => (window as any).__visit)) as { size: number; ms: number; data: string };
   const box = await p.evaluate(() => {
     const c = (window as any).__territoire.map.getCanvas() as HTMLCanvasElement;
@@ -493,6 +612,24 @@ async function visit(b: Browser, ctx: BrowserContext) {
   writeFileSync(mapFile, Buffer.from(rec.data, "base64"));
   const mapProbe = probe(mapFile);
   const strip = mapProbe.height - box.h;
+  /** intervalles gardés de l'enregistrement de la carte (s) */
+  const keep: [string, number, number][] = [
+    ["aqueduc", 0, marks.selecteurOuvert],
+    ["deneigement", marks.arrivee - 0.3, marks.finDeneigement],
+    ["collecte", marks.camions - 0.2, marks.finCollecte],
+    ["zonage", marks.zonage - 0.2, marks.finZonage],
+    ["evaluation", marks.evaluation - 0.2, marks.finEvaluation],
+    ["rincage", marks.rincage - 0.1, marks.finRincage],
+  ];
+  /** temps de la vidéo finale d'un instant de l'enregistrement de la carte */
+  const out = (t: number) => {
+    let acc = HOME_S;
+    for (const [, a, z] of keep) {
+      if (t <= z) return acc + Math.max(0, t - a);
+      acc += z - a;
+    }
+    return acc;
+  };
 
   // 2. accueil, à la taille de l'image de la carte, filmé par Playwright (alertes en haut de page)
   const hctx = await b.newContext({ viewport: { width: box.w, height: box.h }, deviceScaleFactor: 1, colorScheme: "light", recordVideo: { dir: tmp, size: { width: box.w, height: box.h } } });
@@ -504,58 +641,75 @@ async function visit(b: Browser, ctx: BrowserContext) {
   await bris.waitFor({ timeout: 10_000 });
   await hp.waitForTimeout(400);
   const ready = (Date.now() - born) / 1000;
-  await hp.waitForTimeout(1000);
+  await hp.waitForTimeout(800);
   await bris.getByRole("link", { name: /Ouvrir/ }).hover();
   await hp.waitForTimeout(HOME_S * 1000);
   const homeRaw = (await hp.video()!.path())!;
   await hctx.close();
 
-  // 3. assemblage : accueil + bandeau (découpé dans la première image de la carte), puis la carte
+  // 3. assemblage : accueil + bandeau (découpé dans la première image de la carte), puis les
+  // intervalles gardés de la carte
   const stripPng = path.join(tmp, "bandeau.png");
   execFileSync("ffmpeg", ["-v", "error", "-y", "-i", mapFile, "-vf", `crop=${box.w}:${strip}:0:${box.h}`, "-frames:v", "1", stripPng]);
-  const out = PUBLIC_VIDEO;
+  const file = PUBLIC_VIDEO;
   execFileSync("ffmpeg", [
     "-v", "error", "-y",
     "-ss", ready.toFixed(2), "-t", String(HOME_S), "-i", homeRaw,
     "-loop", "1", "-t", String(HOME_S), "-i", stripPng,
-    "-t", end.toFixed(2), "-i", mapFile,
+    "-i", mapFile,
     "-filter_complex",
     [
       `[0:v]scale=${box.w}:${box.h},setsar=1,fps=25,setpts=PTS-STARTPTS[h]`,
       `[1:v]fps=25,setsar=1[s]`,
       `[h][s]vstack=inputs=2,format=yuv420p[home]`,
-      `[2:v]fps=25,setsar=1,setpts=PTS-STARTPTS,format=yuv420p[map]`,
-      `[home][map]concat=n=2:v=1:a=0[v]`,
+      `[2:v]fps=25,setsar=1,format=yuv420p,split=${keep.length}${keep.map((_, i) => `[m${i}]`).join("")}`,
+      ...keep.map(([, a, z], i) => `[m${i}]trim=start=${a.toFixed(2)}:end=${z.toFixed(2)},setpts=PTS-STARTPTS[k${i}]`),
+      `[home]${keep.map((_, i) => `[k${i}]`).join("")}concat=n=${keep.length + 1}:v=1:a=0[v]`,
     ].join(";"),
-    "-map", "[v]", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "34", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-an", out,
+    "-map", "[v]", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "37", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-an", file,
   ]);
-  const visitProbe = probe(out);
-  // images de contrôle : accueil, bris, décision prise (juste avant 23:30), 23:30, collecte du lendemain
+  const visitProbe = probe(file);
+  // images de contrôle : accueil, bris, décision prise (juste avant 23:30), 23:30, collecte du
+  // lendemain, zonage, secteur dessiné, rinçage
   const frames: Record<string, number> = {
-    accueil: 1.2,
-    aqueduc: HOME_S + 1.5,
-    decision: HOME_S + marks.nuit - 0.2,
-    nuit: HOME_S + marks.collecte - 0.2,
-    collecte: HOME_S + end - 0.4,
+    accueil: 1.0,
+    aqueduc: out(1.0),
+    decision: out(marks.nuit - 0.2),
+    nuit: out(marks.finDeneigement - 0.15),
+    collecte: out(marks.finCollecte - 0.3),
+    zonage: out(marks.finZonage - 0.3),
+    evaluation: out(marks.finEvaluation - 0.3),
+    rincage: out(marks.finRincage - 0.2),
   };
   const images: Record<string, string> = {};
   for (const [name, t] of Object.entries(frames)) {
     const f = `${OUT}/visite-${name}.png`;
-    execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", t.toFixed(2), "-i", out, "-frames:v", "1", f]);
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", t.toFixed(2), "-i", file, "-frames:v", "1", f]);
     images[name] = `${f} (${t.toFixed(1)} s)`;
   }
   rmSync(tmp, { recursive: true, force: true });
   const r2 = (x: number) => Number(x.toFixed(2));
   return {
-    file: out,
-    octets: statSync(out).size,
+    file,
+    octets: statSync(file).size,
     ffprobe: visitProbe,
     durationS: r2(visitProbe.lastFrameS + 1 / 25),
-    parts: { accueilS: HOME_S, carteS: r2(end), carteImagesEnregistrees: mapProbe.frames, carteImagesParS: Number((mapProbe.frames / mapProbe.lastFrameS).toFixed(1)), carte: `${box.w}×${box.h}`, bandeau: strip },
-    marksS: Object.fromEntries(Object.entries(marks).map(([k, v]) => [k, r2(HOME_S + v)])),
+    parts: {
+      accueilS: HOME_S,
+      carte: keep.map(([name, a, z]) => ({ name, deS: r2(a), aS: r2(z), dureeS: r2(z - a) })),
+      carteEnregistreeS: r2(marks.finRincage),
+      carteImagesEnregistrees: mapProbe.frames,
+      carteImagesParS: Number((mapProbe.frames / mapProbe.lastFrameS).toFixed(1)),
+      taille: `${box.w}×${box.h}`,
+      bandeau: strip,
+    },
+    marksS: Object.fromEntries(Object.entries(marks).map(([k, v]) => [k, r2(out(v))])),
     credits: VISIT_CREDITS,
     plans: { aLArrivee: plansDefault, apresDecision: plansDecided, a2330: plansNight },
     collecte: collecteAt,
+    zonage: zonageAt,
+    evaluation: evaluationAt,
+    rincage: { secteur: plan.sectorName, journee: `${plan.tranche + 1} sur ${plan.tranches}`, etape: k + 1, poteau: flushStep.hydrant, ...rincageAt },
     recordMap: { octets: rec.size, ms: Math.round(rec.ms) },
     images,
     errors,
@@ -946,6 +1100,574 @@ async function collecteBins(ctx: BrowserContext) {
   return { bins, slow };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Lot 2b : Zonage, Évaluation, rinçage (docs/territoire/{zonage,evaluation,rincage}-*.png)
+
+/** Densité des captures du lot 2b, montrées telles quelles : 2 (écran haute densité). */
+const DPR_2B = 2;
+/** Caméra d'arrivée du Zonage (src/client/territoire/modules/zonage/state.ts). */
+const ZN_CAMERA = { center: [-72.5455, 46.3455] as [number, number], zoom: 16, pitch: 50, bearing: -20 };
+/** Quartier de l'Évaluation : Saint-Philippe et le Centre-ville, vus en biais. */
+const EV_CAMERA = { center: [-72.5505, 46.3462] as [number, number], zoom: 15.6, pitch: 45, bearing: -15 };
+/** Hauteur du bas de la valeur d'une unité au-dessus de son point (src/client/territoire/modules/evaluation/Scene.tsx). */
+const EV_LIFT_M = 12;
+
+/** Page du lot 2b à densité 2, erreurs relevées ; l'horloge épinglée à midi de la journée de référence. */
+async function open2b(b: Browser, url: string, ready: string, at = AT.noon) {
+  const ctx = await b.newContext({ viewport: VIEW, deviceScaleFactor: DPR_2B, colorScheme: "light", locale: "fr-CA" });
+  const { p, errors } = await newPage(ctx);
+  await p.goto(`${BASE}${url}`);
+  // une page qui ne se monte pas (flux de l'aqueduc lent, sans GPU) est rechargée une fois
+  const ok = await p.waitForFunction(ready, null, { timeout: 60_000 }).then(() => true, () => false);
+  if (!ok) {
+    errors.push(`rechargée : ${url} non prête en 60 s`);
+    await p.reload();
+    await p.waitForFunction(ready, null, { timeout: 60_000 });
+  }
+  await setClock(p, at);
+  return { ctx, p, errors };
+}
+
+/** Caméra posée, carte au repos et surfaces capturées (`settle`). */
+async function jumpSettle(p: Page, cam: object, extra = 2500) {
+  await p.evaluate((c) => (window as any).__territoire.map.jumpTo(c), cam as never);
+  await settle(p, extra);
+}
+
+/** Codes au sol capturés : autant que `labels()`, tous avec leur texture. */
+const zonageLabelsReady = (p: Page) =>
+  p
+    .waitForFunction(() => {
+      const w = window as any;
+      const L = w.__hicMap?.layer;
+      const labels: string[] = w.__territoire.zonage?.labels() ?? [];
+      return w.__territoire.store.getState().api === "active" && L && labels.length > 0 && labels.every((c) => L.panels.get(`zn:${c}`)?.tex);
+    }, null, { timeout: 20_000 })
+    .then(() => true)
+    .catch(() => false);
+
+/**
+ * Points opaques des codes au sol (`zn:*`), classés par les bâtiments dessinés devant eux : un code
+ * est posé au sol, donc tout bâtiment dessiné à cet endroit de l'écran le masque. Méthode du marquage
+ * de l'Aqueduc (`glyphPoints`) : un texel opaque entouré de texels opaques (5 × 5), projeté à
+ * l'écran ; masqué si un bâtiment est sous ce point et ses quatre voisins à 6 px, dégagé si aucun
+ * bâtiment n'est sous ses huit voisins.
+ */
+const groundCodePoints = (p: Page) =>
+  p.evaluate(() => {
+    const w = window as any;
+    const map = w.__territoire.map;
+    const L = w.__hicMap.layer;
+    const canvas = map.getCanvas() as HTMLCanvasElement;
+    const box = canvas.getBoundingClientRect();
+    const gl = map.painter.context.gl as WebGL2RenderingContext;
+    const scale = canvas.width / canvas.clientWidth;
+    const out: { key: string; hidden: [number, number][]; open: [number, number][] }[] = [];
+    for (const q of L.panels.values() as Iterable<any>) {
+      if (!q.key.startsWith("zn:") || !q.proj || !q.tex) continue;
+      const tw = Math.ceil(q.w * scale);
+      const th = Math.ceil(q.h * scale);
+      const prev = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, q.tex, 0);
+      const px = new Uint8Array(tw * th * 4);
+      gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, prev);
+      gl.deleteFramebuffer(fb);
+      const hidden: [number, number][] = [];
+      const open: [number, number][] = [];
+      for (let v = 4; v < q.h - 4; v += 3)
+        for (let u = 4; u < q.w - 4; u += 3) {
+          let full = true;
+          for (let dv = -2; dv <= 2 && full; dv++)
+            for (let du = -2; du <= 2 && full; du++) full = px[(Math.round((v + dv) * scale) * tw + Math.round((u + du) * scale)) * 4 + 3] >= 200;
+          if (!full) continue;
+          const [x, y] = q.proj.project(u, v);
+          if (x < 20 || x > box.width - 20 || y < 60 || y > box.height - 150) continue;
+          // une autre surface dessus : point ambigu
+          const others = [...L.panels.values()].some((o: any) => {
+            if (o === q || !o.proj) return false;
+            const uv = o.proj.unproject(x, y);
+            return uv && uv[0] >= -6 && uv[1] >= -6 && uv[0] <= o.w + 6 && uv[1] <= o.h + 6;
+          });
+          if (others) continue;
+          const hits = [[0, 0], [-6, 0], [6, 0], [0, -6], [0, 6], [-10, -10], [10, 10], [-10, 10], [10, -10]].map((d) => map.queryRenderedFeatures([x + d[0], y + d[1]], { layers: ["building-3d"] }).length > 0);
+          if (hits.slice(0, 5).every(Boolean)) hidden.push([box.left + x, box.top + y]);
+          else if (!hits.some(Boolean)) open.push([box.left + x, box.top + y]);
+        }
+      out.push({ key: q.key, hidden, open });
+    }
+    return out;
+  });
+
+/** Dans `l`, le point le plus éloigné de ceux de `o` (loin de la limite entre les deux parties). */
+const farthestFrom = (l: [number, number][], o: [number, number][]) =>
+  l.reduce<{ pt?: [number, number]; d: number }>((acc, pt) => {
+    const d = Math.min(Infinity, ...o.map((q) => Math.hypot(q[0] - pt[0], q[1] - pt[1])));
+    return d > acc.d ? { pt, d } : acc;
+  }, { d: -1 }).pt;
+
+/**
+ * Codes de zone au sol (HTML-in-Canvas), masqués par les bâtiments : vue basse sur le centre-ville
+ * (zoom 16,8, inclinaison 58° puis 68°), cap cherché de 0° à 340° par pas de 20° jusqu'à un code en partie
+ * derrière un bâtiment (des bâtiments sont dessinés sous ses points, `groundCodePoints`), confirmé par
+ * le pointeur. Le pointeur posé sur la partie masquée traverse vers la carte (le bouton du
+ * code ne reçoit pas le clic) ; sur la partie dégagée, le bouton reçoit le clic et sa zone est
+ * sélectionnée. Même caméra en classique : codes en étiquettes MapLibre, au-dessus des bâtiments.
+ */
+async function zonageCodes(b: Browser) {
+  const { ctx, p, errors } = await open2b(b, "/carte/zonage?mode=hic", "window.__territoire?.zonage && window.__territoire.map.getLayer('zn-fill')");
+  await zonageLabelsReady(p);
+  let pick: { cam: object; key: string; hidden: [number, number][]; open: [number, number][] } | null = null;
+  /** Élément sous le pointeur posé en `pt` : le bouton du code `key`, ou autre chose (la carte). */
+  const hits = async (pt: [number, number], key: string) => {
+    await p.mouse.move(pt[0], pt[1]);
+    await p.waitForTimeout(700);
+    return p.evaluate(([x, y, k]) => !!document.elementFromPoint(x as number, y as number)?.closest(`[data-panel="${k}"]`), [pt[0], pt[1], key] as const);
+  };
+  for (let k = 0; k < 36 && !pick; k++) {
+    // inclinaison de 58° d'abord (codes lisibles), puis 68°
+    const cam = { center: ZN_CAMERA.center, zoom: 16.8, pitch: k < 18 ? 58 : 68, bearing: (k % 18) * 20 };
+    await jumpSettle(p, cam, 1500);
+    await zonageLabelsReady(p);
+    // une image de plus : placements et projections de la vue posée
+    await p.waitForTimeout(800);
+    const pts = await groundCodePoints(p);
+    const ok = pts.filter((x) => x.hidden.length >= 4 && x.open.length >= 4).sort((a, z) => Math.abs(a.hidden.length - a.open.length) - Math.abs(z.hidden.length - z.open.length));
+    // l'oracle (bâtiment dessiné sous le point) confirmé par le pointeur : sur la partie masquée, le
+    // code ne reçoit pas le pointeur ; sur la partie dégagée, il le reçoit
+    for (const c of ok) {
+      const hid = farthestFrom(c.hidden, c.open);
+      const opn = farthestFrom(c.open, c.hidden);
+      if (hid && opn && !(await hits(hid, c.key)) && (await hits(opn, c.key))) {
+        pick = { cam, ...c };
+        break;
+      }
+    }
+    await p.mouse.move(720, 120);
+  }
+  if (!pick) throw new Error("zonage : aucune vue où un bâtiment masque une partie d'un code au sol");
+  await jumpSettle(p, pick.cam, 2500);
+  await zonageLabelsReady(p);
+  const pts = (await groundCodePoints(p)).find((x) => x.key === pick!.key) ?? pick;
+  await shot(p, OUT, "zonage-codes-hic");
+  const code = pick.key.slice(3);
+  // clics comptés sur le bouton du code lui-même
+  await p.evaluate((k) => {
+    const w = window as any;
+    w.__codeClicks = 0;
+    document.querySelector(`[data-panel="${k}"]`)!.addEventListener("click", () => w.__codeClicks++);
+  }, pick.key);
+  const probe = async (pt: [number, number] | undefined) => {
+    if (!pt) return null;
+    const before = await p.evaluate(() => ({ clicks: (window as any).__codeClicks, passThrough: (window as any).__occlusion?.passThrough ?? 0 }));
+    await p.mouse.move(pt[0], pt[1]);
+    await p.waitForTimeout(900);
+    const top = await p.evaluate(([x, y]) => {
+      const e = document.elementFromPoint(x, y) as HTMLElement | null;
+      return e ? `${e.tagName.toLowerCase()}${e.closest("[data-panel]") ? `@${e.closest("[data-panel]")!.getAttribute("data-panel")}` : ""}` : null;
+    }, pt);
+    await p.mouse.click(pt[0], pt[1]);
+    await p.waitForTimeout(500);
+    const after = await p.evaluate(() => ({ clicks: (window as any).__codeClicks, passThrough: (window as any).__occlusion?.passThrough ?? 0, selected: (window as any).__territoire.zonage.selected() }));
+    await p.keyboard.press("Escape");
+    await p.waitForTimeout(300);
+    return { point: pt.map(Math.round), elementFromPoint: top, clicsSurLeCode: after.clicks - before.clicks, passThrough: after.passThrough - before.passThrough, zoneSelectionnee: after.selected };
+  };
+  const clicMasque = await probe(farthestFrom(pts.hidden, pts.open));
+  const clicDegage = await probe(farthestFrom(pts.open, pts.hidden));
+  const hic = {
+    file: `${OUT}/zonage-codes-hic.png`,
+    camera: pick.cam,
+    state: await state(p),
+    codes: await p.evaluate(() => (window as any).__territoire.zonage.labels()),
+    codeMasque: code,
+    pointsMasques: pts.hidden.length,
+    pointsDegages: pts.open.length,
+    clicMasque,
+    clicDegage,
+    occlusion: await p.evaluate(() => (window as any).__occlusion),
+    errors,
+  };
+  await ctx.close();
+
+  const c = await open2b(b, "/carte/zonage?mode=classic", "window.__territoire?.zonage && window.__territoire.map.getLayer('zn-fill')");
+  await jumpSettle(c.p, pick.cam, 2500);
+  await shot(c.p, OUT, "zonage-codes-classic");
+  const classic = {
+    file: `${OUT}/zonage-codes-classic.png`,
+    state: await state(c.p),
+    etiquettesMapLibre: await c.p.evaluate(() => (window as any).__territoire.map.queryRenderedFeatures({ layers: ["zn-codes"] }).length),
+    surfacesZn: await c.p.evaluate(() => document.querySelectorAll('[data-panel^="zn:"]').length),
+    // l'étiquette du même code : dessinée par-dessus le bâtiment qui masque le code en HTML-in-Canvas
+    codeMasque: await c.p.evaluate((k) => {
+      const map = (window as any).__territoire.map;
+      const f = map.queryRenderedFeatures({ layers: ["zn-codes"] }).find((x: any) => x.properties.code === k);
+      return f ? { code: k, dessinee: true } : { code: k, dessinee: false };
+    }, code),
+    errors: c.errors,
+  };
+  await c.ctx.close();
+  return { hic, classic };
+}
+
+/**
+ * Comparaison de deux zones (spec 5.1) : deux zones de groupes différents au centre de la caméra
+ * d'arrivée, « Comparer », puis la deuxième ; en HTML-in-Canvas, les étiquettes au sol `zcmp:A` et
+ * `zcmp:B`, chacune sur sa zone ; en classique, deux marqueurs DOM.
+ */
+async function zonageCompare(b: Browser, mode: Mode) {
+  const { ctx, p, errors } = await open2b(b, `/carte/zonage?mode=${mode}`, "window.__territoire?.zonage && window.__territoire.map.getLayer('zn-fill')");
+  await jumpSettle(p, ZN_CAMERA, 2000);
+  if (mode === "hic") await zonageLabelsReady(p);
+  const pair = await p.evaluate(() => {
+    const w = window as any;
+    const z = w.__territoire.zonage;
+    const map = w.__territoire.map;
+    const r = map.getContainer().getBoundingClientRect();
+    const seen = new Map<string, string>();
+    for (const f of map.queryRenderedFeatures({ layers: ["zn-fill"] })) seen.set(f.properties.code, f.properties.g);
+    const ok = [...seen].filter(([c]) => {
+      const [x, y] = z.point(c);
+      return x > 440 && x < 940 && y > 380 && y < 640 && map.queryRenderedFeatures([x - r.left, y - r.top], { layers: ["zn-fill"] })[0]?.properties.code === c;
+    });
+    const a = ok.find(([, g]) => g === "RES") ?? ok[0];
+    const bz = ok.find(([c, g]) => a && g !== a[1] && c !== a[0] && g !== "PEV");
+    return a && bz ? [a[0], bz[0]] : null;
+  });
+  if (!pair) throw new Error("zonage : pas deux zones cliquables au centre de la vue");
+  const [A, B] = pair;
+  const clickZone = async (code: string) => {
+    const [x, y] = await p.evaluate((c) => (window as any).__territoire.zonage.point(c), code);
+    await p.mouse.click(x, y);
+    await p.waitForTimeout(500);
+  };
+  await clickZone(A);
+  await p.locator('[data-testid="inspector"]').getByRole("button", { name: "Comparer" }).click();
+  await clickZone(B);
+  await p.locator(".zn-compare").waitFor({ timeout: 5_000 });
+  if (mode === "hic") await p.waitForFunction(() => ["zcmp:A", "zcmp:B"].every((k) => (window as any).__hicMap?.layer?.panels.get(k)?.tex), null, { timeout: 10_000 }).catch(() => {});
+  await p.mouse.move(720, 120);
+  await settle(p, 2500);
+  await shot(p, OUT, `zonage-comparaison-${mode}`);
+  const r = await p.evaluate(
+    ([a, b, hic]) => {
+      const w = window as any;
+      const z = w.__territoire.zonage;
+      const where = (side: "A" | "B", code: string) => {
+        const [x, y] = z.point(code);
+        if (hic) {
+          const q = w.__territoire.hic.placementOf(`zcmp:${side}`);
+          const box = w.__territoire.map.getCanvas().getBoundingClientRect();
+          return q ? { ecartPx: Math.round(Math.hypot(box.left + q.x - x, box.top + q.y - y) * 10) / 10 } : null;
+        }
+        const el = [...document.querySelectorAll<HTMLElement>(".zn-flat")].find((e) => e.textContent?.includes(`${side} · ${code}`));
+        const q = el?.getBoundingClientRect();
+        return q ? { ecartPx: Math.round(Math.hypot(q.left + q.width / 2 - x, q.top + q.height / 2 - y) * 10) / 10 } : null;
+      };
+      return {
+        compare: z.compare(),
+        etiquettes: [...document.querySelectorAll<HTMLElement>('[data-panel^="zcmp:"], .zn-flat .zn-label')].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()),
+        surfaces: hic ? ["zcmp:A", "zcmp:B"].filter((k) => w.__hicMap.layer.panels.get(k)?.tex) : [],
+        captures: hic ? { A: w.__territoire.hic.captures("zcmp:A"), B: w.__territoire.hic.captures("zcmp:B") } : null,
+        placement: { A: where("A", a), B: where("B", b) },
+        lignes: [...document.querySelectorAll<HTMLElement>(".zn-compare tbody tr")].map((tr) => (tr.textContent ?? "").replace(/\s+/g, " ").trim()).slice(0, 14),
+        differences: document.querySelectorAll(".zn-compare .zn-diff").length,
+      };
+    },
+    [A, B, mode === "hic"] as const,
+  );
+  const out = { file: `${OUT}/zonage-comparaison-${mode}.png`, state: await state(p), zones: [A, B], ...r, errors };
+  await ctx.close();
+  return out;
+}
+
+/** Près de la rue Sainte-Angèle, au nord du centre-ville : des maisons de ville. */
+const EV_UNIT_NEAR: [number, number] = [-72.5445, 46.3488];
+
+/**
+ * Logement (CUBF 1000) seul à son point, avec bâtiment et année au rôle, le plus proche de
+ * `EV_UNIT_NEAR` (data/evaluation/unites.json).
+ */
+function loneUnit(): { mat: string; at: [number, number] } {
+  const d = JSON.parse(readFileSync("data/evaluation/unites.json", "utf8")) as { n: number; mat: string[]; x: number[]; y: number[]; vi: number[]; vb: number[]; an: number[]; cubf: number[] };
+  const count = new Map<string, number>();
+  for (let i = 0; i < d.n; i++) count.set(`${d.x[i]},${d.y[i]}`, (count.get(`${d.x[i]},${d.y[i]}`) ?? 0) + 1);
+  let best = -1;
+  let bestD = Infinity;
+  for (let i = 0; i < d.n; i++) {
+    if (count.get(`${d.x[i]},${d.y[i]}`) !== 1 || !(d.vi[i] > 0) || !(d.vb[i] > 0) || !(d.an[i] > 0) || d.cubf[i] !== 1000) continue;
+    const dist = Math.hypot(d.x[i] / 1e6 - EV_UNIT_NEAR[0], (d.y[i] / 1e6 - EV_UNIT_NEAR[1]) * 1.45);
+    if (dist < bestD) [best, bestD] = [i, dist];
+  }
+  return { mat: d.mat[best], at: [d.x[best] / 1e6, d.y[best] / 1e6] };
+}
+
+/**
+ * Où est posée la valeur de l'unité, par rapport à l'unité. HTML-in-Canvas : le milieu du bas de la
+ * surface `ev-value:*` (placement de la dernière image) comparé à la projection du point de l'unité
+ * relevé de 12 m, calculée à part avec la matrice de la même image ; et, vue du dessus, au point de
+ * l'unité au sol (`point(mat)`). Classique : le milieu du bas du marqueur DOM, au point de l'unité.
+ */
+const valueAnchor = (p: Page, mat: string, at: [number, number], hic: boolean) =>
+  p.evaluate(
+    ([m, at, hic, lift]) => {
+      const w = window as any;
+      const map = w.__territoire.map;
+      const box = map.getCanvas().getBoundingClientRect();
+      const [gx, gy] = w.__territoire.evaluation.point(m) as [number, number];
+      if (!hic) {
+        const el = document.querySelector<HTMLElement>(".ev-pin");
+        const q = el?.getBoundingClientRect();
+        return q ? { sol: [Math.round(gx), Math.round(gy)], basDuMarqueur: [Math.round(q.left + q.width / 2), Math.round(q.bottom)], ecartPx: Math.round(Math.hypot(q.left + q.width / 2 - gx, q.bottom - gy) * 10) / 10 } : null;
+      }
+      const q = w.__hicMap.layer.panels.get(`ev-value:${m}`);
+      if (!q?.proj) return null;
+      const [bx, by] = q.proj.project(q.w / 2, q.h);
+      // point de l'unité relevé de `lift` m, projeté par la matrice de la dernière image
+      const ll = { lng: at[0], lat: at[1] };
+      const x = (ll.lng + 180) / 360;
+      const s = Math.sin((ll.lat * Math.PI) / 180);
+      const y = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+      const unit = 1 / (2 * Math.PI * 6371008.8 * Math.cos((ll.lat * Math.PI) / 180));
+      const M = w.__hicMap.layer.mvp as number[];
+      const v = [x, y, lift * unit, 1];
+      const c = [0, 1, 2, 3].map((i) => M[i] * v[0] + M[4 + i] * v[1] + M[8 + i] * v[2] + M[12 + i] * v[3]);
+      const sx = ((c[0] / c[3] + 1) / 2) * box.width;
+      const sy = ((1 - c[1] / c[3]) / 2) * box.height;
+      return {
+        sol: [Math.round(gx), Math.round(gy)],
+        basDeLaSurface: [Math.round(box.left + bx), Math.round(box.top + by)],
+        uniteA12m: [Math.round(box.left + sx), Math.round(box.top + sy)],
+        ecartPx: Math.round(Math.hypot(bx - sx, by - sy) * 10) / 10,
+        ecartAuSolPx: Math.round(Math.hypot(box.left + bx - gx, box.top + by - gy) * 10) / 10,
+      };
+    },
+    [mat, at, hic, EV_LIFT_M] as const,
+  );
+
+/**
+ * Évaluation : la valeur de l'unité sélectionnée posée sur l'unité (à 4 px près), puis le bilan d'un
+ * secteur dessiné (quatre clics et un double-clic) posé dans la scène, ses nombres ceux de `sector()`.
+ */
+async function evaluation2b(b: Browser, mode: Mode) {
+  const hic = mode === "hic";
+  const { ctx, p, errors } = await open2b(b, `/carte/evaluation?mode=${mode}`, "window.__territoire?.evaluation && window.__territoire.map.getLayer('ev-units')");
+  const { mat, at } = loneUnit();
+  // vue du dessus, l'unité au centre : le bas de la valeur sur le point de l'unité
+  await jumpSettle(p, { center: at, zoom: 17.6, pitch: 0, bearing: 0 }, 1500);
+  const [ux, uy] = (await p.evaluate((m) => (window as any).__territoire.evaluation.point(m), mat)) as [number, number];
+  await p.mouse.click(ux, uy);
+  await p.locator('[data-testid="inspector"]').waitFor({ timeout: 5_000 });
+  if (hic) await p.waitForFunction((k) => (window as any).__hicMap?.layer?.panels.get(k)?.tex, `ev-value:${mat}`, { timeout: 10_000 }).catch(() => {});
+  await settle(p, 1500);
+  const top = await valueAnchor(p, mat, at, hic);
+  // vue en biais pour la capture : même mesure
+  await jumpSettle(p, { center: at, zoom: 17.6, pitch: 55, bearing: -25, offset: [120, 60] }, 2500);
+  const oblique = await valueAnchor(p, mat, at, hic);
+  await p.mouse.move(720, 120);
+  await shot(p, OUT, `evaluation-unite-${mode}`);
+  const card = await inspectorLines(p, 24);
+  const unite = {
+    file: `${OUT}/evaluation-unite-${mode}.png`,
+    state: await state(p),
+    matricule: mat,
+    selection: await p.evaluate(() => (window as any).__territoire.evaluation.selected()),
+    valeurDansLaScene: await p.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-panel^="ev-value:"], .ev-pin .ev-tag')].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim())),
+    ancrageVueDuDessus: top,
+    ancrageEnBiais: oblique,
+    fiche: card,
+    errors,
+  };
+  await p.locator('[data-testid="inspector"]').getByRole("button", { name: "Fermer la fiche" }).click();
+  await p.waitForTimeout(300);
+
+  // secteur dessiné : quatre clics, puis un double-clic au quatrième sommet
+  await jumpSettle(p, EV_CAMERA, 2000);
+  const corners: [number, number][] = [
+    [560, 300],
+    [900, 260],
+    [960, 560],
+    [600, 600],
+  ];
+  await p.getByRole("button", { name: "Dessiner un secteur" }).click();
+  for (const [x, y] of corners) {
+    await p.mouse.click(x, y);
+    await p.waitForTimeout(350);
+  }
+  await p.mouse.dblclick(corners[3][0], corners[3][1]);
+  await p.locator(".ev-result").waitFor({ timeout: 5_000 });
+  if (hic) await p.waitForFunction(() => (window as any).__hicMap?.layer?.panels.get("ev-sector")?.tex, null, { timeout: 10_000 }).catch(() => {});
+  await p.mouse.move(720, 120);
+  await settle(p, 2500);
+  await shot(p, OUT, `evaluation-secteur-${mode}`);
+  const sector = await p.evaluate(() => (window as any).__territoire.evaluation.sector());
+  const secteur = {
+    file: `${OUT}/evaluation-secteur-${mode}.png`,
+    state: await state(p),
+    sommets: corners,
+    polygone: await p.evaluate(() => (window as any).__territoire.map.getSource("ev-sector")?.serialize().data?.geometry?.coordinates?.[0] ?? null),
+    sector,
+    bilanDansLaScene: await p.evaluate(() => (document.querySelector('[data-panel="ev-sector"], .ev-pin .ev-sector')?.textContent ?? "").replace(/\s+/g, " ").trim()),
+    capture: hic ? await p.evaluate(() => !!(window as any).__hicMap.layer.panels.get("ev-sector")?.tex) : null,
+    panneau: (await p.locator(".ev-result").innerText()).split("\n").filter(Boolean).slice(0, 16),
+    errors,
+  };
+  await ctx.close();
+  return { unite, secteur };
+}
+
+/** Journée de la campagne du Centre-ville qui rince la conduite du bris (13C1949), lue dans la page. */
+const breakTranche = (p: Page) =>
+  p.evaluate(async () => {
+    const w = window as any;
+    const body = await (await fetch("/api/aqueduc/rincage")).json();
+    const c = body.campaigns.find((x: any) => x.sectorId === "centre-ville");
+    const seg = w.__aqueduc.net.segById.get("13C1949");
+    const k = c.steps.findIndex((s: any) => s.segs.includes(seg));
+    return c.tranches.findIndex(([f, t]: [number, number]) => k >= f && k < t) as number;
+  });
+
+/**
+ * Rinçage planifié (spec 5.3), 13:20 : Centre-ville, la journée qui rince 13C1949, départ proposé à
+ * 14:00 ; note de conflit avec le bris (« Partir à 18 h 45 »), note de saison, résumé et couverture,
+ * la tranche sur la carte. Page entière : panneau et carte.
+ */
+async function rincagePlan2b(b: Browser, mode: Mode) {
+  const { ctx, p, errors } = await open2b(b, `/carte/aqueduc?mode=${mode}`, "window.__territoire?.rincage && window.__aqueduc?.store.getState().live.t > 0", atHour(SCENARIO_DAY, "13:20"));
+  await p.getByRole("button", { name: "Planifier un rinçage" }).click();
+  const form = p.getByTestId("flush-form");
+  await form.waitFor({ timeout: 30_000 });
+  const tranche = await breakTranche(p);
+  await form.getByLabel("Secteur", { exact: true }).selectOption("centre-ville");
+  await form.getByLabel("Journée", { exact: true }).selectOption(String(tranche));
+  await p.waitForTimeout(1500);
+  await p.evaluate(() => document.querySelector(".aq-flush-notes")?.scrollIntoView({ block: "end" }));
+  await p.mouse.move(1000, 120);
+  await settle(p, 2500);
+  await shot(p, OUT, mode === "hic" ? "rincage-plan" : "rincage-plan-classic");
+  const r = {
+    file: `${OUT}/${mode === "hic" ? "rincage-plan" : "rincage-plan-classic"}.png`,
+    state: await state(p),
+    heure: "mardi 24 nov., 13 h 20",
+    journee: tranche + 1,
+    depart: await form.locator('input[type="time"]').inputValue(),
+    notes: await form.locator(".aq-flush-notes li").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-kind")} · ${(e.textContent ?? "").replace(/\s+/g, " ").trim()}`)),
+    planifierActif: await form.getByRole("button", { name: "Planifier", exact: true }).isEnabled(),
+    resume: (await p.getByTestId("flush").innerText()).split("\n").filter(Boolean).filter((l, i, a) => i >= a.indexOf("Étapes")).slice(0, 24),
+    carte: await p.evaluate(() => ({ shown: (window as any).__territoire.rincage.shown(), couches: (window as any).__territoire.map.getStyle().layers.filter((l: any) => l.id.startsWith("aq-flush-")).map((l: any) => l.id) })),
+    errors,
+  };
+  await ctx.close();
+  return r;
+}
+
+/**
+ * Rinçage en cours (spec 5.3, 5.5) : planifié à 08:20 pour 09:00 (Centre-ville, première journée).
+ * Première étape après la première qui ferme au moins deux vannes : l'équipe part du poteau de
+ * l'étape d'avant ; de t0 + 30 s, 4 s à ×60 (en route), la fiche de l'équipe la suit à l'écran
+ * (positions échantillonnées, captures comptées) ; à t0 + 16 min, vannes fermées et poteau ouvert,
+ * leurs étiquettes dans la scène, la fiche à jour.
+ */
+async function rincageCrew2b(b: Browser, mode: Mode) {
+  const hic = mode === "hic";
+  const { ctx, p, errors } = await open2b(b, `/carte/aqueduc?mode=${mode}`, "window.__territoire?.rincage && window.__aqueduc?.store.getState().live.t > 0", atHour(SCENARIO_DAY, "08:20"));
+  await p.getByRole("button", { name: "Planifier un rinçage" }).click();
+  const form = p.getByTestId("flush-form");
+  await form.waitFor({ timeout: 30_000 });
+  await form.getByLabel("Secteur", { exact: true }).selectOption("centre-ville");
+  await p.waitForTimeout(500);
+  await form.getByRole("button", { name: "Planifier", exact: true }).click();
+  await p.getByTestId("flush-planned").waitFor({ timeout: 5_000 });
+  const plan = await p.evaluate(() => (window as any).__territoire.store.getState().actions.findLast((a: any) => a.kind === "rincage").plan);
+  const k = Math.max(1, plan.steps.findIndex((s: { valves: string[] }, i: number) => i > 0 && s.valves.length >= 2));
+  const s1 = plan.steps[k];
+  const CREW = "crew:rincage";
+  const scene = () =>
+    p.evaluate(
+      ([hic, k]) => {
+        const w = window as any;
+        const crew = document.querySelector<HTMLElement>("[data-crew]");
+        const r = crew?.getBoundingClientRect();
+        const box = w.__territoire.map.getCanvas().getBoundingClientRect();
+        const q = hic ? w.__territoire.hic.placementOf(k) : null;
+        const pos = hic ? (q ? { x: box.left + q.x, y: box.top + q.y } : null) : r && r.width ? { x: r.left + r.width / 2, y: r.bottom } : null;
+        const tags = [...document.querySelectorAll<HTMLElement>("[data-flush-tag]")].map((e) => `${e.dataset.flushTag} = ${(e.textContent ?? "").replace(/\s+/g, " ").trim()}`).sort();
+        return { crew: (crew?.textContent ?? "").replace(/\s+/g, " ").trim() || null, pos, tags, captures: hic ? (w.__territoire.hic.captures(k) as number) : null };
+      },
+      [hic, CREW] as const,
+    );
+  // t0 + 30 s : en route du poteau de l'étape d'avant vers le sien
+  await setClock(p, s1.t0 + 30_000);
+  await p.waitForTimeout(400);
+  const mid: [number, number] = [(s1.prev[0] + s1.at[0]) / 2, (s1.prev[1] + s1.at[1]) / 2];
+  await jumpSettle(p, { center: mid, zoom: 17.2, pitch: 50, bearing: -20 }, 2500);
+  await p.evaluate(() => {
+    const st = (window as any).__territoire.store;
+    const c = st.getState().clock;
+    const now = Date.now();
+    st.setState({ clock: { t0: c.t0 + (now - c.startedAt) * c.speed, speed: 60, startedAt: now } });
+  });
+  const samples = [await scene()];
+  const started = Date.now();
+  while (Date.now() - started < 4000) {
+    await p.waitForTimeout(250);
+    samples.push(await scene());
+  }
+  let moves = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const [a, c] = [samples[i - 1].pos, samples[i].pos];
+    if (a && c && Math.hypot(c.x - a.x, c.y - a.y) > 0.25) moves++;
+  }
+  const first = samples[0];
+  const last = samples.at(-1)!;
+  const route = {
+    heures: `étape ${k + 1}, de t0 + 30 s, 4 s à ×60`,
+    echantillons: samples.length,
+    deplacements: moves,
+    distancePx: first.pos && last.pos ? Math.round(Math.hypot(last.pos.x - first.pos.x, last.pos.y - first.pos.y)) : null,
+    capturesEn4s: hic ? (last.captures ?? 0) - (first.captures ?? 0) : null,
+    fiche: [first.crew, last.crew],
+  };
+  // t0 + 16 min : vannes fermées, poteau ouvert
+  await setClock(p, s1.t0 + 16 * 60_000);
+  await jumpSettle(p, { center: s1.at, zoom: 17.2, pitch: 45, bearing: 25, offset: [260, 0] }, 3000);
+  await p.mouse.move(1000, 120);
+  const now = await scene();
+  await shot(p, OUT, `rincage-equipe-${mode}`);
+  const r = {
+    file: `${OUT}/rincage-equipe-${mode}.png`,
+    state: await state(p),
+    plan: { secteur: plan.sectorName, journee: `${plan.tranche + 1} sur ${plan.tranches}`, depart: "09:00", etape: k + 1, poteau: s1.hydrant, vannes: s1.valves },
+    enRoute: route,
+    aT0Plus16: { phase: await p.evaluate(() => (window as any).__territoire.rincage.active()?.phase), vannes: await p.evaluate(() => (window as any).__territoire.rincage.valves()), fiche: now.crew, etiquettes: now.tags, hote: await p.evaluate(() => (document.querySelector("[data-crew]")?.closest(".maplibregl-marker") ? "marqueur DOM" : document.querySelector("[data-crew]")?.closest("canvas") ? "canvas" : null)) },
+    errors,
+  };
+  await ctx.close();
+  return r;
+}
+
+async function lot2b(b: Browser, results: Record<string, unknown>) {
+  const out: Record<string, unknown> = { deviceScaleFactor: DPR_2B };
+  if (step("zonage")) {
+    const codes = await zonageCodes(b);
+    Object.assign(out, { zonage_codes_hic: codes.hic, zonage_codes_classic: codes.classic });
+    for (const mode of ["hic", "classic"] as const) out[`zonage_comparaison_${mode}`] = await zonageCompare(b, mode);
+  }
+  if (step("evaluation"))
+    for (const mode of ["hic", "classic"] as const) {
+      const ev = await evaluation2b(b, mode);
+      Object.assign(out, { [`evaluation_unite_${mode}`]: ev.unite, [`evaluation_secteur_${mode}`]: ev.secteur });
+    }
+  if (step("rincage"))
+    for (const mode of ["hic", "classic"] as const) {
+      out[`rincage_plan_${mode}`] = await rincagePlan2b(b, mode);
+      out[`rincage_equipe_${mode}`] = await rincageCrew2b(b, mode);
+    }
+  if (Object.keys(out).length > 1) results.lot2b = out;
+}
+
 async function territoire(b: Browser, ctx: BrowserContext, results: Record<string, unknown>) {
   mkdirSync(OUT, { recursive: true });
   if (step("accueil")) results.accueil = await home(b);
@@ -980,6 +1702,7 @@ async function territoire(b: Browser, ctx: BrowserContext, results: Record<strin
     Object.assign(collecte, { bacs: bins.bins, lenteurs: bins.slow });
   }
   if (Object.keys(collecte).length) results.collecte = collecte;
+  await lot2b(b, results);
   if (step("visite")) results.visite = await visit(b, ctx);
   // après la vidéo : le bandeau propose le fichier publié
   if (step("sans-api")) results.sans_api = await withoutApi();

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
+import { THUMBS_CREDIT } from "../src/lib/territoire/about";
 import { ENVS, type EnvId } from "../src/lib/territoire/envs";
 import { REF_TOTALS } from "../src/lib/territoire/refTotals";
 import { LIGHTS_TOTAL, SEGMENTS_TOTAL, THUMBS } from "../src/lib/territoire/thumbs";
@@ -31,6 +32,13 @@ test("vignettes : les chiffres des légendes sont ceux des données", () => {
   const resume = JSON.parse(readFileSync("data/collecte/resume.json", "utf8")) as { daySets: { day: number; parity: number | null; tours: unknown[] }[] };
   const monday = resume.daySets.filter((s) => s.day === 0 && s.parity !== 1).reduce((n, s) => n + s.tours.length, 0);
   assert.equal(THUMBS.collecte.caption, `${monday} camions en tournée à 10 h (simulé)`);
+});
+
+test("vignettes : le Zonage et l'Évaluation sont de vraies captures (plus de fond de carte « en gris »), crédit des données", () => {
+  for (const id of ["zonage", "evaluation"] as const) assert.doesNotMatch(THUMBS[id].alt, /gris/, id);
+  assert.match(THUMBS.zonage.alt, /codes de zone/);
+  assert.match(THUMBS.evaluation.alt, /unités/);
+  assert.ok(THUMBS_CREDIT.includes("Zonage : Ville de Trois-Rivières") && THUMBS_CREDIT.includes("rôle d'évaluation foncière 2026"), THUMBS_CREDIT);
 });
 
 test("vignettes : les légendes du Zonage et de l'Évaluation viennent des totaux des données de référence", () => {
