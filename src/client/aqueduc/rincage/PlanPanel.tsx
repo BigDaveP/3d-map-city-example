@@ -7,17 +7,16 @@
  * planifier. Une fois planifié : le plan, son état à l'heure de l'horloge et « Annuler le rinçage »,
  * qui pose une annulation sans retirer le plan des actions.
  */
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { RINCAGE, type FlushCampaign } from "@/lib/aqueduc/rincage";
 import { activeFlush, flushAt, planNotes, startBounds, type ActiveFlush, type FlushPlan } from "@/lib/aqueduc/rincagePlan";
 import { FLUSHING_2026 } from "@/lib/aqueduc/sim";
 import { RINCAGE_CREDIT } from "@/lib/territoire/about";
 import { atHour, dayStartOf, hourLabel, TZ } from "@/lib/territoire/day";
-import { act } from "../../territoire/store";
 import { useSimNow, useTerritoire } from "../../territoire/useTerritoire";
 import { num } from "../format";
-import { useRincageData } from "./data";
-import { draftPlan, effectiveStart, pickSector, pickStart, pickTranche, planSummary, plannedFlush, rincageStore, useRincage } from "./state";
+import { loadRincage, rincageData, type RincageData } from "./data";
+import { cancelFlush, draftPlan, effectiveStart, pickSector, pickStart, pickTranche, planFlush, planSummary, plannedFlush, rincageStore, useRincage } from "./state";
 
 const PERIOD = new Intl.DateTimeFormat("fr-CA", { day: "numeric", month: "long", timeZone: "UTC" });
 const HHMM = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -92,7 +91,7 @@ function Planned({ f, t }: { f: ActiveFlush; t: number }) {
       <p className="aq-flush-line aq-flush-state" aria-live="polite">
         {stateLabel(f, t)}
       </p>
-      <button type="button" className="aq-btn aq-flush-cancel" onClick={() => act({ kind: "rincage-annule" })}>
+      <button type="button" className="aq-btn aq-flush-cancel" onClick={cancelFlush}>
         Annuler le rinçage
       </button>
       <Steps plan={p} focus={focus} />
@@ -203,13 +202,30 @@ function Form({ t, c, campaigns, plan }: { t: number; c: FlushCampaign; campaign
           {notes.season && <li data-kind="season">{notes.season}</li>}
         </ul>
       )}
-      <button type="button" className="aq-btn aq-pri aq-flush-plan" onClick={() => act({ kind: "rincage", plan })}>
+      <button type="button" className="aq-btn aq-pri aq-flush-plan" onClick={() => planFlush(plan)}>
         Planifier
       </button>
       <Steps plan={plan} focus={null} />
       <p className="aq-flush-credit">{RINCAGE_CREDIT}</p>
     </div>
   );
+}
+
+/** Données du rinçage pour un composant : chargées au besoin quand `want`, avec l'erreur éventuelle. */
+function useRincageData(want: boolean): { data: RincageData | null; error: string } {
+  const [state, setState] = useState<{ data: RincageData | null; error: string }>(() => ({ data: rincageData(), error: "" }));
+  useEffect(() => {
+    if (!want || state.data) return;
+    let live = true;
+    loadRincage().then(
+      (d) => live && setState({ data: d, error: "" }),
+      (e: unknown) => live && setState({ data: null, error: e instanceof Error ? e.message : String(e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [want, state.data]);
+  return state;
 }
 
 /** Section « Planifier un rinçage » du panneau de l'aqueduc. */

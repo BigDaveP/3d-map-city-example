@@ -7,11 +7,10 @@
 import type { Map as MlMap } from "maplibre-gl";
 import { activeFlush, flushAt, type FlushPlan } from "@/lib/aqueduc/rincagePlan";
 import { simNow, territoireStore } from "../../territoire/store";
-import type { NetIndex } from "../net";
-import { segment } from "../net";
+import { segment, type NetIndex } from "../net";
 import { loadRincage, onRincageData, rincageData } from "./data";
 import { removeFlushLayers, setFlushPreview, setFlushStates } from "./layers";
-import { draftPlan, rincageStore, shownPlan } from "./state";
+import { draftPlan, framer, pickKey, previewKey, rincageStore, shownPlan } from "./state";
 
 /** Zone libre de la carte : panneau à gauche, frise en bas, fiche éventuelle à droite (px). */
 const FREE = { left: 300, right: 60, top: 60, bottom: 160 };
@@ -57,8 +56,8 @@ export function focusFlush(map: MlMap, step: number) {
 export function attachRincage(map: MlMap, net: NetIndex): () => void {
   // tranche montrée : le plan de l'action (même objet tant qu'elle reste) ou la clé du brouillon
   let shownKey: unknown = null;
-  // dernière tranche choisie pour laquelle la caméra a été cadrée
-  let framed = "";
+  // cadrage sur la tranche choisie ; le choix en cours au montage n'est pas recadré
+  const shouldFrame = framer(pickKey(rincageStore.getState()));
 
   const update = () => {
     const t = simNow();
@@ -68,16 +67,14 @@ export function attachRincage(map: MlMap, net: NetIndex): () => void {
     const view = shownPlan(d, s, t, actions);
     // un plan à montrer demande les vannes (positions) : chargées une fois
     if (!d && (view || s.open)) void loadRincage().catch(() => {});
-    const key = view ? (view.f ? view.plan : `${view.plan.sectorId}|${view.plan.tranche}|${view.plan.start}|${d ? 1 : 0}`) : null;
+    const key = previewKey(view, s, d !== null);
     if (key !== shownKey) {
       shownKey = key;
       setFlushPreview(map, net, view?.plan ?? null, d?.valves ?? {});
     }
     setFlushStates(map, view?.f ? flushAt(view.f, t) : null);
     // choisir un secteur ou une journée amène la caméra sur la tranche en préparation
-    const pick = s.open && view && !view.f ? `${view.plan.sectorId}|${view.plan.tranche}` : "";
-    if (pick && pick !== framed) fitPlan(map, net, view!.plan);
-    framed = pick || (s.open ? framed : "");
+    if (shouldFrame(pickKey(s), !!view && !view.f)) fitPlan(map, net, view!.plan);
   };
 
   update();

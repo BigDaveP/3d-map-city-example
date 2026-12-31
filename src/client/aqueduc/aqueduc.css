@@ -114,6 +114,8 @@ html[data-aq="app"] .aq-ssr { display: none; }
 .aq-flush-steps li { line-height: 1.35; color: var(--aq-ink-2); }
 .aq-flush-steps li[data-focus] { color: var(--aq-ink); font-weight: 600; }
 .aq-flush-steps em { display: block; font-style: normal; color: var(--sev-attention-text); }
+/* chevauchement du bris : un avertissement, pas une simple remarque (liseré, fond, gras) */
+.aq-flush-steps em[data-tone="warn"] { margin-top: 2px; padding: 1px 6px; border-left: 3px solid var(--sev-critique-line); border-radius: var(--r-sm); background: var(--sev-critique-soft); color: var(--sev-critique-ink); font-weight: 600; }
 .aq-flush-credit { margin: 0; color: var(--aq-ink-2); }
 
 /* ---------------------------------------------------------------- frise : courbe et incident */

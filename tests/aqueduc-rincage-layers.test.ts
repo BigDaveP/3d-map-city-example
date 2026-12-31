@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RincageData } from "../src/client/aqueduc/rincage/data";
 import { FLUSH_LAYERS, removeFlushLayers, setFlushPreview, setFlushStates, type FlushMap } from "../src/client/aqueduc/rincage/layers";
-import { draftPlan, effectiveStart, planSummary, shownPlan, type RincageState } from "../src/client/aqueduc/rincage/state";
+import { loadRincage } from "../src/client/aqueduc/rincage/data";
+import { cancelFlush, draftPlan, effectiveStart, framer, pickKey, planFlush, planSummary, previewKey, rincageStore, shownPlan, type RincageState } from "../src/client/aqueduc/rincage/state";
+import { territoireStore } from "../src/client/territoire/store";
 import { indexNetwork } from "../src/client/aqueduc/net";
 import type { NetworkData } from "../src/client/aqueduc/pipes";
 import type { FlushCampaign } from "../src/lib/aqueduc/rincage";
@@ -223,4 +225,68 @@ test("planSummary : étapes, durée, eau évacuée (débit × rinçage), étapes
   assert.equal(sum.addresses, 10);
   assert.equal(sum.unvalvedSteps, 1);
   assert.deepEqual([sum.flushedM, sum.lengthM], [1600, 2500]);
+});
+
+// --- corrections de la planification (P39) ---
+
+test("framer : le choix en cours au montage n'est pas recadré (la caméra d'arrivée ou l'élément mis en avant l'emporte) ; un nouveau choix l'est une fois", () => {
+  const atMount = pickKey(S);
+  assert.equal(atMount, "centre-ville|1");
+  const should = framer(atMount);
+  assert.equal(should(atMount, true), false);
+  assert.equal(should("centre-ville|0", true), true);
+  assert.equal(should("centre-ville|0", true), false);
+  // section fermée puis rouverte : on recadre, dès que la tranche est montrable
+  assert.equal(should(pickKey({ ...S, open: false }), false), false);
+  assert.equal(should("centre-ville|0", false), false);
+  assert.equal(should("centre-ville|0", true), true);
+});
+
+test("previewKey : le brouillon ne change pas de clé quand le départ retenu suit l'horloge ; il change avec le départ choisi ; un plan planifié est sa propre clé", () => {
+  const a = shownPlan(DATA, S, at("13:20"), [])!;
+  const b = shownPlan(DATA, { ...S, start: at("10:00") }, at("13:21"), [])!;
+  // le départ retenu a bougé (maintenant, à la minute) : même tranche, même aperçu
+  assert.notEqual(b.plan.start, shownPlan(DATA, { ...S, start: at("10:00") }, at("13:22"), [])!.plan.start);
+  assert.equal(previewKey(b, { ...S, start: at("10:00") }, true), previewKey(shownPlan(DATA, { ...S, start: at("10:00") }, at("13:22"), [])!, { ...S, start: at("10:00") }, true));
+  assert.notEqual(previewKey(a, S, true), previewKey(b, { ...S, start: at("10:00") }, true));
+  assert.notEqual(previewKey(a, S, true), previewKey(a, S, false));
+  assert.equal(previewKey(null, S, true), null);
+  const plan = draftPlan(DATA, S, at("13:20"))!;
+  const f = { plan, plannedAt: at("13:20"), cancelledAt: null };
+  assert.equal(previewKey({ plan, f }, S, true), plan);
+});
+
+test("planFlush et cancelFlush : posent l'action et effacent l'étape mise en avant", () => {
+  const plan = draftPlan(DATA, S, at("13:20"))!;
+  const clock = territoireStore.getState().clock;
+  territoireStore.setState({ clock: { t0: at("13:20"), speed: 1, startedAt: Date.now() }, actions: [] });
+  try {
+    rincageStore.setState({ step: 3 });
+    planFlush(plan);
+    assert.equal(rincageStore.getState().step, null);
+    assert.equal(territoireStore.getState().actions.at(-1)?.kind, "rincage");
+    rincageStore.setState({ step: 1 });
+    cancelFlush();
+    assert.equal(rincageStore.getState().step, null);
+    assert.equal(territoireStore.getState().actions.at(-1)?.kind, "rincage-annule");
+  } finally {
+    territoireStore.setState({ clock, actions: [] });
+    rincageStore.setState({ step: null });
+  }
+});
+
+test("loadRincage : un échec du réseau (hors HTTP) donne un message en français", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new TypeError("Failed to fetch");
+  }) as typeof fetch;
+  try {
+    await assert.rejects(loadRincage(), (e: Error) => {
+      assert.doesNotMatch(e.message, /Failed to fetch/);
+      assert.match(e.message, /^Les campagnes de rinçage n'ont pas pu être chargées/);
+      return true;
+    });
+  } finally {
+    globalThis.fetch = real;
+  }
 });

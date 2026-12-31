@@ -11,6 +11,7 @@ import { createStore } from "zustand/vanilla";
 import { RINCAGE, type FlushCampaign } from "@/lib/aqueduc/rincage";
 import { activeFlush, defaultStart, schedule, startBounds, type ActiveFlush, type FlushPlan } from "@/lib/aqueduc/rincagePlan";
 import type { EnvAction } from "@/lib/territoire/day";
+import { act } from "../../territoire/store";
 import type { RincageData } from "./data";
 
 export interface RincageState {
@@ -35,6 +36,18 @@ export function useRincage<T>(sel: (s: RincageState) => T): T {
 export const pickSector = (sectorId: string) => rincageStore.setState({ sectorId, tranche: 0, start: null, step: null });
 export const pickTranche = (tranche: number) => rincageStore.setState({ tranche, step: null });
 export const pickStart = (start: number | null) => rincageStore.setState({ start });
+
+/** Planifie la tranche (action du visiteur) ; l'étape mise en avant d'un plan précédent ne vaut plus. */
+export function planFlush(plan: FlushPlan) {
+  act({ kind: "rincage", plan });
+  rincageStore.setState({ step: null });
+}
+
+/** Annule le rinçage (le plan reste dans les actions) ; plus d'étape mise en avant. */
+export function cancelFlush() {
+  act({ kind: "rincage-annule" });
+  rincageStore.setState({ step: null });
+}
 
 /** Heure de départ retenue à l'heure t : le choix du visiteur (ou la proposition), dans les bornes permises. */
 export function effectiveStart(s: Pick<RincageState, "start">, t: number): number {
@@ -69,6 +82,43 @@ export function shownPlan(d: RincageData | null, s: RincageState, t: number, act
   }
   const f = activeFlush(t, actions);
   return f && f.cancelledAt === null && t < f.plan.noticeEnd ? { plan: f.plan, f } : null;
+}
+
+/** Tranche montrée sur la carte (`shownPlan`), ou null. */
+export type ShownView = ReturnType<typeof shownPlan>;
+
+/**
+ * Clé de l'aperçu sur la carte : il n'est refait que si elle change. Un plan planifié est sa propre
+ * clé (le même objet tant que son action reste) ; un brouillon dépend du secteur, de la journée et
+ * du départ choisi par le visiteur, pas du départ retenu, qui suit l'horloge minute par minute quand
+ * le départ choisi est passé (la géométrie ne dépend pas de l'heure). `loaded` : positions des vannes
+ * arrivées.
+ */
+export function previewKey(view: ShownView, s: Pick<RincageState, "sectorId" | "tranche" | "start">, loaded: boolean): unknown {
+  if (!view) return null;
+  if (view.f) return view.plan;
+  return `${view.plan.sectorId}|${view.plan.tranche}|${s.start ?? "auto"}|${loaded ? 1 : 0}`;
+}
+
+/** Choix que la caméra cadre : secteur et journée de la section ouverte ; "" section fermée. */
+export const pickKey = (s: Pick<RincageState, "open" | "sectorId" | "tranche">): string => (s.open ? `${s.sectorId}|${s.tranche}` : "");
+
+/**
+ * Cadrage de la caméra sur la tranche choisie : une fois par choix (`pickKey`), dès que la tranche
+ * peut être montrée (`canFit`). Le choix en cours au montage compte comme déjà cadré : la caméra
+ * d'arrivée, ou l'élément mis en avant (recherche, alerte), l'emporte. Renvoie « faut-il cadrer ? ».
+ */
+export function framer(atMount: string): (pick: string, canFit: boolean) => boolean {
+  let framed = atMount;
+  return (pick, canFit) => {
+    if (!pick) {
+      framed = "";
+      return false;
+    }
+    if (pick === framed || !canFit) return false;
+    framed = pick;
+    return true;
+  };
 }
 
 export interface PlanSummary {
