@@ -7,12 +7,7 @@
 //   npm run collecte:data -- rues    une étape
 // Les archives (80 Mo et 1 Go) sont téléchargées une fois dans COLLECTE_CACHE (par défaut, un dossier
 // du répertoire temporaire), jamais dans le dépôt.
-import { execFileSync } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { COSTS, HAZARDS } from "../src/lib/collecte/costs";
 import { decodeGraph, type RawEdge, type RawRues, type StreetClass } from "../src/lib/collecte/graph";
@@ -24,13 +19,11 @@ import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import { atHour, dayStartOf, DAY_TIMES, type ZoneId } from "../src/lib/territoire/day";
 import { pointInPolygon } from "../src/lib/territoire/geo";
 import { ZONES, type Zone } from "../src/lib/territoire/neige";
+import { cached, RQA_PAGE, RQA_URL } from "./download-cache";
 
 const AQRESEAU_URL = "https://diffusion.mern.gouv.qc.ca/Diffusion/RGQ/Vectoriel/Carte_Topo/Local/AQReseau/OGC(GPKG)/AQreseau_GPKG.zip";
 const AQRESEAU_PAGE = "https://www.donneesquebec.ca/recherche/dataset/adresses-quebec";
-const RQA_URL = "https://diffusion.mern.gouv.qc.ca/diffusion/RGQ/Vectoriel/Theme/Local/RQA/GPKG/RQA_GPKG.zip";
-const RQA_PAGE = "https://www.donneesquebec.ca/recherche/dataset/referentiel-quebecois-des-adresses";
 const CODE_MUN = "37067";
-const CACHE = process.env.COLLECTE_CACHE ?? join(tmpdir(), "collecte-cache");
 
 /** Distance maximale d'une adresse à son segment. */
 const SNAP_M = 40;
@@ -55,27 +48,6 @@ const CLASSES: Record<string, StreetClass> = {
 const CARACT_OK = new Set(["", "Carrefour giratoire", "Demi-tour autorisé", "Conflit SDA", "Saisonnier"]);
 
 const arrondi = (v: number) => +v.toFixed(5);
-
-/** Télécharge `url` une fois dans le cache, l'extrait dans son propre dossier vide, rend le chemin de `inner`. */
-async function cached(url: string, name: string, inner: string): Promise<string> {
-  mkdirSync(CACHE, { recursive: true });
-  const dir = join(CACHE, name);
-  const file = join(dir, inner);
-  if (existsSync(file)) return file;
-  const zip = join(CACHE, `${name}.zip`);
-  if (!existsSync(zip)) {
-    console.log(`Téléchargement de ${url}…`);
-    const res = await fetch(url);
-    if (!res.ok || !res.body) throw new Error(`Téléchargement impossible : HTTP ${res.status}`);
-    await pipeline(Readable.fromWeb(res.body as import("node:stream/web").ReadableStream), createWriteStream(`${zip}.part`));
-    execFileSync("mv", [`${zip}.part`, zip]);
-  }
-  // archive non fiable : extraite dans un dossier vide, seulement le fichier attendu
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir);
-  execFileSync("unzip", ["-q", zip, inner, "-d", dir]);
-  return file;
-}
 
 /** LineString WKB d'une géométrie GeoPackage (en-tête GP + enveloppe + WKB) → [x, y][]. */
 function gpkgLine(buf: Uint8Array): [number, number][] {
@@ -144,8 +116,8 @@ class Grille<T> {
 }
 
 async function rues() {
-  const rqaFile = await cached(RQA_URL, "RQA_GPKG", "RQA.gpkg");
-  const aqFile = await cached(AQRESEAU_URL, "AQreseau_GPKG", "AQreseau.gpkg");
+  const [rqaFile] = await cached(RQA_URL, "RQA_GPKG", "RQA.gpkg");
+  const [aqFile] = await cached(AQRESEAU_URL, "AQreseau_GPKG", "AQreseau.gpkg");
 
   // 1. Adresses certifiées et en vigueur de Trois-Rivières (RQA, NAD83 SCRS en degrés)
   const rqa = new DatabaseSync(rqaFile, { readOnly: true });
