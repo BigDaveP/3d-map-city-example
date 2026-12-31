@@ -100,7 +100,7 @@ function ZoneCard({ view, built, i }: { view: ZonageView; built: ZoneBuiltData; 
         {picking ? (
           <>
             <p className="zn-picking" role="status">
-              Cliquez une deuxième zone sur la carte.
+              Cliquez une deuxième zone sur la carte ou cherchez son code.
             </p>
             <button type="button" className="aq-btn" onClick={closeCompare}>
               Annuler

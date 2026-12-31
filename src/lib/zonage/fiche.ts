@@ -44,6 +44,16 @@ function areaFr(m2: number): string {
 
 const pct = (share: number) => `${nf0.format(Math.round(share * 100))}${NBSP}%`;
 
+/**
+ * Part de l'utilisation principale : un pourcentage à partir de INDICE_MIN_UNITES unités comptées ;
+ * en dessous, des nombres (« 1 unité sur 1 ») : « 100 % » d'une ou deux unités désignerait presque un
+ * immeuble précis (P35, licence du rôle).
+ */
+function mainShare(units: number, b: ZoneBuilt): string {
+  if (b.usage.counted >= INDICE_MIN_UNITES) return `${pct(units / b.units)} des unités`;
+  return `${nf0.format(units)} ${units > 1 ? "unités" : "unité"} sur ${nf0.format(b.units)}`;
+}
+
 /** Fiche de la zone i, avec ce qui y est construit (`b`, null quand aucune unité n'y tombe). */
 export function zoneFiche(d: ZonageData, b: ZoneBuilt | null, i: number): ZoneFiche {
   const z = d.zones[i];
@@ -60,7 +70,7 @@ export function zoneFiche(d: ZonageData, b: ZoneBuilt | null, i: number): ZoneFi
     ["valeur", "Valeur foncière totale", moneyShort(b?.totalValue ?? 0)],
     ["mediane", "Valeur médiane", !b ? AUCUNE : b.medianValue === null ? NON_INSCRITE : moneyShort(b.medianValue)],
     ["annee", "Année de construction médiane", !b ? AUCUNE : b.medianYear === null ? NON_INSCRITE : String(b.medianYear)],
-    ["usage", "Utilisation principale", !b ? AUCUNE : top ? `${FAMILY_LABEL[top.family]}, ${pct(top.units / b.units)} des unités` : NON_INSCRITE],
+    ["usage", "Utilisation principale", !b ? AUCUNE : top ? `${FAMILY_LABEL[top.family]}, ${mainShare(top.units, b)}` : NON_INSCRITE],
     ["indice", "Indice d'usage", !b ? AUCUNE : b.usage.share === null ? `Non calculable (moins de ${INDICE_MIN_UNITES} unités comptées)` : pct(b.usage.share)],
   ];
   return { code: z.code, rows: rows.map(([key, label, value]) => ({ key, label, value })) };

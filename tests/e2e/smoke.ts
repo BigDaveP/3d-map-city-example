@@ -2807,19 +2807,59 @@ async function zonage(b: Browser, mode: "hic" | "classic") {
   const closed = await p.evaluate(() => ({ compare: (window as any).__territoire.zonage.compare(), cards: document.querySelectorAll(".zn-card").length, tables: document.querySelectorAll(".zn-compare").length, zcmp: document.querySelectorAll('[data-panel^="zcmp:"], .zn-flat').length }));
   check("« Fermer la comparaison » : retour à une fiche, plus d'étiquette de comparaison", closed.compare === null && closed.cards === 1 && closed.tables === 0 && closed.zcmp === 0, JSON.stringify(closed));
 
-  // filtre par groupe d'usage (légende)
+  // comparaison au clavier : « Comparer », puis le code de la deuxième zone dans la recherche (seul
+  // chemin au clavier en mode classique)
+  await card.getByRole("button", { name: "Comparer" }).click();
+  const hint = await card.locator(".zn-picking").innerText().catch(() => "");
+  await p.locator(".aq-search input").fill(B);
+  const zoneHit = p.locator('[role="option"]', { has: p.locator(".tr-hit-l", { hasText: new RegExp(`^${B}$`) }) }).first();
+  await zoneHit.waitFor({ timeout: 10_000 }).catch(() => {});
+  await zoneHit.click().catch(() => {});
+  await p.locator(".zn-compare").waitFor({ timeout: 5_000 }).catch(() => {});
+  const viaSearch = await p.evaluate(() => ({ compare: (window as any).__territoire.zonage.compare(), focus: (window as any).__territoire.store.getState().focus }));
+  check(
+    `« Comparer » puis recherche « ${B} » : la zone cherchée devient B (compare() = [A, B]), consigne « ou cherchez son code »`,
+    JSON.stringify(viaSearch.compare) === JSON.stringify([A, B]) && viaSearch.focus === null && hint.includes("ou cherchez son code"),
+    `${JSON.stringify(viaSearch)} · ${hint}`,
+  );
+  await p.getByRole("button", { name: "Fermer la comparaison" }).click({ timeout: 5_000 }).catch(() => {});
+  await p.waitForTimeout(300);
+
+  // filtre par groupe d'usage (légende) : remplissages, étiquettes MapLibre et codes au sol
+  const groundLabels = () =>
+    p.evaluate(() => {
+      const w = window as any;
+      const groupOf = new Map<string, string>(w.__territoire.map.querySourceFeatures("zn-points").map((f: any) => [f.properties.code, f.properties.g]));
+      return [...document.querySelectorAll<HTMLElement>('[data-panel^="zn:"]')].map((e) => {
+        const code = (e.dataset.panel ?? "").slice(3);
+        return { code, g: groupOf.get(code), dimmed: e.hasAttribute("data-dimmed"), captures: w.__territoire.hic.captures(`zn:${code}`) as number };
+      });
+    });
+  const g0 = await groundLabels();
   const entry = p.locator(`.zn-legend button[data-group="${groupA}"]`);
   await entry.click();
-  await p.waitForTimeout(300);
-  const filt = await p.evaluate(() => ({ filter: (window as any).__territoire.zonage.filter(), opacity: JSON.stringify((window as any).__territoire.map.getPaintProperty("zn-fill", "fill-opacity")) }));
-  check(`légende : « ${groupA} » atténue les autres groupes (0,15), bouton enfoncé`, filt.filter === groupA && filt.opacity.includes(`"${groupA}"`) && filt.opacity.includes("0.15") && (await entry.getAttribute("aria-pressed")) === "true", JSON.stringify(filt));
+  await p.waitForTimeout(mode === "hic" ? 1200 : 300);
+  const filt = await p.evaluate(() => ({ filter: (window as any).__territoire.zonage.filter(), opacity: JSON.stringify((window as any).__territoire.map.getPaintProperty("zn-fill", "fill-opacity")), text: JSON.stringify((window as any).__territoire.map.getPaintProperty("zn-codes", "text-opacity")) }));
+  check(`légende : « ${groupA} » atténue les autres groupes (0,15) et leurs codes MapLibre, bouton enfoncé`, filt.filter === groupA && filt.opacity.includes(`"${groupA}"`) && filt.opacity.includes("0.15") && filt.text.includes(`"${groupA}"`) && (await entry.getAttribute("aria-pressed")) === "true", JSON.stringify(filt));
+  if (mode === "hic") {
+    const g1 = await groundLabels();
+    const others = g1.filter((l) => l.g !== groupA);
+    const recaptured = others.filter((l) => l.captures > (g0.find((x) => x.code === l.code)?.captures ?? Infinity)).length;
+    check(
+      `HTML-in-Canvas : codes au sol des autres groupes atténués (data-dimmed) et recapturés, ceux de « ${groupA} » pleins (P36)`,
+      others.length > 0 && others.every((l) => l.dimmed) && g1.filter((l) => l.g === groupA).every((l) => !l.dimmed) && recaptured === others.filter((l) => g0.some((x) => x.code === l.code)).length,
+      JSON.stringify({ labels: g1.map((l) => `${l.code}${l.dimmed ? "*" : ""}`).join(" "), recaptured }),
+    );
+  }
   await entry.click();
   await p.waitForTimeout(300);
   check("légende : second clic, filtre retiré", (await p.evaluate(() => (window as any).__territoire.zonage.filter())) === null);
 
-  // adresse cherchée dans la barre : lieu commun écrit, sa zone sélectionnée, épingle à l'adresse
-  await p.locator(".aq-search input").fill("225 des Forges");
-  const hit = p.locator('[role="option"]', { hasText: "des Forges" }).first();
+  // adresse cherchée dans la barre : lieu commun écrit, sa zone sélectionnée, épingle à l'adresse ;
+  // l'unité 7833-59-7788 a deux adresses au rôle, la première est « 225 rue des Forges » : le lieu
+  // garde celle qu'on a choisie (P37)
+  await p.locator(".aq-search input").fill("140 Saint-Antoine");
+  const hit = p.locator('[role="option"]', { hasText: "140 rue Saint-Antoine" }).first();
   await hit.waitFor({ timeout: 15_000 }).catch(() => {});
   await hit.click().catch(() => {});
   await p.waitForFunction(() => !!(window as any).__territoire.store.getState().place?.mat, null, { timeout: 10_000 }).catch(() => {});
@@ -2829,8 +2869,8 @@ async function zonage(b: Browser, mode: "hic" | "classic") {
     return { place: w.__territoire.store.getState().place, selected: w.__territoire.zonage.selected(), focus: w.__territoire.store.getState().focus, pins: document.querySelectorAll(".zn-pin").length, card: document.querySelector('[data-testid="inspector"]')?.textContent ?? "" };
   });
   check(
-    "recherche « 225 des Forges » : lieu commun (matricule, zone), zone de l'adresse sélectionnée, épingle, « Adresse sélectionnée » dans la fiche, focus consommé",
-    !!addr.place?.mat && !!addr.place.zone && addr.selected === addr.place.zone && addr.pins === 1 && addr.card.includes("Adresse sélectionnée : 225") && addr.focus === null,
+    "recherche « 140 Saint-Antoine » : lieu commun (matricule, zone, l'adresse choisie et non la première de l'unité), zone sélectionnée, épingle, « Adresse sélectionnée : 140 rue Saint-Antoine », focus consommé",
+    addr.place?.mat === "783359778800000000" && addr.place.label === "140 rue Saint-Antoine" && !!addr.place.zone && addr.selected === addr.place.zone && addr.pins === 1 && addr.card.includes("Adresse sélectionnée : 140 rue Saint-Antoine") && addr.focus === null,
     JSON.stringify({ ...addr, card: addr.card.slice(0, 80) }),
   );
 

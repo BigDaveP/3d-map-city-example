@@ -27,5 +27,9 @@ export interface FocusKinds {
   /** unité d'évaluation (matricule) */
   evaluation: "unit";
 }
-/** Élément mis en avant dans un environnement : alerte de la cloche, résultat de recherche. */
-export type EnvFocus = { [E in keyof FocusKinds]: { env: E; kind: FocusKinds[E]; id: string } }[keyof FocusKinds];
+/**
+ * Élément mis en avant dans un environnement : alerte de la cloche, résultat de recherche. `label` :
+ * ce que le visiteur a choisi, quand l'identifiant ne le dit pas (l'adresse cherchée d'une unité qui en
+ * a plusieurs).
+ */
+export type EnvFocus = { [E in keyof FocusKinds]: { env: E; kind: FocusKinds[E]; id: string; label?: string } }[keyof FocusKinds];

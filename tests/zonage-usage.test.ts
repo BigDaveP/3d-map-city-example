@@ -132,6 +132,18 @@ test("zoneFiche : 59 unités dont 3 comptées, l'indice dit « comptées » (P29
   assert.equal(zoneFiche(DATA, null, 0).rows.find((r) => r.key === "indice")!.value, "Aucune unité au rôle");
 });
 
+test("zoneFiche : sous INDICE_MIN_UNITES unités comptées, l'utilisation principale en nombres, pas en % (P35)", () => {
+  const une: ZoneBuilt = { ...BUILT, units: 1, dwellings: 0, byFamily: [{ family: 6, units: 1, value: 49_400_000 }], usage: { share: null, counted: 1 } };
+  const u = Object.fromEntries(zoneFiche(DATA, une, 2).rows.map((r) => [r.key, r.value]));
+  assert.equal(u.usage, "Services, 1 unité sur 1");
+  const quatre: ZoneBuilt = { ...BUILT, units: 4, byFamily: [{ family: 1, units: 3, value: 900_000 }, { family: 5, units: 1, value: 100_000 }], usage: { share: null, counted: 4 } };
+  const q = Object.fromEntries(zoneFiche(DATA, quatre, 0).rows.map((r) => [r.key, r.value]));
+  assert.equal(q.usage, "Résidentiel, 3 unités sur 4");
+  assert.doesNotMatch(q.usage, /%/);
+  // à partir de 5 unités comptées : le pourcentage
+  assert.match(Object.fromEntries(zoneFiche(DATA, BUILT, 0).rows.map((r) => [r.key, r.value])).usage, /%/);
+});
+
 test("compareRows : mêmes lignes alignées, différences marquées", () => {
   const a = zoneFiche(DATA, BUILT, 0);
   const pareil = compareRows(a, a);

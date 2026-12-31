@@ -96,12 +96,13 @@ function mountZonage(map: MlMap, view: ZonageView): () => void {
   map.on("click", onClick);
 
   // --- élément mis en avant (recherche) : zone, ou adresse (lieu commun écrit, zone sélectionnée)
-  const showAddress = (idx: SearchIndex, mat: string) => {
+  const showAddress = (idx: SearchIndex, mat: string, label?: string) => {
     const u = idx.mat.indexOf(mat);
     if (u < 0) return;
     const zone = idx.zone[u] >= 0 ? idx.zones[idx.zone[u]] : null;
     const at: [number, number] = [idx.x[u] / 1e6, idx.y[u] / 1e6];
-    setPlace({ mat, zone, at, label: unitAddress(idx, u) });
+    // l'adresse choisie dans la recherche ; à défaut, la première de l'unité au rôle
+    setPlace({ mat, zone, at, label: label ?? unitAddress(idx, u) });
     if (zone && index.has(zone)) selectZone(zone);
     else zonageStore.setState({ selection: null, compare: null, picking: false });
     flyTo(at);
@@ -112,12 +113,16 @@ function mountZonage(map: MlMap, view: ZonageView): () => void {
     if (f.kind === "zone") {
       const at = lp(f.id);
       if (!at) return;
-      selectZone(f.id);
-      flyTo(at);
+      // « Comparer » en attente : la zone cherchée devient la deuxième (seul chemin au clavier en classique)
+      if (zonageStore.getState().picking) clickZone(f.id);
+      else {
+        selectZone(f.id);
+        flyTo(at);
+      }
     } else if (f.kind === "address") {
       const idx = refIndexNow();
-      if (idx) showAddress(idx, f.id);
-      else void loadRefIndex().then((i) => i && !disposed && showAddress(i, f.id));
+      if (idx) showAddress(idx, f.id, f.label);
+      else void loadRefIndex().then((i) => i && !disposed && showAddress(i, f.id, f.label));
     }
   };
   applyFocus(territoireStore.getState().focus);

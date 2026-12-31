@@ -4,6 +4,8 @@
  * scène (`drawable`, surface HTML-in-Canvas `zn:<code>`, ou `zcmp:A` / `zcmp:B` en comparaison, où le
  * code est précédé de la lettre) ; marqueur plat en mode classique, pour les deux zones comparées.
  * Bouton : focusable au clavier, Entrée sélectionne la zone (ou la choisit comme deuxième zone).
+ * Atténué (`dimmed`) quand le filtre de la légende retient un autre groupe, comme les étiquettes
+ * MapLibre : couleurs pâlies dans le HTML capturé (la couche dessine les surfaces opaques).
  */
 import { clickZone } from "./state";
 
@@ -30,6 +32,7 @@ export function ZoneLabel({
   color,
   side,
   selected,
+  dimmed,
   drawable,
 }: {
   code: string;
@@ -38,6 +41,8 @@ export function ZoneLabel({
   color: string;
   side?: "A" | "B";
   selected?: boolean;
+  /** groupe atténué par le filtre de la légende */
+  dimmed?: boolean;
   drawable?: boolean;
 }) {
   const key = side ? compareKey(side) : labelKey(code);
@@ -47,6 +52,7 @@ export function ZoneLabel({
       type="button"
       className="zn-label"
       data-side={side}
+      data-dimmed={dimmed || undefined}
       aria-pressed={selected}
       aria-label={`${side ? `Zone ${side} de la comparaison, ` : "Zone "}${code}, ${groupLabel}. Ouvrir la fiche.`}
       onClick={() => clickZone(code)}

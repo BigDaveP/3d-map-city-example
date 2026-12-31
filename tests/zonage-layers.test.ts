@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyZonageLayers, groupPalette, removeZonageLayers, setGroupFilter, setHicLabelled, setSelected, type ZonageMap } from "../src/client/territoire/modules/zonage/layers";
+import { applyZonageLayers, groupPalette, isDimmed, removeZonageLayers, setGroupFilter, setHicLabelled, setSelected, type ZonageMap } from "../src/client/territoire/modules/zonage/layers";
 import type { ZonageData } from "../src/lib/zonage/data";
 import { getZonageData } from "../src/server/zonage";
 
@@ -83,4 +83,10 @@ test("groupPalette : une couleur par groupe des données, toutes en #rrggbb", ()
   for (const c of Object.values(pal)) assert.match(c, /^#[0-9a-f]{6}$/);
   // groupes d'une même famille : couleurs distinctes
   assert.notEqual(pal.RES, pal.RSA);
+});
+
+test("isDimmed : avec un filtre, les autres groupes sont atténués (codes au sol comme étiquettes MapLibre, P36)", () => {
+  assert.equal(isDimmed("RES", null), false);
+  assert.equal(isDimmed("RES", "RES"), false);
+  assert.equal(isDimmed("COR", "RES"), true);
 });

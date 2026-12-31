@@ -23,6 +23,7 @@ import { Pin } from "../../scene/Pin";
 import { hicActive, hicFallback } from "../../store";
 import { useTerritoire } from "../../useTerritoire";
 import type { SceneCtx } from "../types";
+import { isDimmed } from "./layers";
 import { comparedPair, useZonage, zonageStore } from "./state";
 import { LABEL_SIZE, labelKey, compareKey, ZoneLabel } from "./ZoneLabel";
 
@@ -40,8 +41,9 @@ export const LABEL_EVERY_MS = 500;
 const SCALE = 0.65;
 /** Compensation de la distance, bornée (comme les marquages des autres environnements). */
 const DISTANCE: [number, number] = [0.85, 1.5];
-/** Opacité des parties d'un code cachées par un bâtiment. */
+/** Opacité des parties d'un code cachées par un bâtiment ; plus faible pour un groupe atténué. */
 const GROUND_GHOST = 0.35;
+const GROUND_GHOST_DIMMED = 0.12;
 
 /** Données du Zonage préparées pour la scène, la fiche et la légende (une fois par page). */
 export interface ZonageView {
@@ -103,7 +105,11 @@ function layerOptions(ml: ML, map: MlMap, v: ZonageView, heading: { current: num
       return placeGround(a, LABEL_SIZE.w, LABEL_SIZE.h, a.unit, SCALE * ratio * metersPerPixel(a.lngLat[1], zoom), heading.current, bearing);
     },
     effects: () => ({ fog: true, shadow: false, transition: "dissolve", transitionMs: TRANSITION_MS }),
-    ghost: () => GROUND_GHOST,
+    ghost: (key) => {
+      const code = key.startsWith("zn:") ? key.slice(3) : null;
+      const i = code ? v.index.get(code) : undefined;
+      return i !== undefined && isDimmed(v.d.groups[v.d.zones[i].g].code, zonageStore.getState().group) ? GROUND_GHOST_DIMMED : GROUND_GHOST;
+    },
   };
 }
 
@@ -112,6 +118,7 @@ function HicLabels({ ctx, view }: { ctx: SceneCtx; view: ZonageView }) {
   const labelled = useZonage((s) => s.labelled);
   const selection = useZonage((s) => s.selection);
   const compare = useZonage((s) => s.compare);
+  const group = useZonage((s) => s.group);
   const heading = useRef(roundHeading(map.getBearing()));
   // lu une fois par la couche : lit l'état courant (codes, comparaison, cap) à chaque image
   const options = useMemo(() => layerOptions(ml, map, view, heading), [ml, map, view]);
@@ -158,21 +165,24 @@ function HicLabels({ ctx, view }: { ctx: SceneCtx; view: ZonageView }) {
       if (i === undefined) return [];
       const g = view.d.groups[view.d.zones[i].g];
       const selected = !side && code === selection;
+      // les deux zones comparées restent pleines : elles sont le sujet de la comparaison
+      const dimmed = !side && isDimmed(g.code, group);
       return [
         {
           key: side ? compareKey(side) : labelKey(code),
           ...LABEL_SIZE,
-          version: selected ? 1 : 0,
+          // sélection ou atténuation changée : recapture tout de suite
+          version: (selected ? 1 : 0) + (dimmed ? 2 : 0),
           focusable: true,
           mipmap: true,
-          render: () => <ZoneLabel code={code} group={g.code} groupLabel={g.label} color={view.palette[g.code]} side={side} selected={selected} drawable />,
+          render: () => <ZoneLabel code={code} group={g.code} groupLabel={g.label} color={view.palette[g.code]} side={side} selected={selected} dimmed={dimmed} drawable />,
         },
       ];
     };
     const list = labelled.flatMap((c) => spec(c));
     if (selection && compare) list.push(...spec(selection, "A"), ...spec(compare, "B"));
     return list;
-  }, [labelled, selection, compare, view]);
+  }, [labelled, selection, compare, group, view]);
 
   return <HicHost ml={ml} map={map} metrics={metrics} surfaces={surfaces} layerOptions={options} onFallback={hicFallback} onActive={hicActive} />;
 }

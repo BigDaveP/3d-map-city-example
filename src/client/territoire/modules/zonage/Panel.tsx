@@ -74,7 +74,7 @@ function Status({ view }: { view: ZonageView }) {
   return (
     <div className="zn-status">
       <p className="zn-hint" role="status">
-        {picking ? "Comparaison : cliquez une deuxième zone sur la carte." : "Cliquez une zone pour sa fiche : ce qui y est construit, l'indice d'usage, la comparaison."}
+        {picking ? "Comparaison : cliquez une deuxième zone sur la carte ou cherchez son code." : "Cliquez une zone pour sa fiche : ce qui y est construit, l'indice d'usage, la comparaison."}
       </p>
       {group && (
         <p className="zn-filter">

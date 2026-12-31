@@ -93,20 +93,29 @@ test("refHits : une lettre seule après le numéro, relue comme début de rue, d
 test("refHits : une adresse partagée (condo) donne un résultat, la première unité", () => {
   const h = refHits(IDX, "1234a forges", "evaluation");
   assert.equal(h.length, 1);
-  assert.deepEqual(h[0].focus, { env: "evaluation", kind: "unit", id: "603077111300000000" });
+  assert.deepEqual(h[0].focus, { env: "evaluation", kind: "unit", id: "603077111300000000", label: "1234A rue des Forges" });
 });
 
 test("refHits : l'adresse mène à la zone dans le Zonage, à l'unité ailleurs", () => {
   const [z] = refHits(IDX, "1234a forges", "zonage");
-  assert.deepEqual(z.focus, { env: "zonage", kind: "address", id: "603077111300000000" });
+  assert.deepEqual(z.focus, { env: "zonage", kind: "address", id: "603077111300000000", label: "1234A rue des Forges" });
   assert.equal(z.kind, "Adresse · zone RES-1234");
   for (const env of [null, "evaluation", "aqueduc"] as const) {
     const [u] = refHits(IDX, "1234a forges", env);
-    assert.deepEqual(u.focus, { env: "evaluation", kind: "unit", id: "603077111300000000" });
+    assert.deepEqual(u.focus, { env: "evaluation", kind: "unit", id: "603077111300000000", label: "1234A rue des Forges" });
     assert.equal(u.kind, "Adresse · zone RES-1234");
   }
   const [hors] = refHits(IDX, "1234 boulevard des forges", null);
   assert.equal(hors.kind, "Adresse · hors zone");
+});
+
+test("refHits : une unité à plusieurs adresses, le focus porte l'adresse cherchée (P37)", () => {
+  // l'unité 4 a trois adresses ; sa première au rôle est « 340 6e Rue »
+  const [h] = refHits(IDX, "1234 notre dame", "zonage");
+  assert.equal(h.label, "1234 rue Notre-Dame Centre");
+  assert.deepEqual(h.focus, { env: "zonage", kind: "address", id: "800000000000000000", label: "1234 rue Notre-Dame Centre" });
+  const [e] = refHits(IDX, "45 acadie", "evaluation");
+  assert.deepEqual(e.focus, { env: "evaluation", kind: "unit", id: "800000000000000000", label: "45 rang de l’Acadie" });
 });
 
 test("refHits : matricule avec espaces ou tirets, par préfixe (Review Focus 5)", () => {

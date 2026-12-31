@@ -141,6 +141,9 @@ export function removeZonageLayers(map: ZonageMap) {
   for (const id of ZONAGE_SOURCES) if (map.getSource(id)) map.removeSource(id);
 }
 
+/** Un groupe est-il atténué par le filtre de la légende ? (étiquettes MapLibre et codes au sol, P36) */
+export const isDimmed = (group: string, filter: string | null) => filter !== null && group !== filter;
+
 /** Filtre par groupe d'usage : les autres groupes atténués à 0,15 ; null : tous pareils. */
 export function setGroupFilter(map: ZonageMap, group: string | null) {
   if (!map.getLayer("zn-fill")) return;

@@ -114,11 +114,15 @@ function addressHits(idx: SearchIndex, q: string, env: EnvId | null): SearchHit[
   return [...found.values()]
     .sort((a, b) => a.rank - b.rank || (p.full[a.s] < p.full[b.s] ? -1 : p.full[a.s] > p.full[b.s] ? 1 : 0) || (a.suf < b.suf ? -1 : a.suf > b.suf ? 1 : 0))
     .slice(0, MAX_ADDRESSES)
-    .map(({ unit, s, suf }) => ({
-      label: addressLabel(num, suf, idx.streets[s]),
-      kind: `Adresse · ${zoneText(idx, unit)}`,
-      focus: env === "zonage" ? { env: "zonage", kind: "address", id: idx.mat[unit] } : { env: "evaluation", kind: "unit", id: idx.mat[unit] },
-    }));
+    .map(({ unit, s, suf }) => {
+      const label = addressLabel(num, suf, idx.streets[s]);
+      // l'adresse choisie suit le focus : une unité peut en avoir plusieurs au rôle (P37)
+      return {
+        label,
+        kind: `Adresse · ${zoneText(idx, unit)}`,
+        focus: env === "zonage" ? { env: "zonage", kind: "address", id: idx.mat[unit], label } : { env: "evaluation", kind: "unit", id: idx.mat[unit], label },
+      };
+    });
 }
 
 /** Matricules qui commencent par les chiffres tapés (4 au moins ; espaces et tirets ignorés). */
