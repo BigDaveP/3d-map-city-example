@@ -15,6 +15,7 @@
     "aqueduc:data": "tsx scripts/aqueduc-data.ts",
     "territoire:data": "tsx scripts/territoire-data.ts",
     "collecte:data": "tsx scripts/collecte-data.ts",
+    "reference:data": "tsx scripts/reference-data.ts",
     "thumbs:territoire": "tsx scripts/territoire-thumbs.ts"
   },
   "dependencies": {

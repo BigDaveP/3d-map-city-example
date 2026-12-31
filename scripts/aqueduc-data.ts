@@ -8,8 +8,12 @@ import type { Material, PipeClass, RawNetwork } from "../src/lib/aqueduc/network
 const URL_SOURCE =
   "https://www.donneesquebec.ca/recherche/dataset/7ad4ea4e-cfc5-417b-9eb8-6e7f379a8f6e/resource/d55f59ee-a9be-4f38-a78e-c13ebe3ca7b3/download/conduites-eau-potable-v3r.json";
 const PAGE = "https://www.donneesquebec.ca/recherche/dataset/7ad4ea4e-cfc5-417b-9eb8-6e7f379a8f6e";
-/** Début de la section de SOURCE.md qui n'est pas générée (sources des seuils). */
-const SECTION_SEUILS = "## Seuils affichés";
+/**
+ * Débuts des sections de SOURCE.md que ce script n'écrit pas : sources des seuils (rédigée à la main),
+ * vannes et poteaux d'incendie (écrite par `npm run reference:data -- rincage`). Elles suivent la
+ * partie générée et sont gardées telles quelles.
+ */
+const SECTIONS_GARDEES = ["## Seuils affichés", "## Vannes et poteaux d'incendie (rinçage)"];
 
 const MATERIAUX: Record<string, Material> = {
   "Fonte grise": "fonte-grise",
@@ -91,12 +95,12 @@ async function main() {
   };
   mkdirSync("data/aqueduc", { recursive: true });
   writeFileSync("data/aqueduc/trois-rivieres.json", JSON.stringify(brut));
-  // la section des seuils (rédigée à la main) est conservée telle quelle
+  // les sections des seuils et du rinçage sont conservées telles quelles
   let seuils = "";
   try {
     const avant = readFileSync("data/aqueduc/SOURCE.md", "utf8");
-    const i = avant.indexOf(SECTION_SEUILS);
-    if (i >= 0) seuils = "\n" + avant.slice(i);
+    const debuts = SECTIONS_GARDEES.map((t) => avant.indexOf(t)).filter((i) => i >= 0);
+    if (debuts.length) seuils = "\n" + avant.slice(Math.min(...debuts));
   } catch {}
   writeFileSync(
     "data/aqueduc/SOURCE.md",
