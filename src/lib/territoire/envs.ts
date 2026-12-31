@@ -2,16 +2,16 @@
 
 export type EnvId = "aqueduc" | "deneigement" | "collecte" | "zonage" | "evaluation";
 
-export const ENVS: Record<EnvId, { title: string; icon: string; lot: 1 | 2; blurb: string }> = {
-  aqueduc: { title: "Aqueduc", icon: "eau", lot: 1, blurb: "Conduites, capteurs et bris de conduite simulés sur le réseau d'eau potable" },
-  deneigement: { title: "Déneigement", icon: "neige", lot: 1, blurb: "Interdiction de stationner la nuit, zones, ressources et prévision de neige" },
-  collecte: { title: "Collecte", icon: "bac", lot: 1, blurb: "Tournées de collecte des ordures et du recyclage, camions et bacs oubliés" },
-  zonage: { title: "Zonage", icon: "zone", lot: 2, blurb: "Zones et usages permis du territoire, en consultation" },
-  evaluation: { title: "Évaluation foncière", icon: "lot", lot: 2, blurb: "Lots, valeurs et rôle d'évaluation, en consultation" },
+export const ENVS: Record<EnvId, { title: string; icon: string; blurb: string }> = {
+  aqueduc: { title: "Aqueduc", icon: "eau", blurb: "Conduites, capteurs et bris de conduite simulés sur le réseau d'eau potable" },
+  deneigement: { title: "Déneigement", icon: "neige", blurb: "Interdiction de stationner la nuit, zones, ressources et prévision de neige" },
+  collecte: { title: "Collecte", icon: "bac", blurb: "Tournées de collecte des ordures et du recyclage, camions et bacs oubliés" },
+  zonage: { title: "Zonage", icon: "zone", blurb: "Zones du règlement de zonage, ce qui y est construit et comparaison de deux zones" },
+  evaluation: { title: "Évaluation foncière", icon: "lot", blurb: "Unités du rôle d'évaluation 2026, valeurs foncières et bilan d'un secteur dessiné" },
 };
 
-/** Environnements du lot 1 (les autres sont « À venir »), dans l'ordre de `ENVS`. */
-export const LOT1_ENVS = (Object.keys(ENVS) as EnvId[]).filter((id) => ENVS[id].lot === 1);
+/** Les cinq environnements, tous actifs, dans l'ordre de `ENVS`. */
+export const ENV_IDS = Object.keys(ENVS) as EnvId[];
 
 export const isEnvId = (s: string | null | undefined): s is EnvId => typeof s === "string" && Object.hasOwn(ENVS, s);
 

@@ -1,12 +1,13 @@
 /**
  * Vignettes des environnements : captures de la scène 3D (accueil et sélecteur), produites par
- * `npm run thumbs:territoire` (scripts/territoire-thumbs.ts) dans public/territoire. Environnements
- * actifs : la vue de l'environnement dans un état réel de la journée, avec une légende d'un chiffre ;
- * « À venir » : le fond de carte de son secteur, désaturé (la mention est dans la carte, pas dans
- * l'image). Module pur.
+ * `npm run thumbs:territoire` (scripts/territoire-thumbs.ts) dans public/territoire : la vue de
+ * l'environnement dans un état réel de la journée, avec une légende d'un chiffre. Le Zonage et
+ * l'Évaluation gardent pour l'instant le fond de carte de leur secteur, en gris, jusqu'à leurs vraies
+ * captures ; leur légende vient déjà des totaux des données de référence (`REF_TOTALS`). Module pur.
  */
 import { COSTS } from "../collecte/costs";
 import type { EnvId } from "./envs";
+import { REF_TOTALS } from "./refTotals";
 
 export interface Thumb {
   src: string;
@@ -14,8 +15,8 @@ export interface Thumb {
   width: number;
   height: number;
   alt: string;
-  /** légende courte : ce que montre la capture, un seul chiffre (lot 1), sinon null */
-  caption: string | null;
+  /** légende courte : ce que montre la capture, un seul chiffre */
+  caption: string;
 }
 
 /** Feux d'interdiction simulés (data/territoire/feux.json) et tronçons réels (data/aqueduc). */
@@ -48,6 +49,12 @@ export const THUMBS: Record<EnvId, Thumb> = {
     alt: "Vue 3D de quartiers de Trois-Rivières à 10 h : rues du jour colorées selon l'avancement de la collecte, camions simulés et leurs fiches dans la scène",
     caption: `${COSTS.fleet.ordures + COSTS.fleet.recyclage} camions en tournée à 10 h (simulé)`,
   },
-  zonage: { src: "/territoire/mini-zonage.webp", width: W, height: H, alt: "Fond de carte du centre-ville, en gris", caption: null },
-  evaluation: { src: "/territoire/mini-evaluation.webp", width: W, height: H, alt: "Fond de carte d'un quartier résidentiel, en gris", caption: null },
+  zonage: { src: "/territoire/mini-zonage.webp", width: W, height: H, alt: "Fond de carte du centre-ville, en gris", caption: `${nf(REF_TOTALS.zones)} zones en vigueur` },
+  evaluation: {
+    src: "/territoire/mini-evaluation.webp",
+    width: W,
+    height: H,
+    alt: "Fond de carte d'un quartier résidentiel, en gris",
+    caption: `${nf(REF_TOTALS.units)} unités du rôle 2026`,
+  },
 };

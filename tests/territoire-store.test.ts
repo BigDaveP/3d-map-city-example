@@ -5,7 +5,9 @@ import { actionsUpTo, atHour, dayStartOf } from "../src/lib/territoire/day";
 import { aqueducStore, currentIncident, isolatedAt } from "../src/client/aqueduc/store";
 import { closeValves, exploreFreely, startScenario } from "../src/client/aqueduc/scenarioController";
 import { attachScenario, syncIncident } from "../src/client/aqueduc/scenarioSync";
-import { act, backToNow, FORECAST_RETRY_MS, FORECAST_TTL_MS, forecastOf, loadForecast, loadResume, offerForecast, resumeOf, seek, setFocus, setSpeed, simNow, territoireStore, undoLast } from "../src/client/territoire/store";
+import { act, backToNow, FORECAST_RETRY_MS, FORECAST_TTL_MS, forecastOf, loadForecast, loadResume, offerForecast, resumeOf, seek, setFocus, setPlace, setSpeed, simNow, territoireStore, undoLast } from "../src/client/territoire/store";
+import { loadRefIndex, refIndexNow } from "../src/client/territoire/refIndex";
+import type { SearchIndex } from "../src/lib/evaluation/data";
 import type { ResumeData } from "../src/lib/collecte/run";
 import type { Forecast } from "../src/lib/territoire/meteo";
 
@@ -28,6 +30,7 @@ test("au départ : « maintenant », mode classique, aucune action ni sélection
   assert.equal(s.forecast, "chargement");
   assert.equal(s.resume, "chargement");
   assert.equal(s.focus, null);
+  assert.equal(s.place, null);
 });
 
 test("horloge commune : ×60, saut sans à-coup, retour à maintenant", () => {
@@ -269,6 +272,53 @@ test("loadResume : résumé de la collecte demandé une fois, gardé ; un échec
     assert.deepEqual(resumeOf(territoireStore.getState()), resume);
     // obtenu : plus jamais redemandé
     await loadResume(T + 10 * FORECAST_RETRY_MS);
+    assert.equal(calls.length, 2);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("setPlace : l'adresse sélectionnée, gardée d'un environnement à l'autre, puis effacée", () => {
+  const place = { mat: "603077111300000000", zone: "RES-1234", at: [-72.54, 46.35] as [number, number], label: "1234A rue des Forges" };
+  setPlace(place);
+  assert.deepEqual(territoireStore.getState().place, place);
+  // changer d'environnement ne l'efface pas
+  territoireStore.setState({ env: "zonage" });
+  territoireStore.setState({ env: "evaluation" });
+  assert.deepEqual(territoireStore.getState().place, place);
+  setPlace({ ...place, mat: null, label: "Zone RES-1234" });
+  assert.equal(territoireStore.getState().place?.mat, null);
+  setPlace(null);
+  assert.equal(territoireStore.getState().place, null);
+  territoireStore.setState({ env: null });
+});
+
+test("loadRefIndex : index de recherche demandé une fois, gardé ; un échec laisse null, nouvel essai après 30 s ; une requête à la fois", async () => {
+  const index: SearchIndex = { v: 1, zones: ["RES-1234"], streets: ["rue des Forges"], mat: ["603077111300000000"], x: [0], y: [0], zone: [0], addr: [[0, 0, 1234, "A"]] };
+  const calls: string[] = [];
+  const replies: (SearchIndex | "500")[] = ["500", index];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    calls.push(String(url));
+    const r = replies.shift();
+    return r === "500" || r === undefined ? new Response("erreur", { status: 500 }) : Response.json(r);
+  }) as typeof fetch;
+  try {
+    assert.equal(refIndexNow(), null);
+    const T = 2_000_000_000_000;
+    const a = loadRefIndex(T);
+    assert.equal(loadRefIndex(T), a, "une seule requête à la fois");
+    assert.equal(await a, null);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /^\/api\/evaluation\/recherche(\?v=|$)/);
+    assert.equal(refIndexNow(), null);
+    assert.equal(await loadRefIndex(T + FORECAST_RETRY_MS - 1), null);
+    assert.equal(calls.length, 1, "pas de nouvel essai avant 30 s");
+    assert.deepEqual(await loadRefIndex(T + FORECAST_RETRY_MS), index);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(refIndexNow(), index);
+    // obtenu : plus jamais redemandé
+    assert.equal(await loadRefIndex(T + 10 * FORECAST_RETRY_MS), refIndexNow());
     assert.equal(calls.length, 2);
   } finally {
     globalThis.fetch = real;

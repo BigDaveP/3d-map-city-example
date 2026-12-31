@@ -1,7 +1,7 @@
 /**
  * Modules d'environnement, chargés à la demande (import dynamique : le code et les données d'un
- * environnement ne sont téléchargés qu'à son ouverture). Les environnements « À venir » (Zonage,
- * Évaluation) n'en ont pas encore.
+ * environnement ne sont téléchargés qu'à son ouverture). Les cinq environnements sont actifs ; le
+ * Zonage et l'Évaluation n'ont pas encore de module : leur page montre leur résumé rendu par le serveur.
  */
 import type { EnvId } from "@/lib/territoire/envs";
 import type { EnvModule } from "./types";

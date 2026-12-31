@@ -3,7 +3,7 @@
  * actions datées. Module pur, sans React ni navigateur.
  */
 import type { FlushPlan } from "../aqueduc/rincagePlan";
-import { ENVS, type EnvId } from "./envs";
+import type { EnvId } from "./envs";
 
 export const TZ = "America/Toronto";
 
@@ -128,12 +128,6 @@ export interface DayEvent {
   label: string;
   env: EnvId;
 }
-
-/**
- * Événement d'un environnement actif (lot 1 : Aqueduc, Déneigement, Collecte) : ceux d'un
- * environnement « À venir » resteraient dans le modèle, sans que l'accueil ni la frise les montrent.
- */
-export const isLot1Event = (e: Pick<DayEvent, "env">): boolean => ENVS[e.env].lot === 1;
 
 /** Événements scénarisés de la journée `day` (minuit local), dans l'ordre ; `keep` les filtre (tous par défaut). */
 export function dayEvents(day: number, keep: (e: DayEvent) => boolean = () => true): DayEvent[] {

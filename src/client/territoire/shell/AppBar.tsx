@@ -1,21 +1,25 @@
 "use client";
 /**
  * Barre d'application commune : nom de l'outil et mention « Démo » (lien vers l'accueil),
- * environnement courant, recherche (secteurs, zones, conduites, capteurs, ressources, rues des tuiles
- * chargées), bascule Classique / HTML-in-Canvas, cloche des alertes et lien « À propos ». Les
- * indicateurs de performance n'y sont pas.
+ * environnement courant, recherche (secteurs, zones, conduites, capteurs, ressources, codes de zone,
+ * adresses et matricules du rôle, rues des tuiles chargées), bascule Classique / HTML-in-Canvas,
+ * cloche des alertes et lien « À propos ». Les indicateurs de performance n'y sont pas.
  *
  * La recherche est une liste déroulante accessible (combobox ARIA) : flèches, Entrée, Échap. Un
  * résultat d'un autre environnement y mène (navigation côté client) et le met en avant (`focus`).
+ * L'index des données de référence (zones, adresses, matricules) n'est demandé qu'à la première
+ * frappe ; ses résultats s'ajoutent dès qu'il arrive.
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { Map as MlMap } from "maplibre-gl";
+import { refHits } from "@/lib/evaluation/search";
 import { ENVS, type EnvId } from "@/lib/territoire/envs";
 import { hourLabel } from "@/lib/territoire/home";
 import { fold, staticHits, type SearchHit } from "@/lib/territoire/search";
 import { loadedModules } from "../modules";
+import { loadRefIndex, refIndexNow } from "../refIndex";
 import { setFocus, territoireStore, type Mode } from "../store";
 import { useLiveAlerts, useTerritoire } from "../useTerritoire";
 import { AlertBell } from "./AlertBell";
@@ -52,9 +56,17 @@ function Search({ map, env }: { map: MlMap | null; env: EnvId | null }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [msg, setMsg] = useState("");
+  // index des données de référence : null jusqu'à son arrivée (demandé à la première frappe)
+  const [index, setIndex] = useState(refIndexNow);
   const id = useId();
+  const wantIndex = () => {
+    if (!refIndexNow()) void loadRefIndex().then((i) => i && setIndex(i));
+  };
 
-  /** Résultats : éléments des modules chargés (conduites, capteurs), puis connus d'avance, puis rues. */
+  /**
+   * Résultats : éléments des modules chargés (conduites, capteurs), puis connus d'avance, puis codes de
+   * zone, adresses et matricules de l'index de référence (une fois chargé), puis rues.
+   */
   function hits(raw: string): Hit[] {
     const toHit = (h: SearchHit): Hit => ({
       key: `${h.focus.env}:${h.focus.kind}:${h.focus.id}`,
@@ -66,15 +78,16 @@ function Search({ map, env }: { map: MlMap | null; env: EnvId | null }) {
         if (h.focus.env !== env) router.push(`/carte/${h.focus.env}${location.search}`, { scroll: false });
       },
     });
-    const found = [...loadedModules().flatMap((m) => m.search?.(raw) ?? []), ...staticHits(raw)].map(toHit);
+    const found = [...loadedModules().flatMap((m) => m.search?.(raw) ?? []), ...staticHits(raw), ...(index ? refHits(index, raw, env) : [])].map(toHit);
     const streets = streetHits(map, fold(raw)).map(
       (s): Hit => ({ key: `rue:${s.name}`, label: s.name, kind: "Rue", env: null, go: () => map?.easeTo({ center: s.at, zoom: Math.max(map.getZoom(), 16.2), duration: 1200 }) }),
     );
     const seen = new Set<string>();
     return [...found, ...streets].filter((h) => !seen.has(h.key) && seen.add(h.key)).slice(0, MAX_HITS);
   }
-  // les rues viennent des tuiles chargées au moment de la saisie ; les modules, de ceux déjà ouverts
-  const options = useMemo(() => hits(q), [q, map, env]);
+  // les rues viennent des tuiles chargées au moment de la saisie ; les modules, de ceux déjà ouverts ;
+  // l'arrivée de l'index relance la recherche
+  const options = useMemo(() => hits(q), [q, map, env, index]);
 
   const pick = (h: Hit) => {
     setOpen(false);
@@ -110,7 +123,7 @@ function Search({ map, env }: { map: MlMap | null; env: EnvId | null }) {
   return (
     <form className="aq-search tr-search" role="search" onSubmit={submit}>
       <label className="aq-sr" htmlFor={`${id}-in`}>
-        Rechercher un secteur, une zone, une conduite, un capteur, une ressource ou une rue
+        Rechercher un secteur, une zone, une conduite, un capteur, une ressource, une adresse, un matricule ou une rue
       </label>
       <span className="tr-search-i">
         <UiIcon name="search" />
@@ -126,7 +139,7 @@ function Search({ map, env }: { map: MlMap | null; env: EnvId | null }) {
         aria-describedby={`${id}-hint`}
         value={q}
         placeholder="Rechercher"
-        onChange={(e) => (setQ(e.target.value), setMsg(""), setOpen(true), setActive(-1))}
+        onChange={(e) => (wantIndex(), setQ(e.target.value), setMsg(""), setOpen(true), setActive(-1))}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={key}
@@ -155,7 +168,7 @@ function Search({ map, env }: { map: MlMap | null; env: EnvId | null }) {
         </ul>
       )}
       <span id={`${id}-hint`} className={msg ? "aq-search-msg" : "aq-sr"} role="status">
-        {msg || "Exemples : 13C1949, P-01, Centre-ville, Zone A, CH-01, rue des Forges"}
+        {msg || "Exemples : 13C1949, P-01, Centre-ville, Zone A, CH-01, CNA-1027, 225 des Forges, rue des Forges"}
       </span>
     </form>
   );

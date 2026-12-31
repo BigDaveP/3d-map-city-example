@@ -1,23 +1,27 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
-import { ENVS, isEnvId, LOT1_ENVS, type EnvId } from "@/lib/territoire/envs";
+import { notFound } from "next/navigation";
+import { ENV_IDS, ENVS, isEnvId, type EnvId } from "@/lib/territoire/envs";
 import { BrandMark } from "@/client/territoire/shell/EnvIcon";
 import { AqueducSummary } from "./AqueducSummary";
 import { CollecteSummary } from "./CollecteSummary";
+import { EvaluationSummary } from "./EvaluationSummary";
+import { ZonageSummary } from "./ZonageSummary";
 
-/** Les environnements du lot 1 sont générés à la construction ; les autres répondent à la demande. */
+/**
+ * Les cinq environnements, connus d'avance ; aucun ne renvoie ailleurs. La mise en page racine est
+ * dynamique (jeton Origin Trial lu à la requête) : la page est rendue à la demande.
+ */
 export function generateStaticParams() {
-  return LOT1_ENVS.map((env) => ({ env }));
+  return ENV_IDS.map((env) => ({ env }));
 }
 
 type Params = Promise<{ env: string }>;
 
-/** Environnement de l'URL : 404 s'il n'existe pas, retour à l'accueil s'il est « À venir » (lot 2b). */
+/** Environnement de l'URL : 404 s'il n'existe pas. */
 async function envOf(params: Params): Promise<EnvId> {
   const { env } = await params;
   if (!isEnvId(env)) notFound();
-  if (ENVS[env].lot !== 1) redirect("/");
   return env;
 }
 
@@ -37,7 +41,7 @@ function SsrBar({ env }: { env: EnvId }) {
         <span className="tr-badge">Démo</span>
       </Link>
       <nav className="tr-ssr-nav" aria-label="Environnements">
-        {LOT1_ENVS.map((id) => (
+        {ENV_IDS.map((id) => (
           <Link key={id} href={`/carte/${id}`} aria-current={id === env ? "page" : undefined}>
             {ENVS[id].title}
           </Link>
@@ -75,7 +79,11 @@ export default async function EnvPage({ params }: { params: Params }) {
   return (
     <>
       <SsrBar env={env} />
-      {env === "aqueduc" ? <AqueducSummary /> : env === "collecte" ? <CollecteSummary /> : <EnvSummary env={env} />}
+      {env === "aqueduc" ? <AqueducSummary />
+      : env === "collecte" ? <CollecteSummary />
+      : env === "zonage" ? <ZonageSummary />
+      : env === "evaluation" ? <EvaluationSummary />
+      : <EnvSummary env={env} />}
     </>
   );
 }

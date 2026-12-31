@@ -5,10 +5,12 @@ import { test } from "node:test";
 import { originTrialMeta } from "../src/lib/origin-trial";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import { aqueducAlerts, deneigementAlerts } from "../src/lib/territoire/alerts";
-import { ADDRESSES_ATTRIBUTION, ATTRIBUTIONS, COLLECTE_CONSTANTS, COLLECTE_SIMULATED, DEMO_CONSTANTS, NON_OFFICIAL, REALITY, ROADS_ATTRIBUTION, SOURCES, VISIT_CREDITS } from "../src/lib/territoire/about";
+import { ADDRESSES_ATTRIBUTION, ATTRIBUTIONS, COLLECTE_CONSTANTS, COLLECTE_SIMULATED, DEMO_CONSTANTS, NON_OFFICIAL, REALITY, ROADS_ATTRIBUTION, ROLE_ATTRIBUTION, SOURCES, VISIT_CREDITS, ZONAGE_ATTRIBUTION } from "../src/lib/territoire/about";
+import { moneyShort } from "../src/lib/evaluation/aggregate";
 import { atHour, DAY_TIMES, type EnvAction } from "../src/lib/territoire/day";
-import { ENVS, LOT1_ENVS } from "../src/lib/territoire/envs";
-import { alertFocus, aqueducStatus, deneigementStatus, envHref, homeEnvs, homeSnapshot, hourLabel, overviewStamp } from "../src/lib/territoire/home";
+import { ENV_IDS, ENVS } from "../src/lib/territoire/envs";
+import { alertFocus, aqueducStatus, deneigementStatus, envHref, evaluationStatus, homeEnvs, homeSnapshot, hourLabel, overviewStamp, zonageStatus } from "../src/lib/territoire/home";
+import { REF_TOTALS } from "../src/lib/territoire/refTotals";
 import { METEO_ATTRIBUTION, parseCityPage } from "../src/lib/territoire/meteo";
 import type { SnowSource } from "../src/lib/territoire/neige";
 
@@ -25,24 +27,38 @@ test("originTrialMeta : renvoie la méta avec le jeton", () => {
   assert.deepEqual(originTrialMeta(env({ HIC_ORIGIN_TRIAL_TOKEN: "abc" })), { httpEquiv: "origin-trial", content: "abc" });
 });
 
-test("accueil : les 5 environnements de ENVS, dans l'ordre ; Aqueduc, Déneigement et Collecte ont un lien", () => {
+test("accueil : les 5 environnements de ENVS, dans l'ordre, tous avec un lien vers leur vue 3D ; aucun « À venir »", () => {
   const list = homeEnvs(at("12:00"), [], sim, null);
   assert.deepEqual(list.map((e) => e.id), Object.keys(ENVS));
   assert.deepEqual(list.map((e) => e.id), ["aqueduc", "deneigement", "collecte", "zonage", "evaluation"]);
-  assert.deepEqual(list.map((e) => e.href), ["/carte/aqueduc", "/carte/deneigement", "/carte/collecte", null, null]);
-  for (const e of list.slice(3)) assert.deepEqual(e.status, { tone: "off", text: "À venir" });
+  assert.deepEqual(list.map((e) => e.href), ["/carte/aqueduc", "/carte/deneigement", "/carte/collecte", "/carte/zonage", "/carte/evaluation"]);
+  for (const e of list) assert.notEqual(e.status.text, "À venir", e.id);
+  assert.deepEqual(list[3].status, zonageStatus());
+  assert.deepEqual(list[4].status, evaluationStatus());
   // résumé de la collecte pas encore chargé : un état neutre, sans erreur
   assert.equal(list[2].status.tone, "off");
   assert.match(list[2].status.text, /simulé/);
 });
 
-test("navigation : les environnements actifs (lot 1) comprennent la Collecte", () => {
-  assert.deepEqual(LOT1_ENVS, ["aqueduc", "deneigement", "collecte"]);
-  assert.ok(LOT1_ENVS.includes("collecte"));
+test("navigation : ENV_IDS, les cinq environnements actifs dans l'ordre de ENVS", () => {
+  assert.deepEqual(ENV_IDS, ["aqueduc", "deneigement", "collecte", "zonage", "evaluation"]);
+  assert.deepEqual(ENV_IDS, Object.keys(ENVS));
+});
+
+test("état du zonage et de l'évaluation : les totaux des données de référence, sans charger les données", () => {
+  const nf = (n: number) => n.toLocaleString("fr-CA");
+  const z = zonageStatus();
+  assert.equal(z.tone, "ok");
+  assert.match(z.text, /^\d[\d\s]* zones · 25 groupes d'usage/);
+  assert.equal(z.text, `${nf(REF_TOTALS.zones)} zones · ${REF_TOTALS.groups} groupes d'usage (en vigueur)`);
+  const e = evaluationStatus();
+  assert.equal(e.tone, "ok");
+  assert.match(e.text, /G\$ · [\d\s]+ unités/);
+  assert.equal(e.text, `Valeur foncière totale 23,6\u00a0G$ · ${nf(REF_TOTALS.units)} unités (rôle 2026)`);
 });
 
 test("accueil : ?mode de l'accueil transmis aux liens des environnements et des alertes", () => {
-  assert.deepEqual(homeEnvs(at("12:00"), [], sim, null, "classic").map((e) => e.href), ["/carte/aqueduc?mode=classic", "/carte/deneigement?mode=classic", "/carte/collecte?mode=classic", null, null]);
+  assert.deepEqual(homeEnvs(at("12:00"), [], sim, null, "classic").map((e) => e.href), ENV_IDS.map((id) => `/carte/${id}?mode=classic`));
   assert.equal(envHref("deneigement", "hic"), "/carte/deneigement?mode=hic");
   const snap = homeSnapshot(at("14:05"), [], null, null, "hic");
   assert.ok(snap.alerts.length > 0);
@@ -182,6 +198,51 @@ test("météo de l'accueil : icône de 48 px des conditions actuelles, icônes d
   // le soir : lune pour les conditions actuelles, même si la fiche dit encore « Ensoleillé » (00)
   const evening = renderWeather(JSON.stringify(f), Date.parse("2026-11-25T22:30:00Z"));
   assert.match(evening, /data-condition="lune" width="48"/);
+});
+
+/** Résumé sans JavaScript d'un environnement de référence (Zonage, Évaluation), rendu avec ses vraies données. */
+function renderRefSummary(view: "Zonage" | "Evaluation"): string {
+  const [dir, file] = view === "Zonage" ? ["zonage", "zones.json"] : ["evaluation", "unites.json"];
+  const code = `
+    import { readFileSync } from "node:fs";
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import { ${view}SummaryView } from "./src/app/carte/[env]/${view}SummaryView.tsx";
+    const data = JSON.parse(readFileSync("data/${dir}/${file}", "utf8"));
+    process.stdout.write(renderToStaticMarkup(createElement(${view}SummaryView, { data })));
+  `;
+  const html = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { encoding: "utf8", maxBuffer: 1 << 26 });
+  return html.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
+}
+
+test("résumé sans JavaScript du Zonage : zones et groupes, tableau des groupes avec leurs zones, attribution", () => {
+  const html = renderRefSummary("Zonage");
+  const nf = (n: number) => n.toLocaleString("fr-CA");
+  assert.ok(html.includes(`${nf(REF_TOTALS.zones)} zones`), html.slice(0, 600));
+  assert.ok(html.includes(`${REF_TOTALS.groups} groupes d'usage`));
+  const rows = [...html.matchAll(/<tr><th scope="row">([^<]*)<\/th><td>[^<]*<\/td><td class="aq-num">([\d\s]+)<\/td><\/tr>/g)];
+  assert.equal(rows.length, REF_TOTALS.groups);
+  assert.equal(rows.reduce((n, m) => n + Number(m[2].replace(/\s/g, "")), 0), REF_TOTALS.zones);
+  assert.ok(rows.some((m) => m[1] === "RES"));
+  assert.ok(html.includes(ZONAGE_ATTRIBUTION));
+  assert.doesNotMatch(html, /À venir|NaN|undefined/);
+});
+
+test("résumé sans JavaScript de l'Évaluation : valeur totale, unités, répartition par utilisation, attribution, rôle caviardé", () => {
+  const html = renderRefSummary("Evaluation");
+  const nf = (n: number) => n.toLocaleString("fr-CA");
+  assert.ok(html.includes(moneyShort(REF_TOTALS.valueTotal)));
+  assert.ok(html.includes(`${nf(REF_TOTALS.units)} unités`));
+  assert.match(html, /<th scope="row">1 · Résidentiel<\/th>/);
+  assert.match(html, /<th scope="row">5 · Commercial<\/th>/);
+  assert.ok(html.includes(ROLE_ATTRIBUTION));
+  assert.match(html, /Rôle caviardé/);
+  assert.doesNotMatch(html, /À venir|NaN|undefined/);
+});
+
+test("À propos : attributions du zonage et du rôle (P4)", () => {
+  assert.equal(ZONAGE_ATTRIBUTION, "Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0");
+  assert.equal(ROLE_ATTRIBUTION, "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, CC-BY 4.0");
 });
 
 test("À propos : phrase « non officielle » mot pour mot, quatre attributions, sources avec licence et lien", () => {

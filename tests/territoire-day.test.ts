@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionsUpTo, atHour, dayEndOf, dayEvents, dayStartOf, DAY_TIMES, isLot1Event, nextEvents, type EnvAction } from "../src/lib/territoire/day";
-import { ENVS } from "../src/lib/territoire/envs";
+import { actionsUpTo, atHour, dayEndOf, dayEvents, dayStartOf, DAY_TIMES, nextEvents, type EnvAction } from "../src/lib/territoire/day";
+import { ENV_IDS, ENVS } from "../src/lib/territoire/envs";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 
 const H = 3_600_000;
@@ -51,9 +51,10 @@ test("nextEvents : prochains événements dans l'ordre", () => {
   assert.equal(nextEvents(atHour(d, "08:00"), 2)[1].env, "aqueduc");
 });
 
-test("ENVS : cinq environnements, trois actifs (lot 1)", () => {
+test("ENVS : cinq environnements, tous actifs, sans notion de lot", () => {
   assert.deepEqual(Object.keys(ENVS), ["aqueduc", "deneigement", "collecte", "zonage", "evaluation"]);
-  assert.deepEqual(Object.entries(ENVS).filter(([, e]) => e.lot === 1).map(([k]) => k), ["aqueduc", "deneigement", "collecte"]);
+  assert.deepEqual(ENV_IDS, Object.keys(ENVS));
+  for (const id of ENV_IDS) assert.ok(!("lot" in ENVS[id]), id);
 });
 
 test("dayEndOf : minuit suivant, journée de 24 h, 23 h ou 25 h", () => {
@@ -76,14 +77,7 @@ test("dayEvents : les événements scénarisés de la journée, dans l'ordre, à
   assert.equal(dayEvents(fall).at(-1)!.at - fall, 24 * H);
 });
 
-test("isLot1Event : le début de la collecte (7 h) est un événement d'un environnement actif, sur l'accueil et la frise", () => {
-  const all = dayEvents(SCENARIO_DAY);
-  assert.ok(all.some((e) => e.id === "collecteStart" && e.env === "collecte"));
-  const lot1 = dayEvents(SCENARIO_DAY, isLot1Event);
-  assert.equal(lot1.length, all.length);
-  assert.ok(lot1.some((e) => e.env === "collecte" && e.time === "07:00"));
+test("dayEvents : le début de la collecte (7 h) est sur l'accueil et la frise", () => {
+  assert.ok(dayEvents(SCENARIO_DAY).some((e) => e.id === "collecteStart" && e.env === "collecte"));
   assert.equal(nextEvents(atHour(SCENARIO_DAY, "06:30"), 1)[0].id, "collecteStart");
-  assert.equal(nextEvents(atHour(SCENARIO_DAY, "06:30"), 1, isLot1Event)[0].id, "collecteStart");
-  // un environnement « À venir » n'aurait pas ses événements montrés
-  assert.equal(isLot1Event({ env: "zonage" }), false);
 });

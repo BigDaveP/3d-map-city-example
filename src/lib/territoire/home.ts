@@ -6,16 +6,18 @@
  * (pas des noms de jours ou de mois d'Intl), donc serveur et navigateur écrivent la même chose.
  */
 import { dayIncident } from "../aqueduc/scenario";
+import { moneyShort } from "../evaluation/aggregate";
 import { lateAt, toursOn } from "../collecte/alerts";
 import { snowSlowZones, type ResumeData } from "../collecte/resume";
 import { allAlerts, deneigementAlerts, summarize, type Alert, type Severity } from "./alerts";
-import { actionsUpTo, atHour, dayEndOf, dayStartOf, DAY_TIMES, hourLabel, isLot1Event, nextEvents, TZ, type DayEvent, type EnvAction } from "./day";
-import { ENVS, type EnvFocus, type EnvId } from "./envs";
+import { actionsUpTo, atHour, dayEndOf, dayStartOf, DAY_TIMES, hourLabel, nextEvents, TZ, type DayEvent, type EnvAction } from "./day";
+import { ENV_IDS, ENVS, type EnvFocus, type EnvId } from "./envs";
 import type { Forecast } from "./meteo";
 import { banDecision, operationDayOf, snowPlan, snowSource, type SnowSource } from "./neige";
+import { REF_TOTALS } from "./refTotals";
 
 export type Mode = "classic" | "hic";
-/** Ton d'une ligne d'état : les trois gravités, plus « normal » et « inactif » (lot 2b). */
+/** Ton d'une ligne d'état : les trois gravités, plus « normal » et « inactif » (données en chargement ou indisponibles). */
 export type Tone = Severity | "ok" | "off";
 export interface EnvStatus {
   tone: Tone;
@@ -120,6 +122,18 @@ export function collecteStatus(t: number, actions: readonly EnvAction[], resume:
   return { tone: "ok", text: "Tournées du jour terminées (simulé)" };
 }
 
+const nf = (n: number) => n.toLocaleString("fr-CA");
+
+/** État du zonage en une ligne : zones et groupes d'usage en vigueur (`REF_TOTALS`, sans charger les zones). */
+export function zonageStatus(): EnvStatus {
+  return { tone: "ok", text: `${nf(REF_TOTALS.zones)} zones · ${REF_TOTALS.groups} groupes d'usage (en vigueur)` };
+}
+
+/** État de l'évaluation en une ligne : valeur foncière totale et unités du rôle 2026 (`REF_TOTALS`). */
+export function evaluationStatus(): EnvStatus {
+  return { tone: "ok", text: `Valeur foncière totale ${moneyShort(REF_TOTALS.valueTotal)} · ${nf(REF_TOTALS.units)} unités (rôle 2026)` };
+}
+
 /** Ce qui est réel et ce qui est simulé, en une ligne, pour la carte de l'accueil. */
 export const ENV_REALITY: Record<EnvId, string> = {
   aqueduc: "Conduites réelles · capteurs et bris simulés",
@@ -134,24 +148,25 @@ export interface HomeEnv {
   title: string;
   blurb: string;
   reality: string;
-  /** null : environnement « À venir » (lot 2b), pas de lien */
-  href: string | null;
+  /** vue 3D de l'environnement, `?mode` de l'accueil transmis */
+  href: string;
   status: EnvStatus;
 }
 
 /**
- * Les cinq environnements, dans l'ordre de `ENVS` ; seuls ceux du lot 1 ont un lien et un état.
+ * Les cinq environnements, dans l'ordre de `ENVS`, chacun avec son lien et son état.
  * `resume` : résumé de la collecte, « chargement » tant qu'il est attendu, null si son chargement a échoué.
  */
 export function homeEnvs(t: number, actions: readonly EnvAction[], source: SnowSource, resume: ResumeData | null | "chargement", mode: Mode | null = null): HomeEnv[] {
-  return (Object.keys(ENVS) as EnvId[]).map((id) => {
+  return ENV_IDS.map((id) => {
     const e = ENVS[id];
     const status: EnvStatus =
       id === "aqueduc" ? aqueducStatus(t, actions)
       : id === "deneigement" ? deneigementStatus(t, actions, source)
       : id === "collecte" ? collecteStatus(t, actions, resume)
-      : { tone: "off", text: "À venir" };
-    return { id, title: e.title, blurb: e.blurb, reality: ENV_REALITY[id], href: e.lot === 1 ? envHref(id, mode) : null, status };
+      : id === "zonage" ? zonageStatus()
+      : evaluationStatus();
+    return { id, title: e.title, blurb: e.blurb, reality: ENV_REALITY[id], href: envHref(id, mode), status };
   });
 }
 
@@ -176,13 +191,13 @@ export interface HomeSnapshot {
 const bare = (label: string) => label.replace(/\s*\([^)]*\)$/, "");
 
 /**
- * Événements à montrer dans « À venir » à l'heure t : ceux des environnements actifs, et pas « Heure
- * conseillée pour décider l'interdiction » quand une décision est déjà en vigueur pour ce soir.
+ * Événements à montrer dans « À venir » à l'heure t : tous, sauf « Heure conseillée pour décider
+ * l'interdiction » quand une décision est déjà en vigueur pour ce soir.
  */
 export function upcomingFilter(t: number, actions: readonly EnvAction[]): (e: DayEvent) => boolean {
   const op = operationDayOf(t);
   const decided = banDecision(t, actions) !== null;
-  return (e) => isLot1Event(e) && !(e.id === "decisionDeadline" && decided && operationDayOf(e.at) === op);
+  return (e) => !(e.id === "decisionDeadline" && decided && operationDayOf(e.at) === op);
 }
 
 /**

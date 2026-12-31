@@ -1,7 +1,8 @@
 /**
  * État commun à toute la ville, propre à chaque visiteur (Zustand, sans React : le hook est dans
  * `useTerritoire.ts`) : une seule horloge simulée, le mode de rendu, l'état de l'API HTML-in-Canvas,
- * les décisions du visiteur (actions datées), la prévision météo et le résumé de la collecte. Chaque environnement dérive son
+ * les décisions du visiteur (actions datées), la prévision météo, le résumé de la collecte et le lieu
+ * sélectionné (adresse ou zone), gardé d'un environnement à l'autre. Chaque environnement dérive son
  * état de l'heure simulée et des actions déjà posées à cette heure (`actionsUpTo`) : reculer
  * l'horloge défait donc les décisions prises plus tard, sans les oublier.
  */
@@ -19,6 +20,18 @@ export type Speed = 1 | 60;
  * le module de l'environnement le sélectionne, y amène la caméra, puis l'efface.
  */
 export type Focus = EnvFocus | null;
+/**
+ * Lieu sélectionné dans le Zonage ou l'Évaluation (adresse, unité ou zone), gardé d'un environnement à
+ * l'autre (spec 5.4) : le Zonage y retrouve la zone, l'Évaluation l'unité. `mat` : matricule de
+ * l'unité (null pour une zone seule) ; `zone` : code de la zone qui la contient (null hors zone) ;
+ * `at` : [lng, lat] ; `label` : adresse ou code affiché.
+ */
+export interface Place {
+  mat: string | null;
+  zone: string | null;
+  at: [number, number];
+  label: string;
+}
 /** Action sans son heure, genre par genre (`Omit` distribué sur l'union). */
 export type ActionInput = EnvAction extends infer A ? (A extends EnvAction ? Omit<A, "at"> : never) : never;
 
@@ -43,6 +56,8 @@ export interface TerritoireState {
    */
   resume: ResumeData | null | "chargement";
   focus: Focus;
+  /** lieu sélectionné, gardé quand on change d'environnement ; null sans sélection */
+  place: Place | null;
 }
 
 const initial = (): TerritoireState => {
@@ -59,6 +74,7 @@ const initial = (): TerritoireState => {
     forecastAt: 0,
     resume: "chargement",
     focus: null,
+    place: null,
   };
 };
 
@@ -118,6 +134,11 @@ export function hicActive() {
 
 export function setFocus(focus: Focus) {
   territoireStore.setState({ focus });
+}
+
+/** Lieu sélectionné (adresse, unité ou zone), ou null pour l'effacer. */
+export function setPlace(place: Place | null) {
+  territoireStore.setState({ place });
 }
 
 /** La prévision lue est rafraîchie au-delà de 10 minutes (le serveur la garde 30 minutes). */

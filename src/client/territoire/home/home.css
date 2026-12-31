@@ -103,15 +103,12 @@ html:has(.tr-home) body {
 .tr-envcards-credit { margin: 12px 0 0; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
 .tr-envcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
 .tr-envcard { position: relative; grid-column: span 1; display: flex; flex-direction: column; overflow: hidden; background: var(--tr-surface); border: 1px solid var(--tr-line); border-radius: var(--r-lg); box-shadow: var(--shadow-1); transition: border-color var(--tr-fast) var(--tr-ease); }
-.tr-envcard[data-soon] { background: var(--tr-surface-2); box-shadow: none; }
-.tr-envcard:not([data-soon]):hover { border-color: var(--tr-line-strong); }
-.tr-envcard:not([data-soon]):focus-within { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
+.tr-envcard:hover { border-color: var(--tr-line-strong); }
+.tr-envcard:focus-within { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
 .tr-envcard-fig { margin: 0; }
 .tr-envcard-fig img { display: block; width: 100%; height: auto; aspect-ratio: 1152 / 480; object-fit: cover; background: var(--tr-map-bg); border-bottom: 1px solid var(--tr-line); }
-.tr-envcard[data-soon] .tr-envcard-fig img { aspect-ratio: 1152 / 400; opacity: 0.85; }
 .tr-envcard-cap { padding: 8px 20px 0; font: var(--tr-text-xs) var(--tr-font); font-variant-numeric: tabular-nums; color: var(--tr-ink-2); }
 .tr-envcard-b { display: grid; gap: 4px; padding: 12px 20px 20px; }
-.tr-envcard[data-soon] .tr-envcard-b { padding: 12px 16px 16px; }
 .tr-envcard-t { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: var(--tr-text-lg); font-weight: 600; }
 .tr-envcard-t .tr-icon,
 .tr-envcard-t .tr-ui-i { color: var(--tr-ink-2); }
@@ -120,10 +117,7 @@ html:has(.tr-home) body {
 /* lien étiré : toute la carte est cliquable, un seul arrêt de tabulation */
 .tr-envcard-link::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
 .tr-envcard-link:focus-visible { outline: none; }
-.tr-envcard-d,
 .tr-envcard-r { margin: 0; font-size: var(--tr-text-sm); color: var(--tr-ink-2); }
-.tr-envcard[data-soon] .tr-envcard-t { font-size: var(--tr-text-md); color: var(--tr-ink-2); }
-.tr-envcard[data-soon] .tr-soon { margin-left: auto; background: var(--tr-surface); }
 
 /* état en une ligne : pastille de la gravité ou de l'état */
 .tr-status { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: var(--tr-text-md); font-weight: 500; line-height: 1.4; }
@@ -160,7 +154,6 @@ html:has(.tr-home) body {
 .tr-table thead th { font-size: var(--tr-text-xs); font-weight: 500; color: var(--tr-ink-2); background: var(--tr-surface-2); }
 .tr-table th[scope="row"] { font-weight: 500; min-width: 172px; }
 .tr-table th[scope="row"] small { display: block; margin-top: 4px; font-weight: 400; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
-.tr-table th[scope="row"] .tr-soon { margin-top: 4px; }
 .tr-env-name { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; }
 .tr-env-name .tr-icon { color: var(--tr-ink-2); }
 .tr-attrib-list { display: grid; gap: 4px; margin: 0; padding: 12px 16px 12px 32px; border-radius: var(--r-md); background: var(--tr-surface-2); font-size: var(--tr-text-sm); }
@@ -174,8 +167,6 @@ html:has(.tr-home) body {
 @media (max-width: 960px) {
   .tr-home-top { grid-template-columns: 1fr; }
   .tr-envcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tr-envcard,
-  .tr-envcard[data-soon] { grid-column: span 1; }
 }
 @media (max-width: 720px) {
   .tr-home-main { padding: 24px 16px 32px; }

@@ -6,8 +6,8 @@ import { collecteAlerts, crewOf, forgottenLabel, forgottenOpen, gapLabel, lateMi
 import { COSTS } from "../src/lib/collecte/costs";
 import { daySetOf, snowSlowZones, weekSlot, type ResumeData } from "../src/lib/collecte/resume";
 import { allAlerts } from "../src/lib/territoire/alerts";
-import { atHour, dayEvents, isLot1Event, type EnvAction } from "../src/lib/territoire/day";
-import { ENVS, LOT1_ENVS } from "../src/lib/territoire/envs";
+import { atHour, dayEvents, type EnvAction } from "../src/lib/territoire/day";
+import { ENV_IDS } from "../src/lib/territoire/envs";
 import { collecteStatus, homeSnapshot } from "../src/lib/territoire/home";
 import type { SnowSource } from "../src/lib/territoire/neige";
 
@@ -273,10 +273,9 @@ test("accueil : la Collecte est active, avec son lien et son état ; ses alertes
   assert.ok(snap.summary.attention >= 1);
 });
 
-test("environnement actif : Collecte au lot 1, repère de 7 h sur la frise et dans « À venir »", () => {
-  assert.equal(ENVS.collecte.lot, 1);
-  assert.deepEqual(LOT1_ENVS, ["aqueduc", "deneigement", "collecte"]);
-  assert.ok(dayEvents(SCENARIO_DAY, isLot1Event).some((e) => e.env === "collecte" && e.time === "07:00"));
+test("environnements actifs : les cinq, dont la Collecte ; repère de 7 h sur la frise et dans « À venir »", () => {
+  assert.deepEqual(ENV_IDS, ["aqueduc", "deneigement", "collecte", "zonage", "evaluation"]);
+  assert.ok(dayEvents(SCENARIO_DAY).some((e) => e.env === "collecte" && e.time === "07:00"));
   assert.equal(homeSnapshot(at("06:30"), [], null, resume).next[0].label, "Début de la collecte");
 });
 

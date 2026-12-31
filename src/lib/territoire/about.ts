@@ -17,6 +17,11 @@ export const NON_OFFICIAL =
 export const ZONES_ATTRIBUTION = "Zones de stationnement de nuit : Ville de Trois-Rivières, Données Québec, CC-BY 4.0";
 export const BASEMAP_ATTRIBUTION = "Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap";
 
+/** Zonage de la Ville (Zonage, résumé sans JavaScript, « À propos »). */
+export const ZONAGE_ATTRIBUTION = "Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0";
+/** Rôle d'évaluation foncière 2026 du MAMH (Évaluation, recherche, résumé sans JavaScript). */
+export const ROLE_ATTRIBUTION = "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, CC-BY 4.0";
+
 /**
  * Crédits des vignettes de l'accueil : ce sont de vraies captures du fond de carte, des conduites, des
  * zones de stationnement de nuit et des rues de la collecte (avec ses camions simulés), donc leurs

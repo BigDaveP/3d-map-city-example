@@ -1,19 +1,17 @@
 "use client";
 /**
  * Sélecteur d'environnement à vignettes (références komoot et Apple Plans) : un bouton-vignette en
- * bas à gauche de la carte ouvre une fenêtre avec les cinq environnements. Ceux du lot 2 sont
- * marqués « À venir » et inactifs. Navigation côté client (`router.push`, sans rechargement : la
- * carte reste). Clavier : flèches entre les vignettes, Début / Fin, Échap pour refermer.
+ * bas à gauche de la carte ouvre une fenêtre avec les cinq environnements, tous actifs. Navigation
+ * côté client (`router.push`, sans rechargement : la carte reste). Clavier : flèches entre les
+ * vignettes, Début / Fin, Échap pour refermer.
  */
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { ENVS, type EnvId } from "@/lib/territoire/envs";
+import { ENV_IDS as IDS, ENVS, type EnvId } from "@/lib/territoire/envs";
 import { THUMBS } from "@/lib/territoire/thumbs";
 import { UiIcon } from "./EnvIcon";
 
-const IDS = Object.keys(ENVS) as EnvId[];
-
-/** Vignette : capture de la vue de l'environnement (désaturée pour ceux du lot 2), décorative ici. */
+/** Vignette : capture de la vue de l'environnement, décorative ici. */
 function Thumb({ env }: { env: EnvId }) {
   return (
     <span className="tr-thumb" data-env={env} aria-hidden="true">
@@ -44,7 +42,6 @@ export function EnvSwitcher({ current }: { current: EnvId | null }) {
     opener.current?.focus();
   };
   const choose = (id: EnvId) => {
-    if (ENVS[id].lot !== 1) return;
     setOpen(false);
     if (id !== current) router.push(`/carte/${id}${location.search}`, { scroll: false });
     opener.current?.focus();
@@ -90,7 +87,6 @@ export function EnvSwitcher({ current }: { current: EnvId | null }) {
           <ul>
             {IDS.map((id, i) => {
               const e = ENVS[id];
-              const soon = e.lot !== 1;
               return (
                 <li key={id}>
                   <button
@@ -98,14 +94,12 @@ export function EnvSwitcher({ current }: { current: EnvId | null }) {
                     type="button"
                     className="tr-env"
                     aria-current={id === current ? "page" : undefined}
-                    aria-disabled={soon || undefined}
                     aria-describedby={`${popId}-${id}`}
                     onClick={() => choose(id)}
                   >
                     <Thumb env={id} />
                     <span className="tr-env-t">
                       <b>{e.title}</b>
-                      {soon && <span className="tr-soon">À venir</span>}
                     </span>
                     <span id={`${popId}-${id}`} className="tr-env-d">
                       {e.blurb}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import "@/client/territoire/home/home.css";
 import { BrandMark, EnvIcon, UiIcon } from "@/client/territoire/shell/EnvIcon";
 import { ATTRIBUTIONS, COLLECTE_ATTRIBUTIONS, COLLECTE_CONSTANTS, COLLECTE_SIMULATED, DEMO_CONSTANTS, NON_OFFICIAL, REALITY, SOURCES, TRY_IT } from "@/lib/territoire/about";
-import { ENVS, type EnvId } from "@/lib/territoire/envs";
+import { ENV_IDS, ENVS } from "@/lib/territoire/envs";
 
 export const metadata: Metadata = {
   title: "À propos · Territoire · Trois-Rivières (démo non officielle)",
@@ -104,14 +104,13 @@ export default function AboutPage() {
                 </tr>
               </thead>
               <tbody>
-                {(Object.keys(ENVS) as EnvId[]).map((id) => (
+                {ENV_IDS.map((id) => (
                   <tr key={id} data-env={id}>
                     <th scope="row">
                       <span className="tr-env-name">
                         <EnvIcon env={id} size={15} />
                         {ENVS[id].title}
                       </span>
-                      {ENVS[id].lot !== 1 && <span className="tr-soon">À venir</span>}
                     </th>
                     <td>{REALITY[id].real}</td>
                     <td>{REALITY[id].simulated}</td>
