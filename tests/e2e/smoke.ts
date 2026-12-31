@@ -128,7 +128,10 @@ async function ssrWithoutJs(b: Browser) {
   check("titre de la page", (await p.title()).includes("Aqueduc"), await p.title());
   check("titre et résumé : « Réseau d'eau potable de Trois-Rivières »", (await p.locator("h1").innerText()).includes("Réseau d'eau potable"));
   check("secteurs listés avec statut", (await p.locator(".aq-table tbody tr").count()) === 10);
-  check("liens ordinaires : Déneigement et « À propos »", (await p.locator('nav a[href="/carte/deneigement"]').count()) === 1 && (await p.locator('nav a[href="/a-propos"]').count()) === 1);
+  check(
+    "liens ordinaires : Déneigement, Collecte, Zonage, Évaluation et « À propos »",
+    (await Promise.all(["/carte/deneigement", "/carte/collecte", "/carte/zonage", "/carte/evaluation", "/a-propos"].map((h) => p.locator(`nav a[href="${h}"]`).count()))).every((n) => n === 1),
+  );
   const dn = await p.goto(`${BASE}/carte/deneigement`);
   const dnText = await p.locator("body").innerText();
   check("/carte/deneigement sans JavaScript : 200, titre et résumé", dn?.status() === 200 && (await p.locator("h1").innerText()).includes("Déneigement") && /Zones de stationnement de nuit/.test(dnText), String(dn?.status()));
@@ -160,25 +163,65 @@ async function ssrWithoutJs(b: Browser) {
     fg = await forgottenSame();
   }
   check("/carte/collecte sans JavaScript : bacs oubliés signalés = comptes de l'alerte du jour de l'accueil (bacs et tournées, pas le nombre d'alertes)", fg.ok, `résumé « ${fg.row} », accueil « ${fg.title} »`);
+
+  // Zonage et Évaluation : résumés lisibles sans JavaScript, avec leurs attributions
+  const zn = await p.goto(`${BASE}/carte/zonage`);
+  const znText = await p.locator("body").innerText();
+  const znRows = await p.locator(".aq-table tbody tr").count();
+  check(
+    "/carte/zonage sans JavaScript : 200, titre, 1 665 zones et 25 groupes d'usage (tableau), « la grille … fait foi », attribution du zonage",
+    zn?.status() === 200 &&
+      (await p.locator("h1").innerText()).includes("Zonage") &&
+      /1\s665\s+zones/.test(znText) &&
+      znRows === 25 &&
+      znText.includes("fait foi") &&
+      znText.includes("Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"),
+    `${zn?.status()} ${znRows} groupes`,
+  );
+  const ev = await p.goto(`${BASE}/carte/evaluation`);
+  const evText = await p.locator("body").innerText();
+  check(
+    "/carte/evaluation sans JavaScript : 200, titre, 52 147 unités et valeur totale, « Rôle caviardé », répartition CUBF, attribution du rôle (MAMH)",
+    ev?.status() === 200 &&
+      (await p.locator("h1").innerText()).includes("Évaluation foncière") &&
+      /52\s147\s+unités/.test(evText) &&
+      /Valeur foncière totale\s+[\d,\s]+\s?G\$/.test(evText) &&
+      evText.includes("Rôle caviardé") &&
+      evText.includes("Résidentiel") &&
+      evText.includes("Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, CC-BY 4.0") &&
+      !/NaN|undefined/.test(evText),
+    `${ev?.status()} ${evText.slice(0, 160).replace(/\n/g, " | ")}`,
+  );
   await ctx.close();
 }
 
-/** Routes : `/` est l'accueil (?mode transmis aux liens des vues 3D), un environnement inconnu répond 404, un environnement « À venir » renvoie à `/`. */
+/**
+ * Routes : `/` est l'accueil (?mode transmis aux liens des cinq vues 3D), un environnement inconnu
+ * répond 404, les cinq environnements répondent 200 (rendus à la demande : la mise en page racine est
+ * dynamique) ; les données de référence (zonage, rôle, rinçage) se gardent un jour en cache.
+ */
 async function routes() {
   console.log("\n== routes");
   const root = await fetch(`${BASE}/?mode=hic`, { redirect: "manual" });
   const html = await root.text();
+  const envs = ["aqueduc", "deneigement", "collecte", "zonage", "evaluation"];
   check(
-    "/ → 200 (accueil), ?mode=hic transmis aux liens des vues 3D (Aqueduc, Déneigement, Collecte)",
-    root.status === 200 && html.includes('href="/carte/aqueduc?mode=hic"') && html.includes('href="/carte/deneigement?mode=hic"') && html.includes('href="/carte/collecte?mode=hic"'),
-    String(root.status),
+    "/ → 200 (accueil), ?mode=hic transmis aux liens des cinq vues 3D",
+    root.status === 200 && envs.every((e) => html.includes(`href="/carte/${e}?mode=hic"`)),
+    `${root.status} ${envs.filter((e) => !html.includes(`href="/carte/${e}?mode=hic"`)).join(" ")}`,
   );
   const unknown = await fetch(`${BASE}/carte/inconnu`, { redirect: "manual" });
   check("/carte/inconnu → 404", unknown.status === 404, String(unknown.status));
-  const collecte = await fetch(`${BASE}/carte/collecte`, { redirect: "manual" });
-  check("/carte/collecte (environnement actif) → 200", collecte.status === 200, String(collecte.status));
-  const soon = await fetch(`${BASE}/carte/zonage`, { redirect: "manual" });
-  check("/carte/zonage (« À venir ») → redirection vers /", soon.status === 307 && soon.headers.get("location") === "/", `${soon.status} ${soon.headers.get("location")}`);
+  for (const env of ["collecte", "zonage", "evaluation"]) {
+    const res = await fetch(`${BASE}/carte/${env}`, { redirect: "manual" });
+    check(`/carte/${env} (environnement actif) → 200, sans redirection`, res.status === 200 && !res.headers.get("location"), `${res.status} ${res.headers.get("location") ?? ""}`);
+  }
+  for (const api of ["/api/zonage/zones", "/api/zonage/construit", "/api/evaluation/unites", "/api/evaluation/recherche", "/api/aqueduc/rincage"]) {
+    const res = await fetch(`${BASE}${api}`);
+    const cache = res.headers.get("cache-control") ?? "";
+    const json = await res.json().then(() => true).catch(() => false);
+    check(`${api} → 200, JSON, cache-control « max-age=86400 »`, res.status === 200 && json && /(^|[\s,])max-age=86400(,|$)/.test(cache), `${res.status} « ${cache} »`);
+  }
   const resume = await fetch(`${BASE}/api/collecte/resume`);
   const body = (await resume.json().catch(() => null)) as { daySets?: unknown[] } | null;
   check("/api/collecte/resume → 200, résumé des 15 jeux de secteurs", resume.status === 200 && body?.daySets?.length === 15, `${resume.status} ${body?.daySets?.length}`);
@@ -285,10 +328,11 @@ async function sceneState(p: Page) {
 /**
  * Scène persistante : passer de l'aqueduc au déneigement par le sélecteur (clic) change l'URL sans
  * recharger la page, garde la même carte et le même canvas, et démonte l'aqueduc sans fuite ; le
- * retour remonte ses couches et ses surfaces.
+ * retour remonte ses couches et ses surfaces. Les cinq environnements sont actifs : Zonage →
+ * Évaluation → Aqueduc au sélecteur ne laisse aucune couche zn-* ou ev-*, ni surface d'un autre.
  */
 async function envSwitch(b: Browser) {
-  console.log(`\n== ${AQ}?mode=hic → Déneigement → Aqueduc (sélecteur, scène persistante)`);
+  console.log(`\n== ${AQ}?mode=hic → Déneigement → Aqueduc → Zonage → Évaluation → Aqueduc (sélecteur, scène persistante)`);
   const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
   // flux SSE ouverts (window.__openStreams) : le démontage de l'aqueduc doit les fermer
   await ctx.addInitScript(`{
@@ -321,15 +365,15 @@ async function envSwitch(b: Browser) {
   const before = await sceneState(p);
   check("aqueduc monté : couches aq-pipes et surfaces dans le canvas", before.pipes && before.hicLayer && before.surfaces > 0 && before.aqueducApi, `${before.aqLayers.length} couches, ${before.surfaces} surfaces`);
 
-  // sélecteur : fenêtre des 5 environnements, Zonage et Évaluation « À venir » et inactifs ; clavier
+  // sélecteur : fenêtre des 5 environnements, tous actifs ; clavier
   const opener = p.locator(".tr-switcher-btn");
   await opener.click();
   const dlg = p.getByRole("dialog", { name: "Changer d'environnement" });
   await dlg.waitFor({ timeout: 5_000 }).catch(() => {});
   const items = await dlg.locator(".tr-env").evaluateAll((els) => els.map((e) => ({ t: e.querySelector("b")?.textContent ?? "", off: e.getAttribute("aria-disabled") === "true", soon: e.textContent?.includes("À venir") ?? false, cur: e.getAttribute("aria-current") })));
   check(
-    "sélecteur : 5 environnements, Aqueduc courant, Collecte active, Zonage et Évaluation « À venir » et inactifs",
-    items.length === 5 && items[0].cur === "page" && items.filter((i) => i.off && i.soon).map((i) => i.t).join(" ") === "Zonage Évaluation foncière" && !items[1].off && !items[2].off && !items[2].soon,
+    "sélecteur : 5 environnements dans l'ordre, Aqueduc courant, tous actifs (aucun « À venir »)",
+    items.map((i) => i.t).join("|") === "Aqueduc|Déneigement|Collecte|Zonage|Évaluation foncière" && items[0].cur === "page" && items.every((i) => !i.off && !i.soon),
     JSON.stringify(items),
   );
   if (process.env.SHOT_SWITCHER) {
@@ -342,13 +386,8 @@ async function envSwitch(b: Browser) {
   check("flèche bas : focus sur Déneigement", (await p.evaluate(() => document.activeElement?.querySelector("b")?.textContent)) === "Déneigement");
   await p.keyboard.press("Escape");
   check("Échap : fenêtre refermée, focus rendu au bouton", (await dlg.count()) === 0 && (await p.evaluate(() => !!document.activeElement?.classList.contains("tr-switcher-btn"))));
-  // un environnement « À venir » ne mène nulle part
-  await opener.click();
-  await dlg.getByRole("button", { name: /Zonage/ }).click({ force: true });
-  check("clic sur « Zonage » (À venir) : l'URL ne change pas", new URL(p.url()).pathname === AQ, p.url());
-
   // vers le déneigement, au clic
-  if ((await dlg.count()) === 0) await opener.click();
+  await opener.click();
   await dlg.getByRole("button", { name: /Déneigement/ }).click();
   const moved = await p.waitForURL("**/carte/deneigement**", { timeout: 10_000 }).then(() => true).catch(() => false);
   await p.waitForFunction(() => (window as any).__territoire.env === "deneigement", null, { timeout: 10_000 }).catch(() => {});
@@ -396,6 +435,54 @@ async function envSwitch(b: Browser) {
   const found = await p.locator("[data-testid=inspector]").innerText({ timeout: 15_000 }).catch(() => "");
   const sel = await p.evaluate(() => ({ sel: (window as any).__aqueduc?.store.getState().selection, focus: (window as any).__territoire.store.getState().focus, same: (window as any).__territoire.map === (window as any).__mapRef }));
   check("→ /carte/aqueduc, même carte, fiche du capteur P-01 ouverte, focus consommé", new URL(p.url()).pathname === AQ && sel.same && found.includes("P-01") && sel.sel?.id === "P-01" && sel.focus === null, `${p.url()} ${JSON.stringify(sel)}`);
+
+  // Zonage → Évaluation → Aqueduc au sélecteur : chaque clic mène à sa vue (URL, module monté, sans
+  // rechargement) ; au retour, rien du Zonage ni de l'Évaluation ne reste
+  const viaSwitcher = async (name: RegExp, path: string, ready: string) => {
+    await opener.click();
+    await dlg.getByRole("button", { name }).click();
+    const url = await p.waitForURL(`**${path}**`, { timeout: 10_000 }).then(() => true).catch(() => false);
+    const mounted = await p.waitForFunction(ready, null, { timeout: 45_000 }).then(() => true).catch(() => false);
+    const st = await sceneState(p);
+    return { url: url && new URL(p.url()).pathname === path, mounted, st };
+  };
+  const zn = await viaSwitcher(/Zonage/, "/carte/zonage", "!!(window.__territoire.zonage && window.__territoire.map.getLayer('zn-fill'))");
+  check(
+    "clic sur « Zonage » : URL /carte/zonage, Zonage monté (zn-fill, pilotage), même carte, sans rechargement, aqueduc démonté",
+    zn.url && zn.mounted && zn.st.sameMap && zn.st.sameCanvas && zn.st.noReload && zn.st.env === "zonage" && zn.st.aqLayers.length === 0 && !zn.st.aqueducApi,
+    JSON.stringify({ url: p.url(), mounted: zn.mounted, env: zn.st.env, aq: zn.st.aqLayers.length }),
+  );
+  const ev = await viaSwitcher(/Évaluation/, "/carte/evaluation", "!!(window.__territoire.evaluation && window.__territoire.map.getLayer('ev-units'))");
+  const evLeft = await p.evaluate(() => (window as any).__territoire.map.getStyle().layers.filter((l: { id: string }) => l.id.startsWith("zn-")).length);
+  check(
+    "clic sur « Évaluation foncière » : URL /carte/evaluation, Évaluation montée (ev-units, pilotage), même carte, sans rechargement, aucune couche zn-*",
+    ev.url && ev.mounted && ev.st.sameMap && ev.st.noReload && ev.st.env === "evaluation" && evLeft === 0 && !ev.st.panelKeys.some((k) => k.startsWith("zn:")),
+    JSON.stringify({ url: p.url(), mounted: ev.mounted, env: ev.st.env, zn: evLeft }),
+  );
+  const aq = await viaSwitcher(/Aqueduc/, AQ, "!!(window.__aqueduc && window.__territoire.map.getLayer('aq-pipes'))");
+  await p
+    .waitForFunction(() => [...((window as any).__hicMap?.layer?.panels.keys() ?? [])].some((k: string) => k.startsWith("sector:")), null, { timeout: 20_000 })
+    .catch(() => {});
+  const rest = await p.evaluate(() => {
+    const w = window as any;
+    const style = w.__territoire.map.getStyle();
+    const L = w.__hicMap?.layer;
+    // surfaces de l'aqueduc (SURFACE_SIZE de scene/marks.ts) : toute autre clé vient d'un autre environnement
+    const own = ["sector", "incident", "sensor", "cut", "crew", "valve", "hydrant"];
+    const keys = [...(L ? L.panels.keys() : []), ...[...document.querySelectorAll<HTMLElement>("[data-panel]")].map((e) => e.dataset.panel ?? "")] as string[];
+    return {
+      layers: style.layers.map((l: { id: string }) => l.id).filter((id: string) => /^(zn|ev|dn|cl)-/.test(id)),
+      sources: Object.keys(style.sources).filter((k) => /^(zn|ev|dn|cl)-/.test(k)),
+      foreign: [...new Set(keys.filter((k) => !own.includes(k.slice(0, k.indexOf(":")))))],
+      markers: document.querySelectorAll(".zn-pin, .zn-flat, .ev-pin").length,
+      apis: ["zonage", "evaluation", "snow"].filter((k) => !!w.__territoire[k]),
+    };
+  });
+  check(
+    "retour à l'Aqueduc (après Zonage → Évaluation) : aucune couche ni source zn-* ou ev-*, aucune surface ni marqueur d'un autre environnement, pilotages retirés ; l'aqueduc revenu",
+    aq.url && aq.mounted && aq.st.pipes && aq.st.sameMap && aq.st.noReload && rest.layers.length === 0 && rest.sources.length === 0 && rest.foreign.length === 0 && rest.markers === 0 && rest.apis.length === 0,
+    JSON.stringify(rest),
+  );
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
 }
@@ -1096,13 +1183,13 @@ async function homeWithoutJs(b: Browser) {
   check("au moins une alerte, ou « Aucune alerte »", alerts > 0 || text.includes("Aucune alerte"), `${alerts} alerte(s)`);
   const cards = await p.locator(".tr-envcard").evaluateAll((els) => els.map((e) => ({ env: e.getAttribute("data-env"), href: e.querySelector("a")?.getAttribute("href") ?? null })));
   check(
-    "5 environnements dans l'ordre ; Aqueduc, Déneigement et Collecte mènent à leur vue",
+    "5 environnements dans l'ordre, chacun un lien vers sa vue (Zonage et Évaluation compris)",
     JSON.stringify(cards) === JSON.stringify([
       { env: "aqueduc", href: "/carte/aqueduc" },
       { env: "deneigement", href: "/carte/deneigement" },
       { env: "collecte", href: "/carte/collecte" },
-      { env: "zonage", href: null },
-      { env: "evaluation", href: null },
+      { env: "zonage", href: "/carte/zonage" },
+      { env: "evaluation", href: "/carte/evaluation" },
     ]),
     JSON.stringify(cards),
   );
@@ -2936,6 +3023,9 @@ async function stackedUnits(): Promise<{ mats: string[]; at: [number, number] }>
   return { mats: best.map((i) => d.mat[i]), at: [d.x[best[0]] / 1e6, d.y[best[0]] / 1e6] };
 }
 
+/** Secteur dessiné par `evaluation` dans chaque mode : polygone et nombres de sector(), comparés d'un mode à l'autre. */
+const evSectorDrawn: Partial<Record<"hic" | "classic", { ring: [number, number][]; sector: { units: number; total: number; revenue: number } | null }>> = {};
+
 /**
  * Évaluation foncière (`ONLY=evaluation`), dans un mode : unités colorées au zoom de la ville et
  * bascule de coloration ; fiche d'une unité, « N unités à ce point » et ‹ › (la valeur posée dans la
@@ -3099,6 +3189,8 @@ async function evaluation(b: Browser, mode: "hic" | "classic") {
       drawing: w.__territoire.evaluation.drawing(),
       sector: w.__territoire.evaluation.sector(),
       ring: data?.geometry?.coordinates?.[0]?.length ?? 0,
+      coords: (data?.geometry?.coordinates?.[0] ?? []) as [number, number][],
+      card: document.querySelector('[data-panel="ev-sector"], .ev-pin .ev-sector')?.textContent ?? "",
       zoom: map.getZoom(),
       draft: style.layers.filter((l: any) => l.id.startsWith("ev-draft")).length,
       revenue: document.querySelector('[data-testid="ev-revenue"]')?.textContent ?? "",
@@ -3109,8 +3201,26 @@ async function evaluation(b: Browser, mode: "hic" | "classic") {
   check(
     `« Dessiner un secteur », 4 clics et un double-clic : secteur à 4 sommets (aucun en double), ${drawn.sector?.units ?? 0} unités, recettes « taux de démo », ${mode === "hic" ? "ev-sector capturé" : "marqueur du bilan"}, plus de brouillon, pas de zoom`,
     drawingOn && !drawn.drawing && drawn.ring === 5 && (drawn.sector?.units ?? 0) > 0 && drawn.sector!.revenue > 0 && drawn.revenue.includes("Recettes foncières estimées") && drawn.revenue.includes("taux de démo, sans catégories d'immeubles ni exemptions") && drawn.draft === 0 && Math.abs(drawn.zoom - 17.5) < 0.01 && sectorShown,
-    JSON.stringify(drawn),
+    JSON.stringify({ ...drawn, coords: undefined, card: undefined }),
   );
+  // le bilan dans la scène (surface ev-sector ou marqueur DOM) dit les nombres de sector() ; le même
+  // polygone dessiné dans l'autre mode donne les mêmes nombres (modes équivalents)
+  const sec = drawn.sector;
+  check(
+    `bilan du secteur dans la scène (${mode === "hic" ? "surface ev-sector" : "marqueur DOM"}) : valeur totale et recettes de sector()`,
+    !!sec && drawn.card.includes(moneyShort(sec.total)) && drawn.card.includes(`Recettes estimées ${moneyShort(sec.revenue)}/an`),
+    `${JSON.stringify(sec)} · « ${drawn.card.slice(0, 160)} »`,
+  );
+  evSectorDrawn[mode] = { ring: drawn.coords, sector: sec };
+  const other = evSectorDrawn[mode === "hic" ? "classic" : "hic"];
+  if (other) {
+    const sameRing = other.ring.length === drawn.coords.length && other.ring.every(([x, y], i) => Math.abs(x - drawn.coords[i][0]) < 2e-6 && Math.abs(y - drawn.coords[i][1]) < 2e-6);
+    check(
+      `même polygone qu'en ${mode === "hic" ? "mode classique" : "HTML-in-Canvas"} : mêmes nombres de sector() (unités, valeur totale, recettes)`,
+      sameRing && JSON.stringify(other.sector) === JSON.stringify(sec),
+      `${mode === "hic" ? "classique" : "HTML-in-Canvas"} ${JSON.stringify(other.sector)} · ${mode === "hic" ? "HTML-in-Canvas" : "classique"} ${JSON.stringify(sec)} · polygone ${sameRing ? "identique" : "différent"}`,
+    );
+  }
   await p.waitForTimeout(mode === "hic" ? 800 : 200);
   await shot("SECTOR");
   const rate = p.locator('input[data-rate="residuel"]');
@@ -3260,6 +3370,102 @@ async function evaluation(b: Browser, mode: "hic" | "classic") {
   check("retour à l'Évaluation : l'unité du lieu gardé est sélectionnée, fiche à l'adresse choisie, aucun secteur", back.selected === "783359778800000000" && back.card.includes("140 rue Saint-Antoine") && back.sector === null, JSON.stringify({ ...back, card: back.card.slice(0, 80) }));
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
+}
+
+/**
+ * Adresse « numéro rue » de l'index de recherche (data/evaluation/recherche.json) : son unique unité,
+ * seule à son point, et la zone de l'unité ; ce que le lieu commun doit garder d'un environnement à
+ * l'autre.
+ */
+async function addressPlace(num: number, street: string): Promise<{ mat: string; zone: string; label: string } | null> {
+  const d = JSON.parse(await readFile(new URL("../../data/evaluation/recherche.json", import.meta.url), "utf8")) as { zones: string[]; streets: string[]; mat: string[]; x: number[]; y: number[]; zone: number[]; addr: [number, number, number, string][] };
+  const s = d.streets.indexOf(street);
+  const units = d.addr.filter(([, st, n, suf]) => st === s && n === num && !suf).map(([u]) => u);
+  if (units.length !== 1) return null;
+  const u = units[0];
+  const alone = d.mat.filter((_, i) => d.x[i] === d.x[u] && d.y[i] === d.y[u]).length === 1;
+  return alone ? { mat: d.mat[u], zone: d.zones[d.zone[u]], label: `${num} ${street}` } : null;
+}
+
+/**
+ * Lieu commun d'un environnement à l'autre (spec 5.4), dans les deux modes : « 564 des Forges » cherché
+ * depuis l'Aqueduc ouvre l'Évaluation sur son unité ; au Zonage, la zone de l'adresse est sélectionnée
+ * et une épingle posée ; de retour à l'Évaluation, `selected()` est son matricule ; puis au Zonage, la
+ * même zone est toujours sélectionnée.
+ */
+async function placeAcrossEnvs(b: Browser) {
+  const want = await addressPlace(564, "rue des Forges");
+  for (const mode of ["hic", "classic"] as const) {
+    console.log(`\n== ${AQ}?mode=${mode} : « 564 des Forges » cherché, puis Zonage → Évaluation → Zonage (lieu gardé)`);
+    check("index de recherche : « 564 rue des Forges », une seule unité, seule à son point", !!want, JSON.stringify(want));
+    if (!want) return;
+    const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+    const p = await ctx.newPage();
+    const errors = collectErrors(p);
+    await p.goto(`${BASE}${AQ}?mode=${mode}`);
+    await p.waitForFunction(() => (window as any).__aqueduc && (window as any).__territoire?.map.getLayer("aq-pipes"), null, { timeout: 45_000 }).catch(() => {});
+    await pin(p);
+    await p.evaluate(() => ((window as any).__noReload = true));
+    const switchTo = async (name: RegExp, path: string) => {
+      await p.locator(".tr-switcher-btn").click();
+      await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name }).click();
+      await p.waitForURL(`**${path}**`, { timeout: 10_000 }).catch(() => {});
+    };
+    const state = () =>
+      p.evaluate(() => {
+        const w = window as any;
+        return {
+          env: w.__territoire.env as string,
+          place: w.__territoire.store.getState().place as { mat?: string; zone?: string; label?: string } | null,
+          zone: (w.__territoire.zonage?.selected() ?? null) as string | null,
+          unit: (w.__territoire.evaluation?.selected() ?? null) as string | null,
+          pins: document.querySelectorAll(".zn-pin").length,
+          pinLabel: document.querySelector(".zn-pin [aria-label]")?.getAttribute("aria-label") ?? "",
+          mode: w.__territoire.store.getState().mode as string,
+          noReload: w.__noReload === true,
+        };
+      });
+
+    // depuis l'Aqueduc : l'adresse est un résultat de l'Évaluation ; la choisir y mène, sur son unité
+    await p.locator(".aq-search input").fill("564 des Forges");
+    const hit = p.locator('[role="option"]', { has: p.locator(".tr-hit-l", { hasText: /^564 rue des Forges$/ }) }).first();
+    const offered = await hit.waitFor({ timeout: 15_000 }).then(() => true).catch(() => false);
+    const hitText = offered ? (await hit.innerText()).replace(/\n/g, " ") : "";
+    await hit.click().catch(() => {});
+    await p.waitForURL("**/carte/evaluation**", { timeout: 10_000 }).catch(() => {});
+    await p.waitForFunction((m) => (window as any).__territoire.evaluation?.selected() === m, want.mat, { timeout: 45_000 }).catch(() => {});
+    const ev0 = await state();
+    check(
+      "depuis l'Aqueduc, « 564 des Forges » : résultat proposé (Évaluation foncière), choisi → /carte/evaluation, son unité sélectionnée, lieu gardé (matricule, zone, adresse choisie)",
+      offered && /Évaluation foncière/.test(hitText) && ev0.env === "evaluation" && ev0.unit === want.mat && ev0.place?.mat === want.mat && ev0.place?.zone === want.zone && ev0.place?.label === want.label && ev0.mode === mode,
+      `« ${hitText} » ${JSON.stringify(ev0)}`,
+    );
+
+    await switchTo(/Zonage/, "/carte/zonage");
+    await p.waitForFunction(() => (window as any).__territoire.zonage?.selected() && document.querySelector(".zn-pin"), null, { timeout: 45_000 }).catch(() => {});
+    const zn1 = await state();
+    check(
+      `au Zonage : la zone de l'adresse (${want.zone}) est sélectionnée, une épingle « Adresse sélectionnée : ${want.label} »`,
+      zn1.env === "zonage" && zn1.zone === want.zone && zn1.pins === 1 && zn1.pinLabel === `Adresse sélectionnée : ${want.label}` && zn1.place?.mat === want.mat,
+      JSON.stringify(zn1),
+    );
+
+    await switchTo(/Évaluation/, "/carte/evaluation");
+    await p.waitForFunction(() => (window as any).__territoire.evaluation?.selected(), null, { timeout: 45_000 }).catch(() => {});
+    const ev1 = await state();
+    check(`à l'Évaluation : selected() est le matricule de l'adresse (${want.mat})`, ev1.env === "evaluation" && ev1.unit === want.mat && ev1.place?.label === want.label, JSON.stringify(ev1));
+
+    await switchTo(/Zonage/, "/carte/zonage");
+    await p.waitForFunction(() => (window as any).__territoire.zonage?.selected() && document.querySelector(".zn-pin"), null, { timeout: 45_000 }).catch(() => {});
+    const zn2 = await state();
+    check(
+      `de retour au Zonage : la même zone (${want.zone}) toujours sélectionnée, l'épingle à l'adresse, sans rechargement`,
+      zn2.env === "zonage" && zn2.zone === want.zone && zn2.pins === 1 && zn2.place?.mat === want.mat && zn2.noReload,
+      JSON.stringify(zn2),
+    );
+    check("aucune erreur console", errors.length === 0, errors.join(" | "));
+    await ctx.close();
+  }
 }
 
 /**
@@ -3492,7 +3698,9 @@ async function rincageRun(b: Browser, mode: "hic" | "classic") {
         const pos = hic ? (w.__territoire.hic?.placementOf(crewKey) ?? null) : r && r.width ? { x: r.left + r.width / 2, y: r.bottom } : null;
         const captures: Record<string, number> = {};
         if (hic) for (const k of [crewKey, ...tags]) captures[k] = w.__territoire.hic?.captures(k) ?? 0;
-        return { crew: crew?.textContent ?? null, tags, pos: pos as { x: number; y: number } | null, captures };
+        // classique : marqueur DOM de MapLibre ; HTML-in-Canvas : surface dans le canvas
+        const host = crew ? (crew.closest(".maplibregl-marker") ? "marker" : crew.closest("canvas") ? "canvas" : "other") : null;
+        return { crew: crew?.textContent ?? null, tags, pos: pos as { x: number; y: number } | null, captures, host };
       },
       [hic, CREW] as const,
     );
@@ -3505,9 +3713,9 @@ async function rincageRun(b: Browser, mode: "hic" | "classic") {
   await p.waitForTimeout(2500);
   const first = await scene();
   check(
-    "t0 + 2 min : fiche de l'équipe « étape 1 sur N », « Déplacement », temps restant « 18 min »",
-    !!first.crew && first.crew.includes(`Équipe de rinçage · étape 1 sur ${plan.steps.length}`) && first.crew.includes("Déplacement") && first.crew.includes("18 min"),
-    first.crew ?? "aucune fiche",
+    `t0 + 2 min : fiche de l'équipe « étape 1 sur N », « Déplacement », temps restant « 18 min », ${hic ? "surface dans le canvas" : "marqueur DOM"}`,
+    !!first.crew && first.crew.includes(`Équipe de rinçage · étape 1 sur ${plan.steps.length}`) && first.crew.includes("Déplacement") && first.crew.includes("18 min") && first.host === (hic ? "canvas" : "marker"),
+    `${first.host} · ${first.crew ?? "aucune fiche"}`,
   );
   // 4 s à ×60 (4 min simulées) : le temps restant change à chaque seconde réelle, la phase passe à la
   // manœuvre à t0 + 5 min ; le contenu de la fiche suit au plus toutes les 2 s (RULES.md)
@@ -3747,6 +3955,7 @@ try {
   await step(zonage, b, "classic");
   await step(evaluation, b, "hic");
   await step(evaluation, b, "classic");
+  await step(placeAcrossEnvs, b);
   await step(rincagePlan, b, "hic");
   await step(rincagePlan, b, "classic");
   await step(rincageRun, b, "hic");
