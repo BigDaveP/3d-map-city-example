@@ -25,6 +25,8 @@
  *   unités au zoom de la ville, fiche d'une unité d'un point à plusieurs unités, secteur dessiné.
  *   SHOT_RC_PANEL_HIC / SHOT_RC_MAP_HIC / SHOT_RC_RUN_HIC (et _CLASSIC)=chemin.png : rinçage de
  *   secteur, panneau du plan (conflit avec le bris), tranche sur la carte, plan planifié en cours ;
+ *   SHOT_RR_RUN_HIC / SHOT_RR_RUN_CLASSIC=chemin.png : rinçage en cours (fiche de l'équipe,
+ *   étiquettes des vannes et du poteau, avis d'eau colorée) ;
  *   ONLY=zonage,routes : ne lance que ces fonctions (noms séparés par des virgules).
  * Chaque page de l'application a son horloge épinglée à 12:00 de la journée de référence
  * (`pin`) : les vérifications ne dépendent pas de l'heure du lancement.
@@ -3430,6 +3432,251 @@ async function rincagePlan(b: Browser, mode: "hic" | "classic") {
   await ctx.close();
 }
 
+/**
+ * Rinçage en cours (`ONLY=rincageRun`), dans un mode. Planifié à 13:20 pour 14:00 (Centre-ville, journée
+ * qui rince 13C1949) :
+ *  - à t0 + 2 min de l'étape 1, la fiche de l'équipe se déplace à l'écran (3 images échantillonnées au
+ *    moins en 4 s) ; en HTML-in-Canvas, 3 captures au plus en 4 s ;
+ *  - à t0 + 16 min : vannes fermées de l'étape, étiquettes `valve:*` et `hydrant:*` (capturées en
+ *    HTML-in-Canvas, marqueurs DOM en classique), alerte « Rinçage en cours », avis d'eau colorée ;
+ *  - à 13:59 : plus d'équipe, plan « planifié » ; de retour à t0 + 16 min, l'équipe revient ;
+ *  - récit du bris ouvert : l'alerte du rinçage le quitte et ouvre la section sur l'étape (P41) ;
+ *  - vers le Déneigement pendant le rinçage : aucune demande de redessin en 1 s, aucune couche aq-flush-* ;
+ *  - « Annuler le rinçage » : plus d'équipe, d'étiquette ni d'alerte « Rinçage en cours » ;
+ *  - section ouverte, retour par la recherche : la caméra va au résultat, pas à la tranche (P39).
+ */
+async function rincageRun(b: Browser, mode: "hic" | "classic") {
+  const hic = mode === "hic";
+  const url = `${AQ}?mode=${mode}`;
+  const shot = (name: string) => process.env[`SHOT_RR_${name}_${mode.toUpperCase()}`];
+  console.log(`\n== ${url} : rinçage en cours sur l'horloge commune`);
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}${url}`);
+  await p.waitForFunction(() => (window as any).__territoire?.rincage, null, { timeout: 45_000 });
+  await pin(p, atHour(SCENARIO_DAY, "13:20"));
+  const rc = (f: string) => p.evaluate((k) => (window as any).__territoire.rincage[k](), f);
+
+  // planifier la journée qui rince 13C1949, départ proposé (14:00)
+  await p.getByRole("button", { name: "Planifier un rinçage" }).click();
+  const form = p.getByTestId("flush-form");
+  await form.waitFor({ timeout: 30_000 });
+  const tranche = await p.evaluate(async () => {
+    const w = window as any;
+    const body = await (await fetch("/api/aqueduc/rincage")).json();
+    const c = body.campaigns.find((x: any) => x.sectorId === "centre-ville");
+    const seg = w.__aqueduc.net.segById.get("13C1949");
+    const k = c.steps.findIndex((s: any) => s.segs.includes(seg));
+    return c.tranches.findIndex(([f, t]: [number, number]) => k >= f && k < t);
+  });
+  await form.getByLabel("Journée", { exact: true }).selectOption(String(tranche));
+  await p.waitForTimeout(300);
+  await form.getByRole("button", { name: "Planifier", exact: true }).click();
+  await p.getByTestId("flush-planned").waitFor({ timeout: 5_000 }).catch(() => {});
+  const plan = await p.evaluate(() => (window as any).__territoire.store.getState().actions.findLast((a: any) => a.kind === "rincage")?.plan ?? null);
+  check("plan posé à 13:20 : départ à 14:00", !!plan && localTime(plan.start) === "14:00", plan ? localTime(plan.start) : "aucun plan");
+  if (!plan) return void (await ctx.close());
+  const s0 = plan.steps[0];
+  const CREW = "crew:rincage";
+
+  // ce que la scène montre : fiche de l'équipe (texte, position à l'écran), étiquettes, captures
+  const scene = () =>
+    p.evaluate(
+      ([hic, crewKey]) => {
+        const w = window as any;
+        const crew = document.querySelector<HTMLElement>("[data-crew]");
+        const tags = [...document.querySelectorAll<HTMLElement>("[data-flush-tag]")].map((e) => e.dataset.flushTag!).sort();
+        const r = crew?.getBoundingClientRect();
+        const pos = hic ? (w.__territoire.hic?.placementOf(crewKey) ?? null) : r && r.width ? { x: r.left + r.width / 2, y: r.bottom } : null;
+        const captures: Record<string, number> = {};
+        if (hic) for (const k of [crewKey, ...tags]) captures[k] = w.__territoire.hic?.captures(k) ?? 0;
+        return { crew: crew?.textContent ?? null, tags, pos: pos as { x: number; y: number } | null, captures };
+      },
+      [hic, CREW] as const,
+    );
+
+  // --- étape 1, t0 + 2 min : l'équipe en route, caméra sur elle
+  await setClock(p, s0.t0 + 2 * 60_000);
+  await p.waitForTimeout(300);
+  const crewAt = (await rc("active"))?.crew ?? s0.at;
+  await p.evaluate((c) => (window as any).__territoire.map.jumpTo({ center: c, zoom: 17.5, pitch: 45 }), crewAt);
+  await p.waitForTimeout(2500);
+  const first = await scene();
+  check(
+    "t0 + 2 min : fiche de l'équipe « étape 1 sur N », « Déplacement », temps restant « 18 min »",
+    !!first.crew && first.crew.includes(`Équipe de rinçage · étape 1 sur ${plan.steps.length}`) && first.crew.includes("Déplacement") && first.crew.includes("18 min"),
+    first.crew ?? "aucune fiche",
+  );
+  const samples = [first];
+  const t0 = Date.now();
+  while (Date.now() - t0 < 4000) {
+    await p.waitForTimeout(200);
+    samples.push(await scene());
+  }
+  let moves = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const [a, c] = [samples[i - 1].pos, samples[i].pos];
+    if (a && c && Math.hypot(c.x - a.x, c.y - a.y) > 0.25) moves++;
+  }
+  const caps = (samples.at(-1)!.captures[CREW] ?? 0) - (first.captures[CREW] ?? 0);
+  check(
+    `4 s : la fiche de l'équipe se déplace sur au moins 3 images échantillonnées${hic ? ", 3 captures au plus" : ""}`,
+    moves >= 3 && (!hic || caps <= 3),
+    `${moves} changements sur ${samples.length} échantillons${hic ? `, ${caps} captures` : ""}`,
+  );
+
+  // --- t0 + 16 min : rinçage de l'étape 1 (vannes fermées, poteau ouvert)
+  await setClock(p, s0.t0 + 16 * 60_000);
+  await p.evaluate((c) => (window as any).__territoire.map.jumpTo({ center: c, zoom: 17, pitch: 45 }), s0.at);
+  await p.waitForTimeout(2500);
+  const valves = await rc("valves");
+  const run = await scene();
+  const want = [`hydrant:${s0.hydrant}`, ...s0.valves.map((v: string) => `valve:${v}`)].sort();
+  check("t0 + 16 min : vannes fermées de l'étape 1, poteau ouvert", JSON.stringify([...valves.closed].sort()) === JSON.stringify([...s0.valves].sort()) && valves.open === s0.hydrant, JSON.stringify(valves));
+  check(
+    `étiquettes valve:* et hydrant:* de l'étape 1${hic ? ", capturées" : " (marqueurs DOM)"}`,
+    JSON.stringify(run.tags) === JSON.stringify(want) && (!hic || want.every((k) => (run.captures[k] ?? 0) >= 1)),
+    JSON.stringify({ tags: run.tags, captures: run.captures }),
+  );
+  const tagText = await p.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-flush-tag]")].map((e) => `${e.dataset.flushTag}=${e.textContent}`).join(" "));
+  check("étiquettes : « Fermée » sur les vannes, « Ouvert » sur le poteau", want.every((k) => tagText.includes(k)) && /valve:[^=]+=[^ ]*Fermée/.test(tagText) && /hydrant:[^=]+=[^ ]*Ouvert/.test(tagText), tagText);
+  check(
+    "fiche : « Rinçage · N L/s », vannes fermées et poteau ouvert, volume (m³, estimé) et vannes de l'étape, crédit",
+    !!run.crew && /Rinçage · \d+ L\/s/.test(run.crew) && run.crew.includes(`${s0.valves.length} vannes fermées · poteau ${s0.hydrant} ouvert`) && /m³ \(estimé\)/.test(run.crew) && s0.valves.every((v: string) => run.crew!.includes(v)) && run.crew.includes("Vannes et poteaux : Ville de Trois-Rivières"),
+    run.crew ?? "aucune fiche",
+  );
+  const notice = await p.getByTestId("flush-notice").innerText().catch(() => "");
+  check("panneau : avis d'eau colorée en cours (adresses, jusqu'à quand)", /Eau colorée possible/.test(notice) && /\d+ adresses?/.test(notice), notice);
+  // la liste est repliée (<details>) : son texte, pas son rendu
+  const steps = (await p.getByTestId("flush").locator(".aq-flush-steps li").first().textContent().catch(() => "")) ?? "";
+  check("liste des étapes : volume (m³) et vannes de chaque étape (P40)", /m³/.test(steps) && s0.valves.every((v: string) => steps.includes(v)), steps.replace(/\n/g, " "));
+  const bell = await bellText(p);
+  check("cloche : « Rinçage en cours dans le secteur Centre-ville » et « Avis d'eau colorée »", bell.includes("Rinçage en cours dans le secteur Centre-ville") && bell.includes("Avis d'eau colorée"), bell.replace(/\n/g, " | ").slice(0, 240));
+  if (shot("RUN")) {
+    await p.evaluate(() => document.querySelector('[data-testid="flush-notice"]')?.scrollIntoView({ block: "center" }));
+    await p.waitForTimeout(2200);
+    await p.screenshot({ path: shot("RUN") });
+    console.log(`capture : ${shot("RUN")}`);
+  }
+
+  // --- retour en arrière avant le départ, puis de nouveau pendant le rinçage (Review Focus 4)
+  await setClock(p, atHour(SCENARIO_DAY, "13:59"));
+  await p.waitForTimeout(1500);
+  const before = await scene();
+  const phase = (await rc("active"))?.phase;
+  check("13:59 : plus d'équipe ni d'étiquette, le plan est « planifié »", before.crew === null && before.tags.length === 0 && phase === "planifie", JSON.stringify({ crew: before.crew, tags: before.tags, phase }));
+  await setClock(p, s0.t0 + 16 * 60_000);
+  await p.waitForTimeout(2500);
+  const again = await scene();
+  check("de retour à t0 + 16 min : l'équipe et ses étiquettes reviennent", !!again.crew && JSON.stringify(again.tags) === JSON.stringify(want) && (!hic || (again.captures[CREW] ?? 0) >= 1), JSON.stringify({ crew: !!again.crew, tags: again.tags }));
+
+  // --- récit du bris ouvert : l'alerte du rinçage le quitte et ouvre la section sur l'étape (P41)
+  await p.evaluate(() => (window as any).__aqueduc.scenario.start());
+  await p.getByTestId("story").waitFor({ timeout: 5_000 }).catch(() => {});
+  await p.waitForTimeout(500);
+  const storyAt = await p.evaluate(() => {
+    const c = (window as any).__territoire.store.getState().clock;
+    return c.t0 + (Date.now() - c.startedAt) * c.speed;
+  });
+  await p.locator(".tr-bell-btn").click();
+  await p.locator(".tr-bell-item", { hasText: "Rinçage en cours" }).click();
+  await p.waitForTimeout(1600);
+  const left = await p.evaluate(() => {
+    const w = window as any;
+    const c = w.__territoire.store.getState().clock;
+    return {
+      story: w.__aqueduc.store.getState().scenario.active,
+      section: !!document.querySelector('[data-testid="flush-planned"]'),
+      item: document.querySelector('[data-testid="flush"] li[data-focus]')?.getAttribute("data-step") ?? null,
+      t: c.t0 + (Date.now() - c.startedAt) * c.speed,
+      focus: w.__territoire.store.getState().focus,
+    };
+  });
+  check(
+    "récit ouvert, cloche → « Rinçage en cours » : le récit se ferme, section du plan visible, étape 1 marquée, heure gardée",
+    !left.story && left.section && left.item === "0" && Math.abs(left.t - storyAt) < 60_000 && left.focus === null,
+    JSON.stringify({ ...left, t: localTime(left.t), storyAt: localTime(storyAt) }),
+  );
+
+  // --- vers le Déneigement pendant le rinçage : plus de boucle de redessin, aucune couche aq-flush-*
+  await setClock(p, s0.t0 + 2 * 60_000);
+  await p.evaluate((c) => (window as any).__territoire.map.jumpTo({ center: c, zoom: 17.5 }), crewAt);
+  await p.waitForTimeout(1500);
+  await p.evaluate(() => {
+    const map = (window as any).__territoire.map;
+    const orig = map.triggerRepaint;
+    (window as any).__repaints = 0;
+    map.triggerRepaint = function (...a: unknown[]) {
+      (window as any).__repaints++;
+      return orig.apply(this, a);
+    };
+  });
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Déneigement/ }).click();
+  await p.waitForURL("**/carte/deneigement**", { timeout: 10_000 }).catch(() => {});
+  await p.locator(".tr-envpanel h2", { hasText: "Déneigement" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  await p.waitForTimeout(2500);
+  const away = await p.evaluate(
+    () =>
+      new Promise<{ repaints: number; layers: string[]; crew: boolean; tags: number }>((resolve) => {
+        const w = window as any;
+        const r0 = w.__repaints;
+        setTimeout(
+          () =>
+            resolve({
+              repaints: w.__repaints - r0,
+              layers: w.__territoire.map.getStyle().layers.filter((l: any) => l.id.startsWith("aq-flush-")).map((l: any) => l.id),
+              crew: !!document.querySelector("[data-crew]"),
+              tags: document.querySelectorAll("[data-flush-tag]").length,
+            }),
+          1000,
+        );
+      }),
+  );
+  check("Déneigement pendant le rinçage : aucune demande de redessin en 1 s, aucune couche aq-flush-*, ni fiche ni étiquette", away.repaints === 0 && away.layers.length === 0 && !away.crew && away.tags === 0, JSON.stringify(away));
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Aqueduc/ }).click();
+  await p.waitForURL(`**${AQ}**`, { timeout: 10_000 }).catch(() => {});
+  await p.waitForFunction(() => (window as any).__territoire?.rincage, null, { timeout: 30_000 }).catch(() => {});
+
+  // --- « Annuler le rinçage » pendant une étape : équipe rentrée, vannes rouvertes, plus d'alerte
+  await setClock(p, s0.t0 + 16 * 60_000);
+  await p.getByRole("button", { name: "Annuler le rinçage" }).click();
+  await p.waitForTimeout(1500);
+  const done = await scene();
+  const bell2 = await bellText(p);
+  check(
+    "« Annuler le rinçage » : ni fiche d'équipe ni étiquette valve:*, plus de « Rinçage en cours » dans la cloche",
+    done.crew === null && done.tags.length === 0 && !bell2.includes("Rinçage en cours") && (await rc("valves")).closed.length === 0,
+    JSON.stringify({ crew: done.crew, tags: done.tags }),
+  );
+
+  // --- section ouverte (brouillon), retour par la recherche : la caméra va au capteur cherché (P39)
+  const toggle = p.getByRole("button", { name: "Planifier un rinçage" });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await p.getByTestId("flush-form").waitFor({ timeout: 10_000 }).catch(() => {});
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Déneigement/ }).click();
+  await p.waitForURL("**/carte/deneigement**", { timeout: 10_000 }).catch(() => {});
+  await p.locator(".tr-envpanel h2", { hasText: "Déneigement" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  await p.locator(".aq-search input").fill("P-01");
+  await p.locator(".tr-search-list [role=option]").first().waitFor({ timeout: 5_000 }).catch(() => {});
+  await p.keyboard.press("ArrowDown");
+  await p.keyboard.press("Enter");
+  await p.waitForURL(`**${AQ}**`, { timeout: 10_000 }).catch(() => {});
+  await p.waitForTimeout(2500);
+  const cam = await p.evaluate(() => {
+    const w = window as any;
+    const at = w.__aqueduc?.net.sensorById.get("P-01")?.at;
+    const c = w.__territoire.map.getCenter();
+    return { d: at ? Math.hypot(c.lng - at[0], (c.lat - at[1]) * 1.45) : null, zoom: w.__territoire.map.getZoom(), open: !!document.querySelector('[data-testid="flush-form"]') };
+  });
+  check("section du rinçage ouverte, retour par la recherche « P-01 » : caméra sur le capteur, pas sur la tranche", cam.open && cam.d !== null && cam.d < 0.001 && cam.zoom >= 16, JSON.stringify(cam));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
 /** Comme `legendVisible`, pour le panneau de la Collecte : légende et attributions dans le pied fixe, visibles. */
 async function legendVisibleCl(p: Page) {
   return p.evaluate(() => {
@@ -3476,6 +3723,8 @@ try {
   await step(evaluation, b, "classic");
   await step(rincagePlan, b, "hic");
   await step(rincagePlan, b, "classic");
+  await step(rincageRun, b, "hic");
+  await step(rincageRun, b, "classic");
   await step(meteoDown, b);
   await step(snowDay, b);
   await step(envSwitch, b);

@@ -108,6 +108,21 @@ test("allAlerts : le rinçage planifié ajoute l'avis d'eau colorée dès le pla
   assert.ok(!allAlerts(at("16:10"), cancelled, sim, null).some((x) => x.env === "aqueduc" && x.id.startsWith("rincage")));
 });
 
+test("allAlerts : à l'étape d'une baisse de pression simulée, « rincage-pression » (attention) ; après l'annulation, aucune alerte rincage-*", () => {
+  const mk = (hydrant: string, drop: boolean) => ({ hydrant, at: [-72.54, 46.34] as [number, number], segs: [1], valves: ["V-1"], unvalved: 0, volumeM3: 2, flowLs: 60, velocity: 1.5, flushMin: 5, drop, addresses: 10 });
+  const c: FlushCampaign = { sectorId: "centre-ville", sectorName: "Centre-ville", steps: [mk("P-1", false), mk("P-2", true)], tranches: [[0, 2]], unflushed: 0, lengthM: 100, unflushedM: 0 };
+  const plan = schedule(c, 0, at("16:00"), new Set());
+  const actions: EnvAction[] = [{ at: at("15:30"), kind: "rincage", plan }];
+  // étape 1 (16:00–16:20) sans baisse ; étape 2 (16:20–16:40) avec
+  assert.ok(!allAlerts(at("16:10"), actions, sim, null).some((x) => x.id === "rincage-pression"));
+  const drop = allAlerts(at("16:36"), actions, sim, null).find((x) => x.id === "rincage-pression");
+  assert.equal(drop?.severity, "attention");
+  assert.equal(drop?.title, "Baisse de pression simulée · étape 2");
+  assert.deepEqual(drop?.focus, { env: "aqueduc", kind: "flush", id: "1" });
+  const cancelled: EnvAction[] = [...actions, { at: at("16:37"), kind: "rincage-annule" }];
+  assert.deepEqual(allAlerts(at("16:38"), cancelled, sim, null).filter((x) => x.id.startsWith("rincage-")), []);
+});
+
 test("sortAlerts : critique, attention, info, puis le plus récent", () => {
   const mk = (id: string, severity: Alert["severity"], t: number): Alert => ({ id, env: "aqueduc", severity, title: "", detail: "", at: t });
   const sorted = sortAlerts([mk("i", "info", 9), mk("a1", "attention", 1), mk("c", "critique", 0), mk("a2", "attention", 5)]);

@@ -14,9 +14,16 @@ export const SURFACE_SIZE = {
   sensor: { w: 120, h: 26 },
   /** coupe verticale sous la rue (scénario, étape d'isolation) */
   cut: { w: 560, h: 230 },
+  /** rinçage en cours : fiche de l'équipe (mobile), étiquettes des vannes fermées et du poteau ouvert */
+  crew: { w: 264, h: 118 },
+  valve: { w: 128, h: 26 },
+  hydrant: { w: 128, h: 26 },
 } as const;
 
-/** Clés des surfaces : `sector:<id>`, `incident:<tronçon>`, `sensor:<id>`, `cut:<tronçon>`. */
+/**
+ * Clés des surfaces : `sector:<id>`, `incident:<tronçon>`, `sensor:<id>`, `cut:<tronçon>` ; rinçage :
+ * `crew:rincage`, `valve:<libellé>`, `hydrant:<poteau>`.
+ */
 export type SurfaceKind = keyof typeof SURFACE_SIZE;
 export const surfaceKey = (kind: SurfaceKind, id: string) => `${kind}:${id}`;
 export function parseKey(key: string): { kind: SurfaceKind; id: string } | null {

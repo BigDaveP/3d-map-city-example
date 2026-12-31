@@ -9,13 +9,14 @@
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { RINCAGE, type FlushCampaign } from "@/lib/aqueduc/rincage";
-import { activeFlush, flushAt, planNotes, startBounds, type ActiveFlush, type FlushPlan } from "@/lib/aqueduc/rincagePlan";
+import { activeFlush, planNotes, startBounds, type ActiveFlush, type FlushPlan } from "@/lib/aqueduc/rincagePlan";
 import { FLUSHING_2026 } from "@/lib/aqueduc/sim";
 import { RINCAGE_CREDIT } from "@/lib/territoire/about";
 import { atHour, dayStartOf, hourLabel, TZ } from "@/lib/territoire/day";
 import { useSimNow, useTerritoire } from "../../territoire/useTerritoire";
 import { num } from "../format";
 import { loadRincage, rincageData, type RincageData } from "./data";
+import { flushStateLabel, stepVolume } from "./live";
 import { cancelFlush, draftPlan, effectiveStart, pickSector, pickStart, pickTranche, planFlush, planSummary, plannedFlush, rincageStore, useRincage } from "./state";
 
 const PERIOD = new Intl.DateTimeFormat("fr-CA", { day: "numeric", month: "long", timeZone: "UTC" });
@@ -38,20 +39,7 @@ function period(sectorId: string): string {
   return f ? `${PERIOD.format(new Date(f.start))} au ${PERIOD.format(new Date(f.end))}` : "";
 }
 
-/** État du rinçage planifié, en une ligne. */
-function stateLabel(f: ActiveFlush, t: number): string {
-  const s = flushAt(f, t);
-  const n = f.plan.steps.length;
-  if (s.phase === "planifie") return `Départ à ${hourLabel(f.plan.start)}`;
-  if (s.step === null) return "";
-  const st = f.plan.steps[s.step];
-  const k = `Étape ${s.step + 1} sur ${n}`;
-  if (s.phase === "deplacement") return `${k} · équipe en route vers le poteau ${st.hydrant} (simulé)`;
-  if (s.phase === "manoeuvre") return `${k} · fermeture des vannes (simulé)`;
-  return `${k} · poteau ${st.hydrant} ouvert (simulé)`;
-}
-
-/** Étapes de la tranche : heure, poteau, vannes, durée, et ce qui la distingue. */
+/** Étapes de la tranche : heure, poteau, vannes, durée, volume et vannes (P40), et ce qui la distingue. */
 function Steps({ plan, focus }: { plan: FlushPlan; focus: number | null }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -66,6 +54,7 @@ function Steps({ plan, focus }: { plan: FlushPlan; focus: number | null }) {
         {plan.steps.map((s, k) => (
           <li key={s.hydrant} data-step={k} data-focus={k === focus || undefined}>
             <span className="aq-num">{hourLabel(s.t0)}</span> poteau {s.hydrant} · {plural(s.valves.length, "vanne", "vannes")} · {Math.round((s.t1 - s.t0) / 60_000)} min
+            <span className="aq-flush-vol">{stepVolume(s)}</span>
             {s.unvalved > 0 && <em>aucune vanne à moins de {RINCAGE.valveSearchM} m : rinçage sans isolation</em>}
             {s.drop && <em>baisse de pression simulée</em>}
             {s.conflict && <em data-tone="warn">chevauche le bris du scénario</em>}
@@ -89,8 +78,13 @@ function Planned({ f, t }: { f: ActiveFlush; t: number }) {
         De {hourLabel(p.start)} à {hourLabel(p.end)} · {plural(p.steps.length, "étape", "étapes")}
       </p>
       <p className="aq-flush-line aq-flush-state" aria-live="polite">
-        {stateLabel(f, t)}
+        {flushStateLabel(f, t)}
       </p>
+      {t < p.noticeEnd && (
+        <p className="aq-flush-notice" data-testid="flush-notice">
+          <b>Avis d&apos;eau colorée</b> · Eau colorée possible dans le secteur de {hourLabel(p.start)} à {hourLabel(p.noticeEnd)} : {plural(p.addresses, "adresse touchée", "adresses touchées")} (simulé). Aucun avis n&apos;est envoyé (démo).
+        </p>
+      )}
       <button type="button" className="aq-btn aq-flush-cancel" onClick={cancelFlush}>
         Annuler le rinçage
       </button>

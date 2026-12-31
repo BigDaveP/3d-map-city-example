@@ -1,7 +1,7 @@
 "use client";
 /**
  * Mode classique : les informations inscrites dans la scène en mode HTML-in-Canvas (secteurs,
- * incident, capteurs) sont ici des étiquettes plates en DOM, des marqueurs MapLibre toujours au
+ * incident, capteurs, rinçage en cours) sont ici des étiquettes plates en DOM, des marqueurs MapLibre toujours au
  * premier plan : ni perspective, ni masquage par les bâtiments. Mêmes composants, même contenu.
  */
 import { useCallback, useMemo } from "react";
@@ -10,6 +10,7 @@ import { CITY } from "@/lib/aqueduc/city";
 import type { Metrics } from "../../hic3d/metrics";
 import { Pin } from "../../territoire/scene/Pin";
 import { lineCenter, segment, type NetIndex } from "../net";
+import { FlushMarkers } from "../rincage/ClassicMarkers";
 import { IncidentMark } from "../scene/IncidentMark";
 import { SectorMark, useVisibleSectors } from "../scene/SectorMark";
 import { rectQuad, type Quad } from "../scene/marks";
@@ -95,6 +96,7 @@ export function ClassicScene({ ml, map, net, metrics }: { ml: ML; map: MlMap; ne
           <span className="aq-stem" aria-hidden="true" />
         </Pin>
       ))}
+      <FlushMarkers ml={ml} map={map} />
     </>
   );
 }

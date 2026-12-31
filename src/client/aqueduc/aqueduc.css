@@ -117,6 +117,33 @@ html[data-aq="app"] .aq-ssr { display: none; }
 /* chevauchement du bris : un avertissement, pas une simple remarque (liseré, fond, gras) */
 .aq-flush-steps em[data-tone="warn"] { margin-top: 2px; padding: 1px 6px; border-left: 3px solid var(--sev-critique-line); border-radius: var(--r-sm); background: var(--sev-critique-soft); color: var(--sev-critique-ink); font-weight: 600; }
 .aq-flush-credit { margin: 0; color: var(--aq-ink-2); }
+.aq-flush-vol { display: block; color: var(--aq-ink-2); }
+/* avis d'eau colorée : l'eau du secteur peut être colorée pendant le rinçage et 2 h après */
+.aq-flush-notice { margin: 0; padding: 6px 8px; border-left: 3px solid var(--sev-attention); border-radius: var(--r-sm); background: var(--sev-attention-soft); line-height: 1.4; color: var(--aq-ink); }
+.aq-flush-notice b { color: var(--sev-attention-text); }
+
+/* ---------------------------------------------------------------- rinçage en cours : équipe et étiquettes */
+/* violet de la tranche (couches aq-flush-*), rouge d'une vanne fermée, bleu du poteau ouvert */
+.aq-crew { pointer-events: auto; display: grid; align-content: center; gap: 1px; margin: 0; padding: 6px 10px; border: 1.5px solid #6240c8; border-radius: var(--r-md); background: var(--tr-surface); font-family: var(--aq-ui); color: var(--aq-ink); text-align: left; cursor: pointer; }
+.aq-crew-t { font-size: 12px; font-weight: 600; line-height: 1.25; color: #4b2fa0; white-space: nowrap; }
+.aq-crew-row { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.aq-crew-fig { font-size: 19px; font-weight: 600; line-height: 1.15; }
+.aq-crew-phase { font-size: 11.5px; font-weight: 600; color: var(--aq-ink); }
+.aq-crew-sub { font-size: 11px; line-height: 1.3; color: var(--aq-ink-2); }
+.aq-crew-more { font-weight: 600; color: var(--aq-ink); }
+.aq-crew-credit { font-size: 10px; line-height: 1.3; color: var(--aq-ink-2); }
+.aq-crew[drawable] { box-sizing: border-box; overflow: hidden; }
+.aq-crew[drawable]:focus-visible { outline: none; border-color: var(--tr-focus); border-width: 3px; }
+.aq-crew-pin { z-index: 3; }
+.aq-crew-pin .aq-crew { max-width: 264px; box-shadow: var(--shadow-1); }
+.aq-crew-pin .aq-crew:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; }
+.aq-flush-tag { display: flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--aq-line); border-radius: 99px; background: var(--tr-surface); color: var(--aq-ink); font: 500 11px var(--aq-ui); white-space: nowrap; box-shadow: 0 2px 6px rgba(20, 33, 51, 0.15); }
+.aq-flush-tag b { font-weight: 700; }
+.aq-flush-tag[data-kind="valve"] .aq-key { background: #d23b2b; }
+.aq-flush-tag[data-kind="valve"] b { color: #a32a1d; }
+.aq-flush-tag[data-kind="hydrant"] .aq-key { background: #2f9bd6; }
+.aq-flush-tag[data-kind="hydrant"] b { color: #1f6f9e; }
+.aq-flush-tag[drawable] { justify-content: center; box-shadow: none; }
 
 /* ---------------------------------------------------------------- frise : courbe et incident */
 .aq-tl-past { fill: none; stroke: var(--sev-info); stroke-width: 2; }

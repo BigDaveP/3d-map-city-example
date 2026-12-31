@@ -1,13 +1,16 @@
 /**
  * Rinçage sur la carte de l'aqueduc (sans React) : la tranche montrée (`shownPlan` : planifiée, en
- * préparation, ou terminée pendant son avis) et son état à l'heure de l'horloge commune ; caméra
- * amenée sur la tranche quand on en choisit une ; étape mise en avant par une alerte (`focusFlush`) ;
- * pilotage `window.__territoire.rincage`. `attachRincage` rend un démontage complet.
+ * préparation, ou terminée pendant son avis) et son état à l'heure de l'horloge commune, relu toutes
+ * les secondes (`setFlushStates`) ; caméra amenée sur la tranche quand on en choisit une ; étape mise
+ * en avant par une alerte ou la fiche de l'équipe (`focusFlush`, `revealFlush`), même depuis le récit
+ * du bris ; pilotage `window.__territoire.rincage`. `attachRincage` rend un démontage complet.
  */
 import type { Map as MlMap } from "maplibre-gl";
-import { activeFlush, flushAt, type FlushPlan } from "@/lib/aqueduc/rincagePlan";
-import { simNow, territoireStore } from "../../territoire/store";
+import { activeFlush, flushAt, type ActiveFlush, type FlushPlan } from "@/lib/aqueduc/rincagePlan";
+import { seek, simNow, territoireStore } from "../../territoire/store";
 import { segment, type NetIndex } from "../net";
+import { exploreFreely } from "../scenarioController";
+import { aqueducStore } from "../store";
 import { loadRincage, onRincageData, rincageData } from "./data";
 import { removeFlushLayers, setFlushPreview, setFlushStates } from "./layers";
 import { draftPlan, framer, pickKey, previewKey, rincageStore, shownPlan } from "./state";
@@ -41,16 +44,37 @@ function fitPlan(map: MlMap, net: NetIndex, plan: FlushPlan) {
 }
 
 /**
- * Étape `step` du rinçage planifié mise en avant (alerte de la cloche) : section ouverte sur le plan,
- * étape marquée, caméra sur son poteau. Sans rinçage planifié à cette heure, rien.
+ * Montre l'étape `step` du rinçage du jour dans le panneau (alerte, fiche de l'équipe) : le récit du
+ * bris, s'il est ouvert, se ferme à la même heure simulée (sinon la section du plan resterait cachée,
+ * P41) ; la section s'ouvre, l'étape y est marquée. Sans rinçage ce jour-là, la section s'ouvre sur la
+ * planification : un élément mis en avant ouvre toujours quelque chose. Renvoie le rinçage et l'étape.
  */
-export function focusFlush(map: MlMap, step: number) {
-  const { actions } = territoireStore.getState();
-  const f = activeFlush(simNow(), actions);
-  if (!f || f.plan.steps.length === 0) return;
+export function revealFlush(step: number): { f: ActiveFlush; k: number } | null {
+  const t = simNow();
+  if (aqueducStore.getState().scenario.active) {
+    exploreFreely();
+    seek(t);
+  }
+  const f = activeFlush(t, territoireStore.getState().actions);
+  if (!f || f.plan.steps.length === 0) {
+    rincageStore.setState({ open: true, step: null });
+    return null;
+  }
   const k = Number.isInteger(step) && step >= 0 && step < f.plan.steps.length ? step : 0;
   rincageStore.setState({ open: true, step: k });
-  map.easeTo({ center: f.plan.steps[k].at, zoom: Math.max(map.getZoom(), STEP_ZOOM), duration: 1200 });
+  return { f, k };
+}
+
+/**
+ * Étape `step` du rinçage mise en avant (alerte de la cloche) : `revealFlush`, puis caméra sur
+ * l'équipe si l'étape est en cours, sinon sur son poteau.
+ */
+export function focusFlush(map: MlMap, step: number) {
+  const r = revealFlush(step);
+  if (!r) return;
+  const s = flushAt(r.f, simNow());
+  const center = s.step === r.k && s.crew ? s.crew : r.f.plan.steps[r.k].at;
+  map.easeTo({ center, zoom: Math.max(map.getZoom(), STEP_ZOOM), duration: 1200 });
 }
 
 export function attachRincage(map: MlMap, net: NetIndex): () => void {

@@ -6,7 +6,9 @@
  *  - `incident:<tronçon>` : « BRIS PROBABLE », la conduite et une valeur clé, au sol le long de la rue ;
  *  - `sensor:<id>` : une valeur par capteur pertinent (`useTaggedSensors`, 8 au plus), face caméra ;
  *  - `cut:<tronçon>` : pendant l'étape d'isolation du scénario, coupe verticale sous la rue, de vanne
- *    à vanne (elle remplace alors le marquage de l'incident, dont elle porte l'information).
+ *    à vanne (elle remplace alors le marquage de l'incident, dont elle porte l'information) ;
+ *  - rinçage en cours (`rincage/surfaces.tsx`) : `crew:rincage`, fiche de l'équipe qui la suit
+ *    (surface mobile), et `valve:<libellé>` / `hydrant:<poteau>`, étiquettes de l'étape en cours.
  * Les bâtiments les masquent (profondeur partagée) et bloquent les clics là où ils les cachent.
  */
 import { useMemo } from "react";
@@ -18,6 +20,9 @@ import { HicHost, type HicHostProps, type SurfaceSpec } from "../../hic3d/HicHos
 import type { Metrics } from "../../hic3d/metrics";
 import { lineCenter, segment, type NetIndex } from "../net";
 import { hicActive, hicFallback } from "../../territoire/store";
+import { crewAnchor, useFlushScene } from "../rincage/CrewCard";
+import { stackLevels } from "../rincage/live";
+import { flushSurfaces, liftPx } from "../rincage/surfaces";
 import { aqueducStore } from "../store";
 import { useAq } from "../useAq";
 import { cutLayout, cutView } from "./cut";
@@ -32,13 +37,13 @@ type ML = typeof import("maplibre-gl");
 /** Cap vers lequel pointe le haut des noms de secteurs : celui de la vue d'ouverture (lus de face). */
 export const SECTOR_HEADING = -25;
 /** Taille d'un px CSS des surfaces, en px écran au centre de la vue. */
-const SCALE = { sector: 1, incident: 1, sensor: 1 } as const;
+const SCALE = { sector: 1, incident: 1, sensor: 1, crew: 1, valve: 1, hydrant: 1 } as const;
 /**
  * Compensation de la distance (rapport distance à la caméra / distance du centre de la vue), bornée :
  * les étiquettes gardent à peu près leur taille à l'écran (lisibles au loin, discrètes au premier
  * plan) ; les marquages au sol grandissent un peu au loin, sans perdre la perspective.
  */
-const DISTANCE = { sector: [0.85, 1.6], incident: [0.85, 1.6], sensor: [0.6, 2.4] } as const;
+const DISTANCE = { sector: [0.85, 1.6], incident: [0.85, 1.6], sensor: [0.6, 2.4], crew: [0.7, 2], valve: [0.6, 2.4], hydrant: [0.6, 2.4] } as const;
 /** Opacité des parties de marquage au sol cachées par un bâtiment. */
 const GROUND_GHOST = 0.45;
 /** Hauteur de l'étiquette au-dessus du capteur (px CSS de l'étiquette). */
@@ -69,8 +74,11 @@ interface Anchor {
   sector?: string;
 }
 
-/** Placement de chaque surface à chaque image, d'après la caméra courante. */
-function layerOptions(ml: ML, map: MlMap, net: NetIndex): HicHostProps["layerOptions"] {
+/**
+ * Placement de chaque surface à chaque image, d'après la caméra courante. `flushAt` : position des
+ * étiquettes du rinçage (vannes, poteau), tenue par `flushSurfaces`.
+ */
+function layerOptions(ml: ML, map: MlMap, net: NetIndex, flushAt: Map<string, [number, number]>): HicHostProps["layerOptions"] {
   const anchors = new Map<string, Anchor | null>();
   const cut = cutLayout(net);
   const cutEnds = cut && ([cut.from, cut.to].map((p) => ml.MercatorCoordinate.fromLngLat(p)) as [InstanceType<ML["MercatorCoordinate"]>, InstanceType<ML["MercatorCoordinate"]>]);
@@ -105,9 +113,42 @@ function layerOptions(ml: ML, map: MlMap, net: NetIndex): HicHostProps["layerOpt
     anchors.set(key, a);
     return a;
   };
+  // rinçage : niveaux d'empilement des étiquettes et de la fiche, recalculés une fois par image
+  let stackFrame = "";
+  let stack = { levels: new Map<string, number>(), crew: 0 };
+  const stackNow = () => {
+    const c = map.getCenter();
+    const frame = `${c.lng}|${c.lat}|${map.getZoom()}|${map.getBearing()}|${map.getPitch()}|${[...flushAt.keys()].join(",")}`;
+    if (frame === stackFrame) return stack;
+    stackFrame = frame;
+    const keys = [...flushAt.keys()];
+    const crew = crewAnchor(Date.now());
+    const r = stackLevels(
+      keys.map((k) => map.project(flushAt.get(k)!)),
+      SURFACE_SIZE.valve,
+      crew && keys.length ? map.project(crew) : null,
+      SURFACE_SIZE.crew,
+    );
+    stack = { levels: new Map(keys.map((k, i) => [k, r.levels[i]])), crew: r.crew };
+    return stack;
+  };
   return {
-    place: (key, { bearing, pitch, zoom }): PanelPlacement | null => {
+    place: (key, { bearing, pitch, zoom, at: moving }): PanelPlacement | null => {
       const k = parseKey(key);
+      if (k?.kind === "crew" || k?.kind === "valve" || k?.kind === "hydrant") {
+        // équipe : sa position à cette image ; étiquettes : leur vanne ou leur poteau
+        const p = k.kind === "crew" ? moving : flushAt.get(key);
+        if (!p) return null;
+        const m = ml.MercatorCoordinate.fromLngLat(p, 0);
+        const { w, h } = SURFACE_SIZE[k.kind];
+        const [lo, hi] = DISTANCE[k.kind];
+        const c = map.getCenter();
+        const ratio = Math.min(hi, Math.max(lo, pxPerMeter(map, [c.lng, c.lat], bearing) / pxPerMeter(map, p, bearing) || 1));
+        const mPerPx = SCALE[k.kind] * ratio * metersPerPixel(p[1], zoom);
+        const st = stackNow();
+        const lift = liftPx(k.kind === "crew" ? st.crew : (st.levels.get(key) ?? 0));
+        return placePanel(m, w, h, m.meterInMercatorCoordinateUnits(), mPerPx, lift * mPerPx, "billboard", bearing, pitch, 0);
+      }
       if (k?.kind === "cut") {
         if (!cutEnds) return null;
         const from: [number, number] = [cutEnds[0].x, cutEnds[0].y];
@@ -150,7 +191,10 @@ function layerOptions(ml: ML, map: MlMap, net: NetIndex): HicHostProps["layerOpt
     effects: () => ({ fog: true, shadow: false, transition: "dissolve", transitionMs: TRANSITION_MS }),
     // marquages au sol : la partie cachée par un bâtiment transparaît à l'opacité GROUND_GHOST (0,45),
     // comme les conduites sous les bâtiments translucides ; les étiquettes de capteurs restent masquées
-    ghost: (key) => (parseKey(key)?.kind === "sensor" ? 0 : GROUND_GHOST),
+    ghost: (key) => {
+      const kind = parseKey(key)?.kind;
+      return kind === "sector" || kind === "incident" || kind === "cut" ? GROUND_GHOST : 0;
+    },
   };
 }
 
@@ -160,8 +204,11 @@ export function SceneSurfaces({ ml, map, metrics, net }: { ml: ML; map: MlMap; m
   // la coupe, à l'isolation, porte l'information de l'incident : son marquage au sol s'efface
   const showCut = useAq((s) => s.scenario.active && s.scenario.step === "isolation") && cut !== null;
   const incident = useAq((s) => s.incident !== null) && !showCut;
+  // rinçage en cours : équipe et étiquettes de l'étape (positions des étiquettes lues par la couche)
+  const flush = useFlushScene();
+  const flushAt = useMemo(() => new Map<string, [number, number]>(), []);
   // lu une fois par la couche : constant pour un réseau donné
-  const options = useMemo(() => layerOptions(ml, map, net), [ml, map, net]);
+  const options = useMemo(() => layerOptions(ml, map, net, flushAt), [ml, map, net, flushAt]);
   const cover = useMemo<TagCover>(() => {
     // zone d'écran d'une bande [v0, v1] (fraction de la hauteur) d'un marquage au sol
     const band = (key: string, v0: number, v1: number): Quad | null => {
@@ -248,8 +295,9 @@ export function SceneSurfaces({ ml, map, metrics, net }: { ml: ML; map: MlMap; m
             },
           ]
         : []),
+      ...flushSurfaces(flush, flushAt),
     ],
-    [sectors, incident, tagged, net, showCut, cut, shownAt, shownBy],
+    [sectors, incident, tagged, net, showCut, cut, shownAt, shownBy, flush, flushAt],
   );
   return <HicHost ml={ml} map={map} metrics={metrics} surfaces={surfaces} layerOptions={options} onFallback={hicFallback} onActive={hicActive} latencyOnScreen />;
 }
