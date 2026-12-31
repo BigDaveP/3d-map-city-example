@@ -86,7 +86,7 @@ réelle d'un territoire.
   - une seule fiche à la sélection, deux en comparaison ;
   - un chiffre par marquage au sol ;
   - le budget de captures d'HTML-in-Canvas (RULES.md).
-- **1 666 codes de zone en HTML.** Seules les zones proches et visibles portent une inscription
+- **1 665 codes de zone en HTML.** Seules les zones proches et visibles portent une inscription
   HTML ; le reste est du texte de carte.
 
 ## 3. Contraintes
@@ -98,7 +98,7 @@ réelle d'un territoire.
 
    | Jeu | Producteur | Licence | Contenu |
    |---|---|---|---|
-   | Zonage (`zonage-v3r`) | Ville de Trois-Rivières | CC-BY 4.0 | 1 666 zones ; GeoJSON environ 5,3 Mo ; dictionnaire PDF |
+   | Zonage (`zonage-v3r`) | Ville de Trois-Rivières | CC-BY 4.0 | 1 665 zones ; GeoJSON environ 5,3 Mo ; dictionnaire PDF |
    | Rôle d'évaluation foncière 2026 | MAMH | CC-BY 4.0 ; caviardé ; réidentification interdite | Rôle de Trois-Rivières (`RL37067_2026.xml`, environ 97 Mo, sans géométrie) ; rôle géoréférencé du Québec (`ROLE2026_GEOPACKAGE.zip`, 573 Mo) |
    | Vannes de réseau (`vanne-reseau-v3r`) | Ville de Trois-Rivières | CC-BY 4.0 | Points ; GeoJSON 4,8 Mo |
    | Poteaux d'incendie (`poteaux-incendie-v3r`) | Ville de Trois-Rivières | CC-BY 4.0 | Points ; GeoJSON 2 Mo |
@@ -152,7 +152,7 @@ qu'un ordre fixe simulé. Les vannes et poteaux réels rendent l'opération cré
 ### 5.1 Zonage
 
 **Ce qu'on voit**
-- Les 1 666 zones, remplies par **groupe d'usage** (`GROUPEUSAGE`), avec une palette lisible et
+- Les 1 665 zones, remplies par **groupe d'usage** (`GROUPEUSAGE`), avec une palette lisible et
   une légende repliable.
 - Les contours apparaissent au zoom.
 - Les **codes de zone** (`ZONAGEMUNICIPALID`, par exemple `CNA-1027`) :
@@ -306,7 +306,9 @@ l'unité. Un seul chiffre, la valeur totale ; le reste est dans la fiche.
   - Évaluation : valeur foncière totale et nombre d'unités.
 
   La notion « À venir » disparaît pour ces deux environnements.
-- **Recherche de la barre.** Les adresses RQA mènent à la zone et à l'unité. Les codes de zone et
+- **Recherche de la barre.** Les adresses mènent à la zone et à l'unité. Choix du plan : ce
+  sont les adresses du rôle lui-même, liées à leur unité par le matricule, sans jointure
+  spatiale ; le RQA sert au compte des adresses touchées par un rinçage. Les codes de zone et
   les matricules sont cherchables. Le constructeur choisit l'index ; il doit rester rapide et
   tenir dans le budget de données.
 - **Alertes.** Zonage et Évaluation n'en ont pas (conception mère) ; le rinçage en a (5.3).
