@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { UnitColumns } from "../src/lib/evaluation/data";
 import type { ZonageData } from "../src/lib/zonage/data";
 import { compareRows, INDEX_NOTE, RULES_NOTE, zoneFiche } from "../src/lib/zonage/fiche";
-import { COMPATIBLE, NEUTRAL, usageIndex, zoneBuilt, type ZoneBuilt } from "../src/lib/zonage/usage";
+import { COMPATIBLE, INDICE_MIN_UNITES, NEUTRAL, usageIndex, zoneBuilt, type ZoneBuilt } from "../src/lib/zonage/usage";
 
 /** Colonnes d'unités où seul le CUBF compte. */
 function cubfs(list: number[]): UnitColumns {
@@ -13,11 +13,21 @@ function cubfs(list: number[]): UnitColumns {
 }
 
 test("usageIndex : part des unités hors groupe, familles 4 et 9 écartées", () => {
-  // RES : 3 résidentielles, 1 commerciale, 2 terrains vacants
-  const c = cubfs([1000, 1100, 1211, 5010, 9100, 9220]);
-  assert.deepEqual(usageIndex("RES", c, [0, 1, 2, 3, 4, 5]), { share: 0.25, counted: 4 });
-  assert.deepEqual(usageIndex("COR", c, [0, 1, 2, 3, 4, 5]), { share: 0.75, counted: 4 });
+  // RES : 4 résidentielles, 1 commerciale, 2 terrains vacants
+  const c = cubfs([1000, 1100, 1211, 1000, 5010, 9100, 9220]);
+  assert.deepEqual(usageIndex("RES", c, [0, 1, 2, 3, 4, 5, 6]), { share: 0.2, counted: 5 });
+  assert.deepEqual(usageIndex("COR", c, [0, 1, 2, 3, 4, 5, 6]), { share: 0.8, counted: 5 });
   assert.deepEqual(NEUTRAL, [4, 9]);
+});
+
+test("usageIndex : pas d'indice sous INDICE_MIN_UNITES unités comptées (P29)", () => {
+  assert.equal(INDICE_MIN_UNITES, 5);
+  // 4 comptées (3 résidentielles, 1 commerciale ; les terrains vacants ne comptent pas) : null
+  const quatre = cubfs([1000, 1100, 1211, 5010, 9100, 9220]);
+  assert.deepEqual(usageIndex("RES", quatre, [0, 1, 2, 3, 4, 5]), { share: null, counted: 4 });
+  // 5 comptées : un nombre
+  const cinq = cubfs([1000, 1100, 1211, 5010, 6000, 9100]);
+  assert.deepEqual(usageIndex("RES", cinq, [0, 1, 2, 3, 4, 5]), { share: 0.4, counted: 5 });
 });
 
 test("usageIndex : rien de comptable, part nulle", () => {
@@ -25,7 +35,7 @@ test("usageIndex : rien de comptable, part nulle", () => {
   assert.deepEqual(usageIndex("RES", c, [0, 1, 2]), { share: null, counted: 0 });
   assert.deepEqual(usageIndex("RES", c, []), { share: null, counted: 0 });
   // ZTP et AEP n'attendent aucune famille comptée : toute unité comptée est hors groupe
-  assert.deepEqual(usageIndex("ZTP", cubfs([1000, 4500]), [0, 1]), { share: 1, counted: 1 });
+  assert.deepEqual(usageIndex("ZTP", cubfs([1000, 1000, 5010, 6000, 7000, 4500]), [0, 1, 2, 3, 4, 5]), { share: 1, counted: 5 });
 });
 
 test("COMPATIBLE : exactement les 25 groupes d'usage de zones.json", () => {
@@ -107,6 +117,8 @@ test("zoneFiche : zone sans unité ou aux valeurs inconnues, jamais NaN ni undef
   assert.equal(v.unites, "0");
   assert.equal(v.superficie, "9\u00a0870\u00a0m²");
   const t = Object.fromEntries(trous.rows.map((r) => [r.key, r.value]));
+  assert.equal(t.indice, "Non calculable (moins de 5 unités)");
+  assert.equal(v.indice, "Non calculable (moins de 5 unités)");
   assert.equal(t.mediane, "Non inscrite au rôle");
   assert.equal(t.annee, "Non inscrite au rôle");
 });
@@ -130,8 +142,9 @@ test("notes de la fiche", () => {
 });
 
 test("zoneBuilt : agrégat et indice d'usage d'une zone", () => {
-  const c = cubfs([1000, 5010, 9100]);
-  const b = zoneBuilt("RES", c, [0, 1, 2]);
-  assert.equal(b.units, 3);
-  assert.deepEqual(b.usage, { share: 0.5, counted: 2 });
+  const c = cubfs([1000, 5010, 9100, 1000, 1000, 1100]);
+  const b = zoneBuilt("RES", c, [0, 1, 2, 3, 4, 5]);
+  assert.equal(b.units, 6);
+  assert.deepEqual(b.usage, { share: 0.2, counted: 5 });
+  assert.deepEqual(zoneBuilt("RES", c, [0, 1, 2]).usage, { share: null, counted: 2 });
 });

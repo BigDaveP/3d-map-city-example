@@ -1,11 +1,12 @@
 /**
  * Fiche de zone et comparaison de deux zones : lignes libellées, valeurs déjà formatées en français.
  * Une valeur que le rôle n'a pas s'écrit « Non inscrite au rôle », jamais NaN ni undefined. L'indice
- * d'usage est un pourcentage, sans liste d'unités (licence du rôle). Module pur.
+ * d'usage est un pourcentage, sans liste d'unités, et seulement à partir de INDICE_MIN_UNITES unités
+ * comptées (licence du rôle). Module pur.
  */
 import { FAMILY_LABEL, moneyShort } from "../evaluation/aggregate";
 import type { ZonageData } from "./data";
-import type { ZoneBuilt } from "./usage";
+import { INDICE_MIN_UNITES, type ZoneBuilt } from "./usage";
 
 export interface ZoneFiche {
   code: string;
@@ -60,7 +61,7 @@ export function zoneFiche(d: ZonageData, b: ZoneBuilt | null, i: number): ZoneFi
     ["mediane", "Valeur médiane", !b ? AUCUNE : b.medianValue === null ? NON_INSCRITE : moneyShort(b.medianValue)],
     ["annee", "Année de construction médiane", !b ? AUCUNE : b.medianYear === null ? NON_INSCRITE : String(b.medianYear)],
     ["usage", "Utilisation principale", !b ? AUCUNE : top ? `${FAMILY_LABEL[top.family]}, ${pct(top.units / b.units)} des unités` : NON_INSCRITE],
-    ["indice", "Indice d'usage", !b || b.usage.share === null ? "Non calculable : aucune unité comptée" : pct(b.usage.share)],
+    ["indice", "Indice d'usage", !b || b.usage.share === null ? `Non calculable (moins de ${INDICE_MIN_UNITES} unités)` : pct(b.usage.share)],
   ];
   return { code: z.code, rows: rows.map(([key, label, value]) => ({ key, label, value })) };
 }

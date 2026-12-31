@@ -19,7 +19,7 @@ import { lngLatToMtq } from "../src/lib/collecte/mtq";
 import { addressLabel, streetLabel, type EvaluationData, type SearchIndex } from "../src/lib/evaluation/data";
 import { labelPoint, pointInPolygon } from "../src/lib/territoire/geo";
 import { zoneRings, type ZonageData, type ZoneRec } from "../src/lib/zonage/data";
-import { COMPATIBLE, NEUTRAL, zoneBuilt, type ZoneBuiltData } from "../src/lib/zonage/usage";
+import { COMPATIBLE, INDICE_MIN_UNITES, NEUTRAL, zoneBuilt, type ZoneBuiltData } from "../src/lib/zonage/usage";
 import { cached, download, resolveGeoJson, RQA_PAGE, RQA_URL } from "./download-cache";
 import { domaine } from "./ref/dbf";
 import { PolygonIndex, ringAreaM2, simplifyRing } from "./ref/geometry";
@@ -534,7 +534,7 @@ async function agregats() {
 - **Source** : rôle d'évaluation foncière 2026 (data/evaluation/unites.json, voir data/evaluation/SOURCE.md) croisé avec les zones : une unité compte dans la zone qui contient son point (\`zone\` de \`unites.json\`) ; ${horsZone} unités hors de toute zone ne comptent nulle part.
 - **Format** : \`byZone\`, une entrée par zone dans l'ordre de \`zones.json\`, \`null\` pour ${data.byZone.length - avecUnites} zones sans unité (${avecUnites} zones en ont).
 - **Calculés** (\`src/lib/evaluation/aggregate.ts\`) : \`units\` ; \`dwellings\`, logements inscrits au rôle (un nombre absent ne compte pas) ; \`totalValue\`, somme des valeurs de l'immeuble ; \`medianValue\` et \`medianYear\`, médianes des valeurs et des années connues (un nombre pair prend la moyenne des deux du milieu, arrondie ; \`null\` sans valeur connue) ; \`byFamily\`, unités et valeur par famille CUBF (premier chiffre du code), de la plus nombreuse à la moins nombreuse ; \`unknownUse\`, unités sans CUBF.
-- **Indice d'usage** (\`usage\`, \`src/lib/zonage/usage.ts\`) : part des unités dont la famille CUBF n'est pas attendue dans le groupe d'usage de la zone ; familles neutres ${NEUTRAL.join(" et ")} (réseaux, terrains vacants) hors du compte ; \`share\` nul pour ${sansIndice} zones sans unité comptée. Table de correspondance **approximative**, choix du plan (la grille de spécifications du règlement fait foi) : ${table}. Seul le pourcentage est conservé, jamais la liste des unités.
+- **Indice d'usage** (\`usage\`, \`src/lib/zonage/usage.ts\`) : part des unités dont la famille CUBF n'est pas attendue dans le groupe d'usage de la zone ; familles neutres ${NEUTRAL.join(" et ")} (réseaux, terrains vacants) hors du compte ; calculé seulement à partir de ${INDICE_MIN_UNITES} unités comptées (en deçà, un pourcentage désignerait presque des immeubles précis) : \`share\` nul pour ${sansIndice} zones qui ont des unités. Table de correspondance **approximative**, choix du plan (la grille de spécifications du règlement fait foi) : ${table}. Seul le pourcentage est conservé, jamais la liste des unités.
 - **Taille** : \`construit.json\` ${ko("data/zonage/construit.json")} ; budget du zonage (\`zones.json\` et \`construit.json\`), ${fr(budget / 1e6, 2)} Mo gzip sur 1,5 Mo.
 `;
   writeSection("data/zonage/SOURCE.md", SECTION_CONSTRUIT, section);

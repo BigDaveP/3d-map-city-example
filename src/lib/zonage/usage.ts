@@ -45,13 +45,25 @@ export const COMPATIBLE: Record<string, readonly CubfFamily[]> = {
 /** Familles neutres, hors du numérateur et du dénominateur : réseaux (4) et terrains vacants (9), partout. */
 export const NEUTRAL: readonly CubfFamily[] = [4, 9];
 
-/** Indice d'usage : `share` = unités hors groupe / unités comptées ; null quand rien n'est compté. */
+/**
+ * Unités comptées au moins pour calculer l'indice (P29) : sous ce seuil, un pourcentage de 1 à 4 unités
+ * désignerait presque des immeubles précis (licence du rôle : pas de réidentification).
+ */
+export const INDICE_MIN_UNITES = 5;
+
+/**
+ * Indice d'usage : `share` = unités hors groupe / unités comptées ; null sous INDICE_MIN_UNITES unités
+ * comptées.
+ */
 export interface UsageIndex {
   share: number | null;
   counted: number;
 }
 
-/** Indice d'usage du groupe `group` sur les unités `idx` (sans CUBF ou neutres : non comptées). */
+/**
+ * Indice d'usage du groupe `group` sur les unités `idx` (sans CUBF ou neutres : non comptées) ; part
+ * nulle sous INDICE_MIN_UNITES unités comptées.
+ */
 export function usageIndex(group: string, c: UnitColumns, idx: readonly number[]): UsageIndex {
   const ok = COMPATIBLE[group];
   if (!ok) throw new Error(`Groupe d'usage inconnu : ${group}`);
@@ -63,7 +75,7 @@ export function usageIndex(group: string, c: UnitColumns, idx: readonly number[]
     counted++;
     if (!ok.includes(f)) off++;
   }
-  return { share: counted ? off / counted : null, counted };
+  return { share: counted >= INDICE_MIN_UNITES ? off / counted : null, counted };
 }
 
 /** Ce qui est construit dans une zone : agrégat et indice d'usage. */
