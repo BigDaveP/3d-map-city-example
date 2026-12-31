@@ -1,0 +1,74 @@
+/*
+ * Évaluation foncière : panneau (secteur, bilan, taux, coloration et légende), valeur de l'unité et
+ * bilan du secteur (dans la scène en HTML-in-Canvas, marqueurs en classique), fiche d'unité.
+ * Jetons de territoire/theme.css ; les couleurs des classes viennent de layers.ts (RAMP).
+ */
+
+.ev-h { margin: 0; font-size: var(--tr-text-sm); font-weight: 600; color: var(--tr-ink); }
+.ev-h4 { margin: 12px 0 4px; font-size: var(--tr-text-xs); font-weight: 600; color: var(--tr-ink-2); }
+.ev-hint { margin: 0; font-size: var(--tr-text-xs); line-height: 1.4; color: var(--tr-ink-2); }
+.ev-credit { margin: 0; font-size: var(--tr-text-xs); line-height: 1.35; color: var(--tr-ink-3); }
+.ev-link { padding: 0; border: 0; background: none; font: inherit; font-size: var(--tr-text-xs); font-weight: 500; color: var(--tr-accent); text-align: left; cursor: pointer; }
+.ev-link:hover { text-decoration: underline; }
+.ev-link:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 2px; border-radius: var(--r-sm); }
+.ev-tnum { font-variant-numeric: tabular-nums; }
+.ev-sw { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(20, 33, 51, 0.18); }
+
+/* ---------------------------------------------------------------- panneau */
+@media (min-width: 721px) {
+  .ev-panel { width: 340px; }
+}
+.ev-ops { display: grid; gap: 8px; }
+.ev-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.ev-tools .aq-btn { width: auto; flex: 1 1 auto; padding: 0 12px; }
+.ev-tools .aq-btn[aria-pressed="true"] { border-color: var(--tr-accent); background: var(--tr-accent-soft); }
+.ev-circle { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; padding: 8px; border: 1px solid var(--tr-line); border-radius: var(--r-sm); background: var(--tr-surface-2); font-size: var(--tr-text-xs); color: var(--tr-ink); }
+.ev-circle label { grid-column: 1 / -1; }
+.ev-circle input[type="range"] { width: 100%; accent-color: var(--tr-accent); }
+.ev-circle .aq-btn { width: auto; padding: 0 12px; }
+
+.ev-result { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--tr-line); }
+.ev-result-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ev-empty { margin: 0; padding: 4px 8px; border-radius: var(--r-sm); background: var(--tr-surface-2); font-size: var(--tr-text-xs); font-weight: 600; color: var(--tr-ink); }
+.ev-bars { display: grid; gap: 4px; margin: 4px 0; padding: 0; list-style: none; font-size: var(--tr-text-xs); }
+.ev-bars li { display: grid; grid-template-columns: minmax(0, 1fr) 64px 40px; align-items: center; gap: 8px; }
+.ev-bar-l { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--tr-ink-2); }
+.ev-bar { display: block; height: 6px; overflow: hidden; border-radius: 3px; background: var(--tr-line); }
+.ev-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--env-evaluation); }
+.ev-bar-n { text-align: right; color: var(--tr-ink); }
+.ev-rate { display: grid; grid-template-columns: 1fr 72px auto; align-items: center; gap: 6px; font-size: var(--tr-text-xs); color: var(--tr-ink); }
+.ev-rate input { width: 100%; min-height: 28px; padding: 0 6px; border: 1px solid var(--tr-line-strong); border-radius: var(--r-sm); background: var(--tr-surface); font: var(--tr-text-xs) var(--tr-font); font-variant-numeric: tabular-nums; color: var(--tr-ink); }
+.ev-rate input:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 1px; }
+.ev-rate-u { color: var(--tr-ink-3); }
+.ev-revenue { margin: 6px 0 0; font-size: var(--tr-text-sm); line-height: 1.4; color: var(--tr-ink); }
+.ev-revenue .aq-num { font-weight: 600; }
+
+.ev-legend { display: grid; gap: 6px; padding: 0 16px 8px; }
+.ev-seg { display: grid; gap: 2px; padding: 2px; border: 1px solid var(--tr-line); border-radius: var(--r-sm); background: var(--tr-surface-2); }
+.ev-seg button { min-height: 28px; padding: 0 8px; border: 0; border-radius: calc(var(--r-sm) - 2px); background: none; font: var(--tr-text-xs) var(--tr-font); color: var(--tr-ink-2); text-align: left; cursor: pointer; }
+.ev-seg button:hover { color: var(--tr-ink); }
+.ev-seg button[aria-checked="true"] { background: var(--tr-surface); font-weight: 600; color: var(--tr-ink); box-shadow: var(--shadow-1); }
+.ev-seg button:focus-visible { outline: 2px solid var(--tr-focus); outline-offset: 1px; }
+.ev-classes { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; font-size: var(--tr-text-xs); color: var(--tr-ink); }
+.ev-classes li { display: flex; align-items: center; gap: 8px; }
+.ev-foot { padding: 8px 16px 12px; }
+
+/* ---------------------------------------------------------------- inscriptions */
+.ev-tag, .ev-sector { box-sizing: border-box; display: grid; align-content: center; gap: 1px; margin: 0; padding: 5px 10px; border: 1.5px solid var(--tr-line-strong); border-radius: var(--r-md); background: var(--tr-surface); font-family: var(--tr-font); color: var(--tr-ink); white-space: nowrap; }
+.ev-tag-t { overflow: hidden; font-size: 11px; font-weight: 600; line-height: 1.25; text-overflow: ellipsis; color: var(--tr-ink-2); }
+.ev-tag-fig { font-size: 19px; font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; }
+.ev-tag { border-color: var(--tr-ink); }
+.ev-sector { border-color: var(--tr-accent); }
+.ev-sector-fig { font-size: 20px; font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; }
+.ev-sector-sub { overflow: hidden; font-size: 11px; line-height: 1.3; text-overflow: ellipsis; color: var(--tr-ink-2); }
+.ev-sector-note { overflow: hidden; font-size: 10px; line-height: 1.3; text-overflow: ellipsis; color: var(--tr-ink-3); }
+.ev-sector-empty { font-size: 13px; font-weight: 600; line-height: 1.3; }
+.ev-tag[drawable], .ev-sector[drawable] { overflow: hidden; }
+
+/* mode classique : marqueurs au-dessus du point */
+.ev-pin { pointer-events: none; }
+.ev-pin > div { margin-bottom: 10px; box-shadow: var(--shadow-1); }
+
+/* ---------------------------------------------------------------- fiche */
+.ev-stack { display: grid; grid-template-columns: 32px 1fr 32px; align-items: center; gap: 6px; margin: 8px 0 4px; padding: 4px; border-radius: var(--r-sm); background: var(--tr-accent-soft); font-size: var(--tr-text-xs); color: var(--tr-ink); text-align: center; }
+.ev-stack-btn.aq-btn { width: 32px; min-height: 28px; padding: 0; font-size: 18px; line-height: 1; }

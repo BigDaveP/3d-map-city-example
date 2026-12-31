@@ -20,7 +20,9 @@
  *   SHOT_ZN_HIC / SHOT_ZN_COMPARE / SHOT_ZN_CLASSIC=chemin.png : Zonage, codes au sol après la
  *   rotation, comparaison (HTML-in-Canvas), comparaison (classique) ;
  *   SHOT_ZN_CARD_HIC / SHOT_ZN_CARD_CLASSIC=chemin.png : fiche de la zone d'une adresse, au retour
- *   de l'Aqueduc.
+ *   de l'Aqueduc ;
+ *   SHOT_EV_CITY_HIC / SHOT_EV_CARD_HIC / SHOT_EV_SECTOR_HIC (et _CLASSIC)=chemin.png : Évaluation,
+ *   unités au zoom de la ville, fiche d'une unité d'un point à plusieurs unités, secteur dessiné.
  *   ONLY=zonage,routes : ne lance que ces fonctions (noms séparés par des virgules).
  * Chaque page de l'application a son horloge épinglée à 12:00 de la journée de référence
  * (`pin`) : les vérifications ne dépendent pas de l'heure du lancement.
@@ -2908,6 +2910,296 @@ async function zonage(b: Browser, mode: "hic" | "classic") {
   await ctx.close();
 }
 
+/**
+ * Unités au même point (copropriétés) le plus près du Centre-ville, 3 à 8 unités : matricules dans
+ * l'ordre du rôle, et leur point. Lu dans data/evaluation/unites.json.
+ */
+async function stackedUnits(): Promise<{ mats: string[]; at: [number, number] }> {
+  const d = JSON.parse(await readFile(new URL("../../data/evaluation/unites.json", import.meta.url), "utf8")) as { n: number; mat: string[]; x: number[]; y: number[] };
+  const at = new Map<string, number[]>();
+  for (let i = 0; i < d.n; i++) {
+    const k = `${d.x[i]},${d.y[i]}`;
+    at.set(k, [...(at.get(k) ?? []), i]);
+  }
+  let best: number[] = [];
+  let bestD = Infinity;
+  for (const idx of at.values()) {
+    if (idx.length < 3 || idx.length > 8) continue;
+    const dist = Math.hypot(d.x[idx[0]] / 1e6 + 72.5455, d.y[idx[0]] / 1e6 - 46.3455);
+    if (dist < bestD) [best, bestD] = [idx, dist];
+  }
+  return { mats: best.map((i) => d.mat[i]), at: [d.x[best[0]] / 1e6, d.y[best[0]] / 1e6] };
+}
+
+/**
+ * Évaluation foncière (`ONLY=evaluation`), dans un mode : unités colorées au zoom de la ville et
+ * bascule de coloration ; fiche d'une unité, « N unités à ce point » et ‹ › (la valeur posée dans la
+ * scène suit) ; secteur dessiné (4 clics et un double-clic) avec son bilan, ses recettes « taux de
+ * démo » et un taux changé ; secteur dans le fleuve vide ; Échap pendant un dessin ; cercle au
+ * clavier ; adresse cherchée (P37) ; passage au Zonage pendant un dessin, puis retour (lieu gardé).
+ */
+async function evaluation(b: Browser, mode: "hic" | "classic") {
+  const EV = `/carte/evaluation?mode=${mode}`;
+  console.log(`\n== ${EV} : unités, fiche, secteur dessiné, recettes`);
+  const shot = async (name: string) => {
+    const path = process.env[`SHOT_EV_${name}_${mode.toUpperCase()}`];
+    if (!path) return;
+    await p.screenshot({ path });
+    console.log(`capture : ${path}`);
+  };
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}${EV}`);
+  const ready = await p
+    .waitForFunction(() => (window as any).__territoire?.evaluation && (window as any).__territoire.map.getLayer("ev-units"), null, { timeout: 60_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("Évaluation montée : couche ev-units, pilotage __territoire.evaluation", ready);
+  if (!ready) {
+    check("aucune erreur console", errors.length === 0, errors.join(" | "));
+    await ctx.close();
+    return;
+  }
+  const hicTex = (key: string) => p.evaluate((k) => !!(window as any).__hicMap?.layer?.panels.get(k)?.tex, key);
+  const waitTex = (key: string) => p.waitForFunction((k) => !!(window as any).__hicMap?.layer?.panels.get(k)?.tex, key, { timeout: 10_000 }).catch(() => {});
+  const jump = (center: [number, number], zoom: number) =>
+    p.evaluate(
+      ([c, z]) =>
+        new Promise<void>((res) => {
+          const m = (window as any).__territoire.map;
+          m.once("idle", () => res());
+          m.jumpTo({ center: c, zoom: z, pitch: 0, bearing: 0 });
+        }),
+      [center, zoom] as const,
+    );
+  const panelText = () => p.locator(".ev-panel").innerText().catch(() => "");
+
+  // --- unités colorées au zoom de la ville
+  await p.evaluate(() => new Promise<void>((res) => ((window as any).__territoire.map.loaded() ? res() : (window as any).__territoire.map.once("idle", () => res()))));
+  await p.waitForTimeout(800);
+  const city = await p.evaluate(() => {
+    const w = window as any;
+    return {
+      mode: w.__territoire.store.getState().mode,
+      zoom: Math.round(w.__territoire.map.getZoom() * 10) / 10,
+      rendered: w.__territoire.map.queryRenderedFeatures({ layers: ["ev-units"] }).length,
+      colorBy: w.__territoire.evaluation.colorBy(),
+      color: JSON.stringify(w.__territoire.map.getPaintProperty("ev-units", "circle-color")),
+      classes: document.querySelectorAll(".ev-classes li").length,
+      legend: document.querySelector(".ev-classes")?.textContent ?? "",
+    };
+  });
+  check(
+    `zoom de la ville (${city.zoom}) : plus de 1 000 unités rendues, colorées par la valeur au m² (7 classes en $/m², gris « Non inscrit au rôle »)`,
+    city.mode === mode && city.rendered > 1000 && city.colorBy === "m2" && city.color.includes('"m2"') && city.classes === 8 && city.legend.includes("$/m²") && city.legend.includes("Non inscrit au rôle"),
+    JSON.stringify({ ...city, color: undefined }),
+  );
+  await shot("CITY");
+  await p.getByRole("radio", { name: "Valeur totale" }).click();
+  await p.waitForTimeout(200);
+  const total = await p.evaluate(() => ({ by: (window as any).__territoire.evaluation.colorBy(), color: JSON.stringify((window as any).__territoire.map.getPaintProperty("ev-units", "circle-color")), legend: document.querySelector(".ev-classes")?.textContent ?? "" }));
+  await p.getByRole("radio", { name: "Année de construction" }).click();
+  await p.waitForTimeout(200);
+  const year = await p.evaluate(() => ({ by: (window as any).__territoire.evaluation.colorBy(), legend: document.querySelector(".ev-classes")?.textContent ?? "" }));
+  await p.getByRole("radio", { name: "Valeur au m² de terrain" }).click();
+  check(
+    "bascule : « Valeur totale » (bornes en $), « Année de construction » (bornes en années), retour au m²",
+    total.by === "total" && total.color.includes('"total"') && /\d\s?\$/.test(total.legend) && year.by === "annee" && /19\d\d à 19\d\d/.test(year.legend) && (await p.evaluate(() => (window as any).__territoire.evaluation.colorBy())) === "m2",
+    JSON.stringify({ total: total.legend.slice(0, 60), year: year.legend.slice(0, 60) }),
+  );
+
+  // --- unités au même point : la première à l'ouverture, ‹ › passent de l'une à l'autre
+  const stack = await stackedUnits();
+  await jump(stack.at, 17.5);
+  const [ux, uy] = (await p.evaluate((m) => (window as any).__territoire.evaluation.point(m), stack.mats[1])) as [number, number];
+  await p.mouse.click(ux, uy);
+  const card = p.locator('[data-testid="inspector"]');
+  await card.waitFor({ timeout: 5_000 }).catch(() => {});
+  if (mode === "hic") await waitTex(`ev-value:${stack.mats[0]}`);
+  const opened = await p.evaluate(() => {
+    const w = window as any;
+    return {
+      selected: w.__territoire.evaluation.selected(),
+      stacked: w.__territoire.evaluation.stacked(),
+      place: w.__territoire.store.getState().place,
+      card: document.querySelector('[data-testid="inspector"]')?.textContent ?? "",
+      pins: document.querySelectorAll(".ev-pin .ev-tag").length,
+      tags: [...document.querySelectorAll<HTMLElement>('[data-panel^="ev-value:"]')].map((e) => e.dataset.panel),
+    };
+  });
+  const scene0 = mode === "hic" ? await hicTex(`ev-value:${stack.mats[0]}`) : opened.pins === 1;
+  check(
+    `clic sur une unité d'un point à ${stack.mats.length} unités : la première s'ouvre, fiche avec « Matricule » et « ${stack.mats.length} unités à ce point », lieu gardé, ${mode === "hic" ? "ev-value capturée" : "marqueur de valeur"}`,
+    opened.selected === stack.mats[0] && opened.stacked === stack.mats.length && opened.card.includes("Matricule") && opened.card.includes(`${stack.mats.length} unités à ce point`) && !/NaN|undefined/.test(opened.card) && !/indice/i.test(opened.card) && opened.place?.mat === stack.mats[0] && scene0,
+    JSON.stringify({ ...opened, card: opened.card.slice(0, 120) }),
+  );
+  await card.getByRole("button", { name: "Unité suivante à ce point" }).click();
+  if (mode === "hic") await waitTex(`ev-value:${stack.mats[1]}`);
+  const next = await p.evaluate(() => ({ selected: (window as any).__territoire.evaluation.selected(), tags: [...document.querySelectorAll<HTMLElement>('[data-panel^="ev-value:"]')].map((e) => e.dataset.panel), pins: [...document.querySelectorAll(".ev-pin .ev-tag")].length }));
+  const scene1 = mode === "hic" ? (await hicTex(`ev-value:${stack.mats[1]}`)) && next.tags.join() === `ev-value:${stack.mats[1]}` : next.pins === 1;
+  await card.getByRole("button", { name: "Unité précédente à ce point" }).click();
+  const prev = await p.evaluate(() => (window as any).__territoire.evaluation.selected());
+  check("‹ › : l'unité suivante puis la précédente, la valeur dans la scène suit (une seule)", next.selected === stack.mats[1] && prev === stack.mats[0] && scene1, JSON.stringify({ next, prev }));
+  await p.waitForTimeout(mode === "hic" ? 800 : 200);
+  await shot("CARD");
+  await card.getByRole("button", { name: "Fermer la fiche" }).click();
+  await p.waitForTimeout(200);
+
+  // --- secteur dessiné : quatre clics, puis un double-clic au quatrième sommet
+  const box = await p.evaluate(() => {
+    const r = (window as any).__territoire.map.getContainer().getBoundingClientRect();
+    return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+  });
+  const corners: [number, number][] = [
+    [box.cx - 160, box.cy - 120],
+    [box.cx + 160, box.cy - 120],
+    [box.cx + 160, box.cy + 120],
+    [box.cx - 160, box.cy + 120],
+  ];
+  await p.getByRole("button", { name: "Dessiner un secteur" }).click();
+  const drawingOn = await p.evaluate(() => (window as any).__territoire.evaluation.drawing());
+  for (const [x, y] of corners) {
+    await p.mouse.click(x, y);
+    await p.waitForTimeout(350);
+  }
+  await p.mouse.dblclick(corners[3][0], corners[3][1]);
+  await p.locator(".ev-result").waitFor({ timeout: 5_000 }).catch(() => {});
+  if (mode === "hic") await waitTex("ev-sector");
+  const drawn = await p.evaluate(() => {
+    const w = window as any;
+    const map = w.__territoire.map;
+    const style = map.getStyle();
+    const data = map.getSource("ev-sector")?.serialize().data;
+    return {
+      drawing: w.__territoire.evaluation.drawing(),
+      sector: w.__territoire.evaluation.sector(),
+      ring: data?.geometry?.coordinates?.[0]?.length ?? 0,
+      zoom: map.getZoom(),
+      draft: style.layers.filter((l: any) => l.id.startsWith("ev-draft")).length,
+      revenue: document.querySelector('[data-testid="ev-revenue"]')?.textContent ?? "",
+      pins: document.querySelectorAll(".ev-pin .ev-sector").length,
+    };
+  });
+  const sectorShown = mode === "hic" ? await hicTex("ev-sector") : drawn.pins === 1;
+  check(
+    `« Dessiner un secteur », 4 clics et un double-clic : secteur à 4 sommets (aucun en double), ${drawn.sector?.units ?? 0} unités, recettes « taux de démo », ${mode === "hic" ? "ev-sector capturé" : "marqueur du bilan"}, plus de brouillon, pas de zoom`,
+    drawingOn && !drawn.drawing && drawn.ring === 5 && (drawn.sector?.units ?? 0) > 0 && drawn.sector!.revenue > 0 && drawn.revenue.includes("Recettes foncières estimées") && drawn.revenue.includes("taux de démo, sans catégories d'immeubles ni exemptions") && drawn.draft === 0 && Math.abs(drawn.zoom - 17.5) < 0.01 && sectorShown,
+    JSON.stringify(drawn),
+  );
+  await p.waitForTimeout(mode === "hic" ? 800 : 200);
+  await shot("SECTOR");
+  const rate = p.locator('input[data-rate="residuel"]');
+  await rate.fill("1.5");
+  await p.waitForTimeout(200);
+  const changed = await p.evaluate(() => ({ sector: (window as any).__territoire.evaluation.sector(), text: document.querySelector('[data-testid="ev-revenue"]')?.textContent ?? "" }));
+  check("taux résiduel à 1,5 : les recettes changent (« taux saisis »)", changed.sector.revenue > drawn.sector!.revenue && changed.text.includes("taux saisis"), `${drawn.sector?.revenue} → ${changed.sector.revenue}`);
+  await p.getByRole("button", { name: /Revenir aux taux de démo/ }).click();
+
+  // --- secteur dans le fleuve : aucune unité, des zéros, aucun NaN
+  await jump([-72.525, 46.335], 15);
+  await p.getByRole("button", { name: "Dessiner un secteur" }).click();
+  for (const [dx, dy] of [
+    [-90, -60],
+    [90, -60],
+    [90, 60],
+  ]) {
+    await p.mouse.click(box.cx + dx, box.cy + dy);
+    await p.waitForTimeout(350);
+  }
+  await p.keyboard.press("Enter");
+  await p.waitForTimeout(400);
+  const river = await p.evaluate(() => ({ sector: (window as any).__territoire.evaluation.sector(), text: document.querySelector(".ev-result")?.textContent ?? "" }));
+  check(
+    "secteur dans le fleuve (Entrée) : « Aucune unité dans ce secteur », zéros, aucun NaN",
+    river.sector?.units === 0 && river.sector.total === 0 && river.sector.revenue === 0 && river.text.includes("Aucune unité dans ce secteur") && !/NaN|undefined/.test(river.text),
+    JSON.stringify({ ...river, text: river.text.slice(0, 120) }),
+  );
+
+  // --- Échap pendant un dessin : plus de brouillon, plus de dessin
+  await p.getByRole("button", { name: "Dessiner un secteur" }).click();
+  await p.mouse.click(box.cx - 50, box.cy);
+  await p.waitForTimeout(350);
+  await p.mouse.click(box.cx + 50, box.cy);
+  await p.waitForTimeout(350);
+  const draftMid = await p.evaluate(() => (window as any).__territoire.map.getStyle().layers.filter((l: any) => l.id.startsWith("ev-draft")).length);
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(200);
+  const esc = await p.evaluate(() => {
+    const w = window as any;
+    return { drawing: w.__territoire.evaluation.drawing(), draft: w.__territoire.map.getStyle().layers.filter((l: any) => l.id.startsWith("ev-draft")).length, source: !!w.__territoire.map.getSource("ev-draft"), dblZoom: w.__territoire.map.doubleClickZoom.isEnabled() };
+  });
+  check("Échap pendant un dessin : brouillon retiré (couches et source), dessin fini, zoom au double-clic rendu", draftMid === 2 && !esc.drawing && esc.draft === 0 && !esc.source && esc.dblZoom, JSON.stringify({ draftMid, ...esc }));
+
+  // --- cercle au clavier : Tab, curseur, Entrée
+  await jump([-72.545, 46.345], 14);
+  await p.getByRole("button", { name: "Cercle autour du centre" }).focus();
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("Tab");
+  const onSlider = await p.evaluate(() => (document.activeElement as HTMLInputElement | null)?.type);
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("Tab");
+  await p.keyboard.press("Enter");
+  if (mode === "hic") await waitTex("ev-sector");
+  await p.waitForTimeout(300);
+  const circle = await p.evaluate(() => ({ sector: (window as any).__territoire.evaluation.sector(), title: document.querySelector(".ev-result h3")?.textContent ?? "" }));
+  const circleShown = mode === "hic" ? await hicTex("ev-sector") : (await p.locator(".ev-pin .ev-sector").count()) === 1;
+  check("cercle au clavier (Tab, flèche, Tab, Entrée) : 600 m autour du centre, des unités, bilan dans la scène", onSlider === "range" && (circle.sector?.units ?? 0) > 0 && circle.title.includes("600 m") && circleShown, JSON.stringify({ onSlider, ...circle }));
+
+  // --- adresse cherchée : l'unité, avec l'adresse choisie (P37)
+  await p.locator(".aq-search input").fill("140 Saint-Antoine");
+  const hit = p.locator('[role="option"]', { hasText: "140 rue Saint-Antoine" }).first();
+  await hit.waitFor({ timeout: 15_000 }).catch(() => {});
+  await hit.click().catch(() => {});
+  await p.waitForFunction(() => (window as any).__territoire.evaluation.selected() === "783359778800000000", null, { timeout: 10_000 }).catch(() => {});
+  const addr = await p.evaluate(() => ({ selected: (window as any).__territoire.evaluation.selected(), place: (window as any).__territoire.store.getState().place, focus: (window as any).__territoire.store.getState().focus, card: document.querySelector('[data-testid="inspector"]')?.textContent ?? "" }));
+  check(
+    "recherche « 140 Saint-Antoine » : unité 7833-59-7788, fiche à « 140 rue Saint-Antoine » (pas la première adresse au rôle), lieu gardé, focus consommé",
+    addr.selected === "783359778800000000" && addr.place?.label === "140 rue Saint-Antoine" && !!addr.place.zone && addr.card.includes("140 rue Saint-Antoine") && addr.focus === null,
+    JSON.stringify({ ...addr, card: addr.card.slice(0, 80) }),
+  );
+
+  // --- vers le Zonage pendant un dessin : rien de l'Évaluation ne reste
+  await p.getByRole("button", { name: "Dessiner un secteur" }).click();
+  await p.mouse.click(box.cx - 200, box.cy - 100);
+  await p.waitForTimeout(350);
+  await p.evaluate(() => ((window as any).__evApi = (window as any).__territoire.evaluation));
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Zonage/ }).click();
+  await p.waitForFunction(() => (window as any).__territoire.zonage?.selected(), null, { timeout: 30_000 }).catch(() => {});
+  await p.waitForTimeout(500);
+  const left = await p.evaluate(() => {
+    const w = window as any;
+    const style = w.__territoire.map.getStyle();
+    const L = w.__hicMap?.layer;
+    return {
+      drawing: w.__evApi.drawing(),
+      layers: style.layers.filter((l: any) => l.id.startsWith("ev-")).map((l: any) => l.id),
+      sources: Object.keys(style.sources).filter((s) => s.startsWith("ev-")),
+      surfaces: [...(L ? L.panels.keys() : []), ...[...document.querySelectorAll<HTMLElement>("[data-panel]")].map((e) => e.dataset.panel ?? "")].filter((k: string) => k.startsWith("ev-")),
+      markers: document.querySelectorAll(".ev-pin").length,
+      dblZoom: w.__territoire.map.doubleClickZoom.isEnabled(),
+      cursor: w.__territoire.map.getCanvasContainer().style.cursor,
+      api: !!w.__territoire.evaluation,
+      zone: w.__territoire.zonage?.selected() ?? null,
+      place: w.__territoire.store.getState().place,
+    };
+  });
+  check(
+    "vers le Zonage pendant un dessin : drawing() faux, aucune couche ni source ev-*, aucune surface ni marqueur, zoom au double-clic rendu, pilotage retiré ; le Zonage sélectionne la zone du lieu gardé",
+    !left.drawing && left.layers.length === 0 && left.sources.length === 0 && left.surfaces.length === 0 && left.markers === 0 && left.dblZoom && left.cursor !== "crosshair" && !left.api && left.zone === left.place?.zone && left.place?.mat === "783359778800000000",
+    JSON.stringify(left),
+  );
+  // retour à l'Évaluation : le lieu gardé (spec 5.4) resélectionne son unité
+  await p.locator(".tr-switcher-btn").click();
+  await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name: /Évaluation/ }).click();
+  await p.waitForFunction(() => (window as any).__territoire.evaluation?.selected(), null, { timeout: 30_000 }).catch(() => {});
+  const back = await p.evaluate(() => ({ selected: (window as any).__territoire.evaluation?.selected() ?? null, card: document.querySelector('[data-testid="inspector"]')?.textContent ?? "", sector: (window as any).__territoire.evaluation?.sector() ?? null }));
+  check("retour à l'Évaluation : l'unité du lieu gardé est sélectionnée, fiche à l'adresse choisie, aucun secteur", back.selected === "783359778800000000" && back.card.includes("140 rue Saint-Antoine") && back.sector === null, JSON.stringify({ ...back, card: back.card.slice(0, 80) }));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
 /** Comme `legendVisible`, pour le panneau de la Collecte : légende et attributions dans le pied fixe, visibles. */
 async function legendVisibleCl(p: Page) {
   return p.evaluate(() => {
@@ -2950,6 +3242,8 @@ try {
   await step(deneigement, b, "classic");
   await step(zonage, b, "hic");
   await step(zonage, b, "classic");
+  await step(evaluation, b, "hic");
+  await step(evaluation, b, "classic");
   await step(meteoDown, b);
   await step(snowDay, b);
   await step(envSwitch, b);
