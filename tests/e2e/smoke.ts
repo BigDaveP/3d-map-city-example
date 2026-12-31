@@ -452,17 +452,49 @@ async function envSwitch(b: Browser) {
     zn.url && zn.mounted && zn.st.sameMap && zn.st.sameCanvas && zn.st.noReload && zn.st.env === "zonage" && zn.st.aqLayers.length === 0 && !zn.st.aqueducApi,
     JSON.stringify({ url: p.url(), mounted: zn.mounted, env: zn.st.env, aq: zn.st.aqLayers.length }),
   );
-  const ev = await viaSwitcher(/Évaluation/, "/carte/evaluation", "!!(window.__territoire.evaluation && window.__territoire.map.getLayer('ev-units'))");
-  const evLeft = await p.evaluate(() => (window as any).__territoire.map.getStyle().layers.filter((l: { id: string }) => l.id.startsWith("zn-")).length);
+  // au Zonage, une adresse cherchée : sa zone sélectionnée, l'épingle et les codes au sol zn:* sont là
+  // avant de partir (sinon « rien ne reste » ne prouverait rien)
+  const place = await addressPlace(564, "rue des Forges");
+  await p.locator(".aq-search input").fill("564 des Forges");
+  const znHit = p.locator('[role="option"]', { has: p.locator(".tr-hit-l", { hasText: /^564 rue des Forges$/ }) }).first();
+  await znHit.waitFor({ timeout: 15_000 }).catch(() => {});
+  await znHit.click().catch(() => {});
+  const znShown = await p
+    .waitForFunction(
+      (zone) => {
+        const L = (window as any).__hicMap?.layer;
+        const keys: string[] = L ? [...L.panels.keys()] : [];
+        return (window as any).__territoire.zonage?.selected() === zone && !!document.querySelector(".zn-pin") && keys.some((k) => k.startsWith("zn:") && L.panels.get(k)?.tex);
+      },
+      place?.zone ?? "",
+      { timeout: 20_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  const znKeys = (await sceneState(p)).panelKeys.filter((k) => k.startsWith("zn:"));
   check(
-    "clic sur « Évaluation foncière » : URL /carte/evaluation, Évaluation montée (ev-units, pilotage), même carte, sans rechargement, aucune couche zn-*",
-    ev.url && ev.mounted && ev.st.sameMap && ev.st.noReload && ev.st.env === "evaluation" && evLeft === 0 && !ev.st.panelKeys.some((k) => k.startsWith("zn:")),
+    `Zonage, « 564 des Forges » : zone ${place?.zone} sélectionnée, épingle .zn-pin, codes au sol zn:* capturés (avant de partir)`,
+    !!place && znShown && znKeys.length > 0,
+    JSON.stringify({ place, znShown, zn: znKeys.length }),
+  );
+  const ev = await viaSwitcher(/Évaluation/, "/carte/evaluation", "!!(window.__territoire.evaluation && window.__territoire.map.getLayer('ev-units'))");
+  const evLeft = await p.evaluate(() => ({ layers: (window as any).__territoire.map.getStyle().layers.filter((l: { id: string }) => l.id.startsWith("zn-")).length, pins: document.querySelectorAll(".zn-pin, .zn-flat").length }));
+  check(
+    "clic sur « Évaluation foncière » : URL /carte/evaluation, Évaluation montée (ev-units, pilotage), même carte, sans rechargement, aucune couche zn-*, ni code au sol ni épingle du Zonage",
+    ev.url && ev.mounted && ev.st.sameMap && ev.st.noReload && ev.st.env === "evaluation" && evLeft.layers === 0 && evLeft.pins === 0 && !ev.st.panelKeys.some((k) => k.startsWith("zn:")),
     JSON.stringify({ url: p.url(), mounted: ev.mounted, env: ev.st.env, zn: evLeft }),
   );
+  // l'unité du lieu gardé sélectionnée : sa valeur posée dans la scène (ev-value:*) avant de partir
+  const evShown = await p
+    .waitForFunction((mat) => (window as any).__territoire.evaluation?.selected() === mat && !!(window as any).__hicMap?.layer?.panels.get(`ev-value:${mat}`)?.tex, place?.mat ?? "", { timeout: 20_000 })
+    .then(() => true)
+    .catch(() => false);
+  check(`Évaluation : unité ${place?.mat} du lieu gardé sélectionnée, valeur ev-value:* capturée (avant de partir)`, evShown, JSON.stringify((await sceneState(p)).panelKeys.filter((k) => k.startsWith("ev-"))));
   const aq = await viaSwitcher(/Aqueduc/, AQ, "!!(window.__aqueduc && window.__territoire.map.getLayer('aq-pipes'))");
-  await p
+  const sectorsBack = await p
     .waitForFunction(() => [...((window as any).__hicMap?.layer?.panels.keys() ?? [])].some((k: string) => k.startsWith("sector:")), null, { timeout: 20_000 })
-    .catch(() => {});
+    .then(() => true)
+    .catch(() => false);
   const rest = await p.evaluate(() => {
     const w = window as any;
     const style = w.__territoire.map.getStyle();
@@ -474,14 +506,15 @@ async function envSwitch(b: Browser) {
       layers: style.layers.map((l: { id: string }) => l.id).filter((id: string) => /^(zn|ev|dn|cl)-/.test(id)),
       sources: Object.keys(style.sources).filter((k) => /^(zn|ev|dn|cl)-/.test(k)),
       foreign: [...new Set(keys.filter((k) => !own.includes(k.slice(0, k.indexOf(":")))))],
+      sectors: keys.filter((k) => k.startsWith("sector:")).length,
       markers: document.querySelectorAll(".zn-pin, .zn-flat, .ev-pin").length,
       apis: ["zonage", "evaluation", "snow"].filter((k) => !!w.__territoire[k]),
     };
   });
   check(
-    "retour à l'Aqueduc (après Zonage → Évaluation) : aucune couche ni source zn-* ou ev-*, aucune surface ni marqueur d'un autre environnement, pilotages retirés ; l'aqueduc revenu",
-    aq.url && aq.mounted && aq.st.pipes && aq.st.sameMap && aq.st.noReload && rest.layers.length === 0 && rest.sources.length === 0 && rest.foreign.length === 0 && rest.markers === 0 && rest.apis.length === 0,
-    JSON.stringify(rest),
+    "retour à l'Aqueduc (après Zonage → Évaluation) : aucune couche ni source zn-* ou ev-*, aucune surface ni marqueur d'un autre environnement, pilotages retirés ; l'aqueduc revenu (surfaces sector:* présentes)",
+    aq.url && aq.mounted && aq.st.pipes && aq.st.sameMap && aq.st.noReload && sectorsBack && rest.sectors > 0 && rest.layers.length === 0 && rest.sources.length === 0 && rest.foreign.length === 0 && rest.markers === 0 && rest.apis.length === 0,
+    JSON.stringify({ ...rest, sectorsBack }),
   );
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();

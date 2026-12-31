@@ -131,9 +131,10 @@ export interface ScreenBox {
  * ne la remonte pas à l'écran (vue de dessus), ou au-delà de 32 niveaux, elle reste au niveau 0.
  *
  * Plafond (P42) : une montée qui élargirait la boîte de plus de `STACK_GROW_MAX` fois sa largeur au
- * niveau 0 (perspective, caméra peu inclinée), ou qui la pousserait hors de `view` (écran, px) par un
- * bord que la boîte au niveau 0 ne dépasse pas, la laisse au niveau 0 : vue de loin, des étiquettes qui
- * se recouvrent valent mieux qu'une fiche démesurée ou hors de l'écran.
+ * niveau 0 (perspective, caméra peu inclinée), ou qui la ferait déborder de `view` (écran, px) par un
+ * bord plus que la boîte au niveau 0 (déjà coupée par le haut : elle ne monte pas), la laisse au
+ * niveau 0 : vue de loin, des étiquettes qui se recouvrent valent mieux qu'une fiche démesurée ou
+ * hors de l'écran.
  */
 export function stackBoxes(
   n: number,
@@ -143,11 +144,12 @@ export function stackBoxes(
 ): { levels: number[]; crew: number } {
   const hits = (a: ScreenBox, b: ScreenBox) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
   const width = (b: ScreenBox) => b.x1 - b.x0;
-  const out = (b: ScreenBox) => (view ? [b.x0 < 0, b.y0 < 0, b.x1 > view.w, b.y1 > view.h] : [false, false, false, false]);
+  // débordement hors de l'écran par bord (px) : gauche, haut, droite, bas
+  const over = (b: ScreenBox) => (view ? [Math.max(0, -b.x0), Math.max(0, -b.y0), Math.max(0, b.x1 - view.w), Math.max(0, b.y1 - view.h)] : [0, 0, 0, 0]);
   const placed: ScreenBox[] = [];
   const lowest = (at: (level: number) => ScreenBox | null) => {
     const ground = at(0);
-    const groundOut = ground ? out(ground) : [];
+    const groundOver = ground ? over(ground) : [];
     let prev: ScreenBox | null = null;
     for (let level = 0; level < 32; level++) {
       const b = level ? at(level) : ground;
@@ -155,7 +157,7 @@ export function stackBoxes(
       // un niveau qui ne monte pas à l'écran (vue de dessus : on monte vers la caméra) n'aide pas
       if (prev && b.y1 > prev.y1 - 1) return { level: 0, box: ground };
       // plafond : trop agrandie par la perspective, ou poussée hors de l'écran
-      if (level && (width(b) > STACK_GROW_MAX * width(ground) || out(b).some((o, k) => o && !groundOut[k]))) return { level: 0, box: ground };
+      if (level && (width(b) > STACK_GROW_MAX * width(ground) || over(b).some((o, k) => o > groundOver[k]))) return { level: 0, box: ground };
       if (!placed.some((x) => hits(b, x))) return { level, box: b };
       prev = b;
     }

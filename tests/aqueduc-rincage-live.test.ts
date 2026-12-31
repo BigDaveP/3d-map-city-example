@@ -237,3 +237,36 @@ test("stackBoxes (P42) : 7 vannes et un poteau au même point ; aucune montée n
   const low = (_: number, level: number) => ({ x0: 0, y0: 790 - 30 * level, x1: 100, y1: 810 - 30 * level });
   assert.deepEqual(stackBoxes(2, low, null, VIEW), { levels: [0, 1], crew: 0 });
 });
+
+test("stackBoxes (P42) : une boîte déjà coupée au sol par le haut n'est pas montée plus loin hors de l'écran ; le débordement compte, pas seulement le bord franchi", () => {
+  // deux étiquettes au même point, la première coupée de 1 px par le haut au niveau 0 : la seconde
+  // monterait de 30 px de plus hors de l'écran, elle reste au niveau 0 (recouvrement accepté)
+  const top = (_: number, level: number) => ({ x0: 500, y0: -1 - 30 * level, x1: 600, y1: 19 - 30 * level });
+  assert.deepEqual(stackBoxes(2, top, null, VIEW), { levels: [0, 0], crew: 0 });
+  // la fiche de l'équipe au poteau, son haut à 1 px au-dessus de l'écran : elle ne monte pas au-dessus des étiquettes
+  const tag = (_: number, level: number) => ({ x0: 500, y0: 140 - 30 * level, x1: 600, y1: 160 - 30 * level });
+  const crew = (level: number) => ({ x0: 450, y0: -1 - 30 * level, x1: 714, y1: 117 - 30 * level });
+  const r = stackBoxes(3, tag, crew, VIEW);
+  assert.equal(r.crew, 0);
+  // même règle à gauche : une montée qui déborde davantage par la gauche (perspective) est refusée
+  const left = (_: number, level: number) => ({ x0: -2 - 5 * level, y0: 400 - 30 * level, x1: 98 + 5 * level, y1: 420 - 30 * level });
+  assert.deepEqual(stackBoxes(2, left, null, VIEW), { levels: [0, 0], crew: 0 });
+});
+
+test("stackLevels (P42, mode classique) : marqueurs de taille fixe ; une montée qui sortirait par le haut de l'écran reste au niveau 0, ailleurs l'empilement tient", () => {
+  const tag = { w: 128, h: 26 };
+  const card = { w: 264, h: 118 };
+  const view = { w: 1280, h: 800 };
+  // au milieu de l'écran : trois étiquettes au même point s'empilent, la fiche passe au-dessus
+  const mid = [{ x: 600, y: 400 }, { x: 600, y: 400 }, { x: 600, y: 400 }];
+  assert.deepEqual(stackLevels(mid, tag, { x: 600, y: 400 }, card, view), { levels: [0, 1, 2], crew: 3 });
+  // près du haut (y = 120) : la fiche au niveau 3 (bas à 120 − 90, haut à −88) sortirait de l'écran,
+  // elle reste au niveau 0 ; les étiquettes tiennent (haut à 120 − 60 − 26 = 34 px)
+  const high = [{ x: 600, y: 120 }, { x: 600, y: 120 }, { x: 600, y: 120 }];
+  assert.deepEqual(stackLevels(high, tag, { x: 600, y: 120 }, card, view), { levels: [0, 1, 2], crew: 0 });
+  // tout en haut (y = 40) : la deuxième étiquette (haut à 40 − 30 − 26 = −16) sortirait, niveau 0 ;
+  // sans écran donné (ancien appel), l'empilement l'aurait montée
+  const top = [{ x: 600, y: 40 }, { x: 600, y: 40 }];
+  assert.deepEqual(stackLevels(top, tag, null, card, view).levels, [0, 0]);
+  assert.deepEqual(stackLevels(top, tag, null, card).levels, [0, 1]);
+});
