@@ -65,6 +65,31 @@ test("refHits : un numéro seul ou une rue d'un caractère ne donne pas d'adress
   assert.deepEqual(labels("13 recollets"), []);
 });
 
+test("refHits : une lettre seule après le numéro, relue comme début de rue, doit commencer un mot", () => {
+  const idx: SearchIndex = {
+    v: 1,
+    zones: ["RES-1234"],
+    streets: ["boulevard de la Gabelle", "rue de l’Acadie"],
+    mat: ["100000000000000000", "200000000000000000"],
+    x: [0, 0],
+    y: [0, 0],
+    zone: [0, 0],
+    addr: [
+      [0, 0, 13129, ""],
+      [1, 1, 45, ""],
+    ],
+  };
+  const l = (raw: string) => refHits(idx, raw, null).map((h) => h.label);
+  // « a gabelle » n'est pas un début de mot de « de la gabelle » (l·a gabelle) : ni suffixe A, ni rue
+  assert.deepEqual(l("13129a Gabelle"), []);
+  assert.deepEqual(l("13129 a gabelle"), []);
+  // la deuxième lecture reste valide quand la lettre commence un mot de la rue
+  assert.deepEqual(l("45 l acadie"), ["45 rue de l’Acadie"]);
+  assert.deepEqual(l("13129 la gabelle"), ["13129 boulevard de la Gabelle"]);
+  // sans lettre seule, une seule lecture : la sous-chaîne suffit toujours
+  assert.deepEqual(l("13129 abelle"), ["13129 boulevard de la Gabelle"]);
+});
+
 test("refHits : une adresse partagée (condo) donne un résultat, la première unité", () => {
   const h = refHits(IDX, "1234a forges", "evaluation");
   assert.equal(h.length, 1);

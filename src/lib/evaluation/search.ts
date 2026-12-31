@@ -82,8 +82,8 @@ function zoneHits(idx: SearchIndex, raw: string): SearchHit[] {
 /**
  * Adresses du rôle : le numéro exact, le suffixe s'il est tapé, la rue en sous-chaîne sans son
  * générique. Le générique tapé (ou son abréviation), s'il est celui de la rue, la fait passer devant.
- * Une lettre seule après le numéro est lue d'abord comme suffixe, puis comme début de la rue. Une
- * adresse partagée par plusieurs unités (copropriété) donne un résultat : la première unité.
+ * Une lettre seule après le numéro est lue d'abord comme suffixe, puis comme début d'un mot de la
+ * rue. Une adresse partagée par plusieurs unités (copropriété) donne un résultat : la première unité.
  */
 function addressHits(idx: SearchIndex, q: string, env: EnvId | null): SearchHit[] {
   const m = ADDRESS_RE.exec(q);
@@ -102,6 +102,9 @@ function addressHits(idx: SearchIndex, q: string, env: EnvId | null): SearchHit[
     if (street.length < MIN_STREET) return;
     for (const [unit, s, n, suf] of idx.addr) {
       if (n !== num || (suffix && fold(suf) !== suffix) || !p.key[s].includes(street)) continue;
+      // relue comme début de rue, la lettre seule doit commencer un mot (« 13129a gabelle » ne trouve
+      // pas « de la gabelle ») ; la première lecture garde la sous-chaîne
+      if (reading > 0 && !` ${p.key[s]}`.includes(` ${street}`)) continue;
       const k = `${s}|${suf}`;
       if (found.has(k)) continue; // les unités sont dans l'ordre des matricules : la première reste
       // la première lecture d'abord ; dans une lecture, le générique tapé, s'il est celui de la rue
