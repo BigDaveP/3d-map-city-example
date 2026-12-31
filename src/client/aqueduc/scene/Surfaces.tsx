@@ -11,17 +11,17 @@
  *    (surface mobile), et `valve:<libellé>` / `hydrant:<poteau>`, étiquettes de l'étape en cours.
  * Les bâtiments les masquent (profondeur partagée) et bloquent les clics là où ils les cachent.
  */
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import type { Map as MlMap } from "maplibre-gl";
 import { CITY } from "@/lib/aqueduc/city";
 import { metersPerPixel, placeGround, placePanel, placeVertical, pxPerMeter, verticalFlip, type PanelPlacement } from "../../hic3d/geometry";
-import { TRANSITION_MS } from "../../hic3d/panelLayer";
+import { TRANSITION_MS, type PlaceContext } from "../../hic3d/panelLayer";
 import { HicHost, type HicHostProps, type SurfaceSpec } from "../../hic3d/HicHost";
 import type { Metrics } from "../../hic3d/metrics";
 import { lineCenter, segment, type NetIndex } from "../net";
 import { hicActive, hicFallback } from "../../territoire/store";
 import { crewAnchor, useFlushScene } from "../rincage/CrewCard";
-import { stackLevels } from "../rincage/live";
+import { stackBoxes, type ScreenBox } from "../rincage/live";
 import { flushSurfaces, liftPx } from "../rincage/surfaces";
 import { aqueducStore } from "../store";
 import { useAq } from "../useAq";
@@ -76,7 +76,7 @@ interface Anchor {
 
 /**
  * Placement de chaque surface à chaque image, d'après la caméra courante. `flushAt` : position des
- * étiquettes du rinçage (vannes, poteau), tenue par `flushSurfaces`.
+ * étiquettes du rinçage (vannes, poteau), dans l'ordre de `stepTags`, tenue par `SceneSurfaces`.
  */
 function layerOptions(ml: ML, map: MlMap, net: NetIndex, flushAt: Map<string, [number, number]>): HicHostProps["layerOptions"] {
   const anchors = new Map<string, Anchor | null>();
@@ -113,41 +113,65 @@ function layerOptions(ml: ML, map: MlMap, net: NetIndex, flushAt: Map<string, [n
     anchors.set(key, a);
     return a;
   };
-  // rinçage : niveaux d'empilement des étiquettes et de la fiche, recalculés une fois par image
+  type FlushKind = "crew" | "valve" | "hydrant";
+  /**
+   * Placement d'une surface face caméra du rinçage au point p, au niveau d'empilement `level` : la même
+   * géométrie pour le dessin et pour l'empilement.
+   */
+  const placeFlush = (kind: FlushKind, p: [number, number], level: number, cam: Pick<PlaceContext, "bearing" | "pitch" | "zoom">) => {
+    const m = ml.MercatorCoordinate.fromLngLat(p, 0);
+    const { w, h } = SURFACE_SIZE[kind];
+    const [lo, hi] = DISTANCE[kind];
+    const c = map.getCenter();
+    const ratio = Math.min(hi, Math.max(lo, pxPerMeter(map, [c.lng, c.lat], cam.bearing) / pxPerMeter(map, p, cam.bearing) || 1));
+    const mPerPx = SCALE[kind] * ratio * metersPerPixel(p[1], cam.zoom);
+    return placePanel(m, w, h, m.meterInMercatorCoordinateUnits(), mPerPx, liftPx(level) * mPerPx, "billboard", cam.bearing, cam.pitch, 0);
+  };
+  /** Boîte à l'écran de cette surface placée à ce niveau, avec la matrice de l'image (perspective comprise). */
+  const flushBox = (kind: FlushKind, p: [number, number], level: number, cam: PlaceContext): ScreenBox | null => {
+    const pl = placeFlush(kind, p, level, cam);
+    const { w, h } = SURFACE_SIZE[kind];
+    const pts: [number, number][] = [];
+    for (const [u, v] of [[0, 0], [w, 0], [0, h], [w, h]]) {
+      const q = cam.screen([pl.o[0] + u * pl.r[0] + v * pl.d[0], pl.o[1] + u * pl.r[1] + v * pl.d[1], pl.o[2] + u * pl.r[2] + v * pl.d[2]]);
+      if (!q) return null;
+      pts.push(q);
+    }
+    const xs = pts.map((q) => q[0]);
+    const ys = pts.map((q) => q[1]);
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  };
+  // rinçage : niveaux d'empilement des étiquettes et de la fiche, recalculés une fois par image ;
+  // chaque boîte telle qu'elle sera dessinée (la fiche, élevée vers la caméra, dépasse sa taille CSS)
   let stackFrame = "";
   let stack = { levels: new Map<string, number>(), crew: 0 };
-  const stackNow = () => {
+  const stackNow = (cam: PlaceContext) => {
     const c = map.getCenter();
-    const frame = `${c.lng}|${c.lat}|${map.getZoom()}|${map.getBearing()}|${map.getPitch()}|${[...flushAt.keys()].join(",")}`;
+    const canvas = map.getCanvas();
+    const keys = [...flushAt.keys()];
+    const frame = `${c.lng}|${c.lat}|${cam.zoom}|${cam.bearing}|${cam.pitch}|${canvas.clientWidth}x${canvas.clientHeight}|${keys.join(",")}`;
     if (frame === stackFrame) return stack;
     stackFrame = frame;
-    const keys = [...flushAt.keys()];
-    const crew = crewAnchor(Date.now());
-    const r = stackLevels(
-      keys.map((k) => map.project(flushAt.get(k)!)),
-      SURFACE_SIZE.valve,
-      crew && keys.length ? map.project(crew) : null,
-      SURFACE_SIZE.crew,
+    const crew = keys.length ? crewAnchor(Date.now()) : null;
+    const kindOf = (k: string): FlushKind => (parseKey(k)?.kind === "hydrant" ? "hydrant" : "valve");
+    const r = stackBoxes(
+      keys.length,
+      (i, level) => flushBox(kindOf(keys[i]), flushAt.get(keys[i])!, level, cam),
+      crew ? (level) => flushBox("crew", crew, level, cam) : null,
     );
     stack = { levels: new Map(keys.map((k, i) => [k, r.levels[i]])), crew: r.crew };
     return stack;
   };
   return {
-    place: (key, { bearing, pitch, zoom, at: moving }): PanelPlacement | null => {
+    place: (key, cam): PanelPlacement | null => {
+      const { bearing, pitch, zoom, at: moving } = cam;
       const k = parseKey(key);
       if (k?.kind === "crew" || k?.kind === "valve" || k?.kind === "hydrant") {
         // équipe : sa position à cette image ; étiquettes : leur vanne ou leur poteau
         const p = k.kind === "crew" ? moving : flushAt.get(key);
         if (!p) return null;
-        const m = ml.MercatorCoordinate.fromLngLat(p, 0);
-        const { w, h } = SURFACE_SIZE[k.kind];
-        const [lo, hi] = DISTANCE[k.kind];
-        const c = map.getCenter();
-        const ratio = Math.min(hi, Math.max(lo, pxPerMeter(map, [c.lng, c.lat], bearing) / pxPerMeter(map, p, bearing) || 1));
-        const mPerPx = SCALE[k.kind] * ratio * metersPerPixel(p[1], zoom);
-        const st = stackNow();
-        const lift = liftPx(k.kind === "crew" ? st.crew : (st.levels.get(key) ?? 0));
-        return placePanel(m, w, h, m.meterInMercatorCoordinateUnits(), mPerPx, lift * mPerPx, "billboard", bearing, pitch, 0);
+        const st = stackNow(cam);
+        return placeFlush(k.kind, p, k.kind === "crew" ? st.crew : (st.levels.get(key) ?? 0), cam);
       }
       if (k?.kind === "cut") {
         if (!cutEnds) return null;
@@ -207,13 +231,19 @@ export function SceneSurfaces({ ml, map, metrics, net }: { ml: ML; map: MlMap; m
   // rinçage en cours : équipe et étiquettes de l'étape (positions des étiquettes lues par la couche)
   const flush = useFlushScene();
   const flushAt = useMemo(() => new Map<string, [number, number]>(), []);
+  // positions des étiquettes pour le placement, tenues après le rendu (pas pendant) ; avant la peinture
+  useLayoutEffect(() => {
+    flushAt.clear();
+    for (const t of flush.tags) flushAt.set(t.key, t.at);
+  }, [flush, flushAt]);
   // lu une fois par la couche : constant pour un réseau donné
   const options = useMemo(() => layerOptions(ml, map, net, flushAt), [ml, map, net, flushAt]);
   const cover = useMemo<TagCover>(() => {
     // zone d'écran d'une bande [v0, v1] (fraction de la hauteur) d'un marquage au sol
     const band = (key: string, v0: number, v1: number): Quad | null => {
       const k = parseKey(key);
-      const p = k && options.place!(key, { bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom() });
+      // marquages au sol (secteur, incident) : leur placement ne mesure rien à l'écran
+      const p = k && options.place!(key, { bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom(), screen: () => null });
       if (!k || !p) return null;
       const { w, h } = SURFACE_SIZE[k.kind];
       return [[0, v0 * h], [w, v0 * h], [w, v1 * h], [0, v1 * h]].map(([u, v]) => {
@@ -295,9 +325,9 @@ export function SceneSurfaces({ ml, map, metrics, net }: { ml: ML; map: MlMap; m
             },
           ]
         : []),
-      ...flushSurfaces(flush, flushAt),
+      ...flushSurfaces(flush),
     ],
-    [sectors, incident, tagged, net, showCut, cut, shownAt, shownBy, flush, flushAt],
+    [sectors, incident, tagged, net, showCut, cut, shownAt, shownBy, flush],
   );
   return <HicHost ml={ml} map={map} metrics={metrics} surfaces={surfaces} layerOptions={options} onFallback={hicFallback} onActive={hicActive} latencyOnScreen />;
 }

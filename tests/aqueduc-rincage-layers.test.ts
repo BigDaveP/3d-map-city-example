@@ -290,3 +290,34 @@ test("loadRincage : un échec du réseau (hors HTTP) donne un message en frança
     globalThis.fetch = real;
   }
 });
+
+test("loadRincage : les trois échecs (réseau, HTTP, réponse illisible) annoncent le même nouvel essai dans 30 s", async () => {
+  const real = globalThis.fetch;
+  const realNow = Date.now;
+  // chaque échec est gardé 30 s : on avance l'horloge entre deux essais
+  let now = realNow() + 60_000;
+  Date.now = () => now;
+  const failures: Array<() => Promise<Response>> = [
+    async () => {
+      throw new TypeError("Failed to fetch");
+    },
+    async () => new Response("indisponible", { status: 503 }),
+    async () => new Response("<html>", { status: 200 }),
+  ];
+  try {
+    const messages: string[] = [];
+    for (const fail of failures) {
+      now += 31_000;
+      globalThis.fetch = fail as typeof fetch;
+      await loadRincage().catch((e: Error) => messages.push(e.message));
+    }
+    assert.deepEqual(messages, [
+      "Les campagnes de rinçage n'ont pas pu être chargées (réseau indisponible). Nouvel essai possible dans 30 s.",
+      "Les campagnes de rinçage n'ont pas pu être chargées (HTTP 503). Nouvel essai possible dans 30 s.",
+      "Les campagnes de rinçage n'ont pas pu être chargées (réponse illisible). Nouvel essai possible dans 30 s.",
+    ]);
+  } finally {
+    globalThis.fetch = real;
+    Date.now = realNow;
+  }
+});

@@ -7,7 +7,7 @@ import type { Alert } from "../territoire/alerts";
 import { dayStartOf, hourLabel, type EnvAction } from "../territoire/day";
 import type { EnvFocus } from "../territoire/envs";
 import { RINCAGE } from "./rincage";
-import { activeFlush, flushAt } from "./rincagePlan";
+import { activeFlush, flushAt, flushStateLabel } from "./rincagePlan";
 import { breakAt, scenarioSteps } from "./scenario";
 
 /** « 2,4 m/s » : la vitesse de la règle de baisse de pression, à la française. */
@@ -41,7 +41,7 @@ export function rincageAlerts(t: number, actions: readonly EnvAction[]): Alert[]
     env: "aqueduc",
     severity: "info",
     title: `Rinçage en cours dans le secteur ${p.sectorName}`,
-    detail: `Étape ${k + 1} sur ${p.steps.length} · poteau ${s.hydrant} ouvert (simulé)`,
+    detail: flushStateLabel(f, t),
     at: p.start,
     focus: current,
   });

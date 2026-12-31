@@ -3435,12 +3435,13 @@ async function rincagePlan(b: Browser, mode: "hic" | "classic") {
 /**
  * Rinçage en cours (`ONLY=rincageRun`), dans un mode. Planifié à 13:20 pour 14:00 (Centre-ville, journée
  * qui rince 13C1949) :
- *  - à t0 + 2 min de l'étape 1, la fiche de l'équipe se déplace à l'écran (3 images échantillonnées au
- *    moins en 4 s) ; en HTML-in-Canvas, 3 captures au plus en 4 s ;
+ *  - à t0 + 2 min de l'étape 1, puis 4 s à ×60 : la fiche de l'équipe se déplace à l'écran (3 images
+ *    échantillonnées au moins) et son texte change ; en HTML-in-Canvas, 3 captures au plus en 4 s ;
  *  - à t0 + 16 min : vannes fermées de l'étape, étiquettes `valve:*` et `hydrant:*` (capturées en
  *    HTML-in-Canvas, marqueurs DOM en classique), alerte « Rinçage en cours », avis d'eau colorée ;
  *  - à 13:59 : plus d'équipe, plan « planifié » ; de retour à t0 + 16 min, l'équipe revient ;
- *  - récit du bris ouvert : l'alerte du rinçage le quitte et ouvre la section sur l'étape (P41) ;
+ *  - récit du bris ouvert : l'alerte du rinçage le quitte, ouvre la section sur l'étape (P41) et mène la
+ *    caméra à l'équipe en route (focusFlush) ;
  *  - vers le Déneigement pendant le rinçage : aucune demande de redessin en 1 s, aucune couche aq-flush-* ;
  *  - « Annuler le rinçage » : plus d'équipe, d'étiquette ni d'alerte « Rinçage en cours » ;
  *  - section ouverte, retour par la recherche : la caméra va au résultat, pas à la tranche (P39).
@@ -3508,22 +3509,32 @@ async function rincageRun(b: Browser, mode: "hic" | "classic") {
     !!first.crew && first.crew.includes(`Équipe de rinçage · étape 1 sur ${plan.steps.length}`) && first.crew.includes("Déplacement") && first.crew.includes("18 min"),
     first.crew ?? "aucune fiche",
   );
-  const samples = [first];
+  // 4 s à ×60 (4 min simulées) : le temps restant change à chaque seconde réelle, la phase passe à la
+  // manœuvre à t0 + 5 min ; le contenu de la fiche suit au plus toutes les 2 s (RULES.md)
+  await p.evaluate(() => {
+    const st = (window as any).__territoire.store;
+    const c = st.getState().clock;
+    const now = Date.now();
+    st.setState({ clock: { t0: c.t0 + (now - c.startedAt) * c.speed, speed: 60, startedAt: now } });
+  });
+  const samples = [await scene()];
   const t0 = Date.now();
   while (Date.now() - t0 < 4000) {
     await p.waitForTimeout(200);
     samples.push(await scene());
   }
   let moves = 0;
+  let texts = 0;
   for (let i = 1; i < samples.length; i++) {
     const [a, c] = [samples[i - 1].pos, samples[i].pos];
     if (a && c && Math.hypot(c.x - a.x, c.y - a.y) > 0.25) moves++;
+    if (samples[i].crew !== samples[i - 1].crew) texts++;
   }
-  const caps = (samples.at(-1)!.captures[CREW] ?? 0) - (first.captures[CREW] ?? 0);
+  const caps = (samples.at(-1)!.captures[CREW] ?? 0) - (samples[0].captures[CREW] ?? 0);
   check(
-    `4 s : la fiche de l'équipe se déplace sur au moins 3 images échantillonnées${hic ? ", 3 captures au plus" : ""}`,
-    moves >= 3 && (!hic || caps <= 3),
-    `${moves} changements sur ${samples.length} échantillons${hic ? `, ${caps} captures` : ""}`,
+    `4 s à ×60 : la fiche de l'équipe se déplace sur au moins 3 images échantillonnées, son texte change${hic ? ", 3 captures au plus" : ""}`,
+    moves >= 3 && texts >= 1 && (!hic || (caps >= 1 && caps <= 3)),
+    `${moves} déplacements et ${texts} changements de texte sur ${samples.length} échantillons${hic ? `, ${caps} captures` : ""} ; « ${samples[0].crew?.slice(0, 60)} » → « ${samples.at(-1)!.crew?.slice(0, 60)} »`,
   );
 
   // --- t0 + 16 min : rinçage de l'étape 1 (vannes fermées, poteau ouvert)
@@ -3585,14 +3596,29 @@ async function rincageRun(b: Browser, mode: "hic" | "classic") {
   const left = await p.evaluate(() => {
     const w = window as any;
     const c = w.__territoire.store.getState().clock;
+    const crew = w.__territoire.rincage.active()?.crew ?? null;
+    const step = w.__territoire.store.getState().actions.findLast((a: any) => a.kind === "rincage").plan.steps[0];
+    const m = w.__territoire.map.getCenter();
+    // pas de fonction nommée dans le navigateur (tsx y ajoute __name)
+    const [dc, dh] = [crew, step.at].map((q: [number, number] | null) => (q ? Math.hypot(m.lng - q[0], (m.lat - q[1]) * 1.45) : null));
     return {
       story: w.__aqueduc.store.getState().scenario.active,
       section: !!document.querySelector('[data-testid="flush-planned"]'),
       item: document.querySelector('[data-testid="flush"] li[data-focus]')?.getAttribute("data-step") ?? null,
       t: c.t0 + (Date.now() - c.startedAt) * c.speed,
       focus: w.__territoire.store.getState().focus,
+      phase: w.__territoire.rincage.active()?.phase ?? null,
+      crewD: dc,
+      hydrantD: dh as number,
+      zoom: w.__territoire.map.getZoom(),
     };
   });
+  // l'équipe est en route (14:01, étape 1) : la caméra va à elle, pas au poteau (≈ 200 m plus loin)
+  check(
+    "cloche → « Rinçage en cours » pendant le déplacement : caméra sur l'équipe (focusFlush), pas sur le poteau",
+    left.phase === "deplacement" && left.crewD !== null && left.crewD < 0.0008 && left.hydrantD > 0.0015 && left.zoom >= 16,
+    JSON.stringify({ phase: left.phase, crewD: left.crewD, hydrantD: left.hydrantD, zoom: left.zoom }),
+  );
   check(
     "récit ouvert, cloche → « Rinçage en cours » : le récit se ferme, section du plan visible, étape 1 marquée, heure gardée",
     !left.story && left.section && left.item === "0" && Math.abs(left.t - storyAt) < 60_000 && left.focus === null,

@@ -104,6 +104,9 @@ test("allAlerts : le rinçage planifié ajoute l'avis d'eau colorée dès le pla
   const avis = allAlerts(at("15:30"), actions, sim, null).find((x) => x.id === "rincage-avis");
   assert.equal(avis?.title, "Avis d'eau colorée : 42 adresses");
   assert.ok(allAlerts(at("16:00"), actions, sim, null).some((x) => x.id === "rincage-cours"));
+  // pendant le déplacement, l'alerte dit ce que fait l'équipe (la ligne d'état du panneau), pas « poteau ouvert »
+  const route = allAlerts(at("16:02"), actions, sim, null).find((x) => x.id === "rincage-cours");
+  assert.equal(route?.detail, "Étape 1 sur 1 · équipe en route vers le poteau P-1 (simulé)");
   const cancelled: EnvAction[] = [...actions, { at: at("16:10"), kind: "rincage-annule" }];
   assert.ok(!allAlerts(at("16:10"), cancelled, sim, null).some((x) => x.env === "aqueduc" && x.id.startsWith("rincage")));
 });

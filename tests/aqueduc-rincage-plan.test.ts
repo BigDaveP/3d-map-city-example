@@ -209,7 +209,8 @@ test("alertes : avis dès le plan, en cours au départ, pression pendant l'étap
   assert.deepEqual(ids(at("14:00"), actions), ["rincage-avis", "rincage-cours"]);
   const cours = rincageAlerts(at("14:00"), actions)[1];
   assert.equal(cours.title, "Rinçage en cours dans le secteur Centre-ville");
-  assert.equal(cours.detail, "Étape 1 sur 4 · poteau P-0 ouvert (simulé)");
+  // la ligne d'état du panneau (flushStateLabel) : à 14:00, l'équipe part vers le premier poteau
+  assert.equal(cours.detail, "Étape 1 sur 4 · équipe en route vers le poteau P-0 (simulé)");
 
   // étape 2 (rang 1) : baisse de pression, seulement pendant elle
   const [s1, s2] = [PLAN.steps[1], PLAN.steps[2]];

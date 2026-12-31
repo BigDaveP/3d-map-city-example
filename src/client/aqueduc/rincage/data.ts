@@ -22,9 +22,11 @@ let pending: Promise<RincageData> | null = null;
 let failedAt = -Infinity;
 let failure: Error | null = null;
 const RETRY_MS = 30_000;
+/** Message d'échec, le même pour les trois causes : la cause, puis le nouvel essai (`RETRY_MS`). */
+const failed = (cause: string) => `Les campagnes de rinçage n'ont pas pu être chargées (${cause}). Nouvel essai possible dans ${RETRY_MS / 1000} s.`;
 /** Échec avant toute réponse (réseau coupé, hors ligne) : pas de « Failed to fetch » à l'écran. */
-const NETWORK_ERROR = "Les campagnes de rinçage n'ont pas pu être chargées (réseau indisponible). Nouvel essai possible dans 30 s.";
-const UNREADABLE = "Les campagnes de rinçage n'ont pas pu être chargées (réponse illisible).";
+const NETWORK_ERROR = failed("réseau indisponible");
+const UNREADABLE = failed("réponse illisible");
 const listeners = new Set<() => void>();
 
 /** Données déjà chargées, ou null. */
@@ -38,7 +40,7 @@ export function loadRincage(): Promise<RincageData> {
       throw new Error(NETWORK_ERROR);
     })
     .then(async (r) => {
-      if (!r.ok) throw new Error(`Les campagnes de rinçage n'ont pas pu être chargées (HTTP ${r.status}).`);
+      if (!r.ok) throw new Error(failed(`HTTP ${r.status}`));
       const body = (await r.json().catch(() => {
         throw new Error(UNREADABLE);
       })) as { campaigns: FlushCampaign[]; valves: Record<string, [number, number]>; breakSegs: number[] };

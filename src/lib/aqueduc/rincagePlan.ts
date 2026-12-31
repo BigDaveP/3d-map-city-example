@@ -182,3 +182,18 @@ export function flushAt(f: ActiveFlush, t: number): FlushState {
   if (dt < RINCAGE.setupMin * MIN) return { phase: "manoeuvre", step: k, crew: s.at, closed: s.valves, open: null };
   return { phase: "rincage", step: k, crew: s.at, closed: s.valves, open: s.hydrant };
 }
+
+/**
+ * État du rinçage planifié, en une ligne : partagée par le panneau du plan et l'alerte « rinçage en
+ * cours » (Task 8) ; "" après la fin ou l'annulation.
+ */
+export function flushStateLabel(f: ActiveFlush, t: number): string {
+  const s = flushAt(f, t);
+  if (s.phase === "planifie") return `Départ à ${hourLabel(f.plan.start)}`;
+  if (s.step === null) return "";
+  const st = f.plan.steps[s.step];
+  const k = `Étape ${s.step + 1} sur ${f.plan.steps.length}`;
+  if (s.phase === "deplacement") return `${k} · équipe en route vers le poteau ${st.hydrant} (simulé)`;
+  if (s.phase === "manoeuvre") return `${k} · fermeture des vannes (simulé)`;
+  return `${k} · poteau ${st.hydrant} ouvert (simulé)`;
+}

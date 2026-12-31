@@ -1,8 +1,9 @@
 "use client";
 /**
  * Fiche de l'équipe de rinçage (spec 5.3) : « Équipe de rinçage · étape k sur N », un seul chiffre (le
- * temps restant de l'étape) et, en petit, la phase, les vannes et le poteau, le volume et les vannes
- * de l'étape (P40), « +N » pour les vannes sans étiquette, et le crédit des vannes et poteaux. Le même
+ * temps restant de l'étape) et, en petit, la phase, les vannes et le poteau, le volume et les 3
+ * premières vannes de l'étape (P40, « … +N » au-delà : la liste des étapes les nomme toutes), « +N »
+ * pour les vannes sans étiquette, et le crédit des vannes et poteaux. Le même
  * bouton sert de surface mobile face caméra (`drawable`, HTML-in-Canvas) et de marqueur DOM en mode
  * classique ; il ouvre l'étape dans la section du plan. Son HTML ne change qu'à une minute ou une phase
  * (`CrewView.key`), et au plus une fois toutes les 2 s.
@@ -19,7 +20,7 @@ import { simNow, territoireStore } from "../../territoire/store";
 import { useSimNow, useTerritoire } from "../../territoire/useTerritoire";
 import { SURFACE_SIZE } from "../scene/marks";
 import { onRincageData, rincageData } from "./data";
-import { crewView, liveFlush, stepTags, type CrewView, type FlushTag } from "./live";
+import { crewLabel, crewView, liveFlush, stepTags, type CrewView, type FlushTag } from "./live";
 import { revealFlush } from "./mount";
 
 /** Clé de la surface de la fiche : une seule équipe, la même d'une étape à l'autre. */
@@ -103,7 +104,7 @@ export function CrewCard({ drawable }: { drawable?: boolean }) {
       type="button"
       className="aq-crew"
       data-crew=""
-      aria-label={`${v.title} : ${v.remaining} restantes, ${v.phase.toLowerCase()} ; ${v.state} ; ${v.volume} (simulé). Ouvrir l'étape dans le plan du rinçage.`}
+      aria-label={crewLabel(v)}
       onClick={() => revealFlush(v.step)}
       {...scene}
     >

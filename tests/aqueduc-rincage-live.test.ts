@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { crewView, FLUSH_TAG_MAX, flushStateLabel, liveFlush, stackLevels, stepTags } from "../src/client/aqueduc/rincage/live";
+import { CREW_VALVES_MAX, crewLabel, crewView, FLUSH_TAG_MAX, liveFlush, stackBoxes, stackLevels, stepTags, stepVolume } from "../src/client/aqueduc/rincage/live";
 import type { FlushCampaign } from "../src/lib/aqueduc/rincage";
-import { schedule, type ActiveFlush } from "../src/lib/aqueduc/rincagePlan";
+import { rincageAlerts } from "../src/lib/aqueduc/rincageAlerts";
+import { flushStateLabel, schedule, type ActiveFlush } from "../src/lib/aqueduc/rincagePlan";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import { atHour, type EnvAction } from "../src/lib/territoire/day";
 
@@ -39,12 +40,18 @@ test("liveFlush : rinçage du jour et son état à l'heure t ; rien sans plan", 
   assert.equal(liveFlush(at("14:02"), []), null);
 });
 
-test("flushStateLabel : la ligne d'état partagée par le panneau et l'alerte (départ, déplacement, manœuvre, rinçage)", () => {
+test("flushStateLabel : la ligne d'état partagée par le panneau et l'alerte « rinçage en cours » (départ, déplacement, manœuvre, rinçage)", () => {
   assert.equal(flushStateLabel(f, at("13:30")), "Départ à 14 h 00");
   assert.equal(flushStateLabel(f, at("14:02")), "Étape 1 sur 3 · équipe en route vers le poteau 61P0223 (simulé)");
   assert.equal(flushStateLabel(f, at("14:07")), "Étape 1 sur 3 · fermeture des vannes (simulé)");
   assert.equal(flushStateLabel(f, at("14:16")), "Étape 1 sur 3 · poteau 61P0223 ouvert (simulé)");
   assert.equal(flushStateLabel(f, plan.end + MIN), "");
+  // l'alerte « rinçage en cours » porte la même ligne, à chaque phase
+  const actions: EnvAction[] = [{ at: at("13:20"), kind: "rincage", plan }];
+  for (const t of [at("14:02"), at("14:07"), at("14:16"), plan.steps[1].t0 + 2 * MIN]) {
+    const cours = rincageAlerts(t, actions).find((x) => x.id === "rincage-cours");
+    assert.equal(cours?.detail, flushStateLabel(f, t));
+  }
 });
 
 test("crewView : titre, temps restant de l'étape, phase, vannes et poteau, volume et vannes de l'étape (P40)", () => {
@@ -72,10 +79,32 @@ test("crewView : titre, temps restant de l'étape, phase, vannes et poteau, volu
   assert.equal(bare.state, "aucune vanne à fermer · poteau 61P0225 ouvert");
   assert.equal(bare.volume, "1 m³ (estimé)");
   assert.equal(bare.phase, "Rinçage · 12 L/s");
+  // 9 vannes : la fiche n'en nomme que 3, « … +6 » ; la liste des étapes les nomme toutes
+  const many = crewView(f, plan.steps[1].t0 + 2 * MIN, VALVES)!;
+  assert.equal(CREW_VALVES_MAX, 3);
+  assert.equal(many.volume, "12,5 m³ (estimé) · vannes W-0, W-1, W-2 … +6");
+  assert.equal(stepVolume(plan.steps[1]), `12,5 m³ (estimé) · vannes ${plan.steps[1].valves.join(", ")}`);
   // hors d'une étape : pas d'équipe
   assert.equal(crewView(f, at("13:59"), VALVES), null);
   assert.equal(crewView(f, plan.end, VALVES), null);
   assert.equal(crewView({ ...f, cancelledAt: at("14:10") }, at("14:16"), VALVES), null);
+});
+
+test("stepVolume : 8 vannes, plafonnées à 3 pour la fiche (« … +5 ») ; une seule vanne, au singulier", () => {
+  const eight = { volumeM3: 7.25, valves: Array.from({ length: 8 }, (_, i) => `13V00${i}`) };
+  assert.equal(stepVolume(eight), `7,3 m³ (estimé) · vannes ${eight.valves.join(", ")}`);
+  assert.equal(stepVolume(eight, 3), "7,3 m³ (estimé) · vannes 13V000, 13V001, 13V002 … +5");
+  assert.equal(stepVolume({ volumeM3: 2, valves: ["13V3754"] }, 3), "2 m³ (estimé) · vanne 13V3754");
+  assert.equal(stepVolume({ volumeM3: 2, valves: ["A", "B", "C"] }, 3), "2 m³ (estimé) · vannes A, B, C");
+});
+
+test("crewLabel : le nom accessible de la fiche garde la casse des unités (« L/s »)", () => {
+  const v = crewView(f, at("14:16"), VALVES)!;
+  assert.equal(
+    crewLabel(v),
+    "Équipe de rinçage · étape 1 sur 3 : 4 min restantes, rinçage · 60 L/s ; 3 vannes fermées · poteau 61P0223 ouvert ; 4,2 m³ (estimé) · vannes V-A, V-B, V-C (simulé). Ouvrir l'étape dans le plan du rinçage.",
+  );
+  assert.match(crewLabel(crewView(f, at("14:07"), VALVES)!), /, manœuvre des vannes ;/);
 });
 
 test("crewView : le contenu (sa clé) ne change qu'à une minute ou une phase", () => {
@@ -128,4 +157,21 @@ test("stackLevels : des étiquettes qui se recouvrent à l'écran s'empilent ; l
   assert.deepEqual(stackLevels([], tag, { x: 0, y: 0 }, card), { levels: [], crew: 0 });
   // une étiquette au niveau 0, une autre juste au-dessus à l'écran (déjà dégagée) : niveau 0 aussi
   assert.deepEqual(stackLevels([{ x: 100, y: 100 }, { x: 100, y: 60 }], tag, null, card).levels, [0, 0]);
+});
+
+test("stackBoxes : la boîte de chaque niveau telle qu'elle serait dessinée ; la fiche, agrandie en montant (perspective), passe au-dessus de l'étiquette qu'elle atteindrait", () => {
+  const A = { x0: 0, y0: 0, x1: 100, y1: 20 };
+  const B = { x0: 0, y0: -30, x1: 100, y1: -10 };
+  // deux étiquettes au même point : 0 puis 1
+  const tagAt = (_: number, level: number) => (level === 0 ? A : level === 1 ? B : { x0: 0, y0: -60, x1: 100, y1: -40 });
+  // la fiche s'élargit vers la gauche en montant : au niveau 1 elle atteint B, au niveau 2 elle est dégagée
+  const crewAt = (level: number) => [{ x0: 90, y0: -50, x1: 400, y1: 10 }, { x0: 80, y0: -90, x1: 400, y1: -25 }, { x0: 70, y0: -130, x1: 400, y1: -65 }][level] ?? null;
+  assert.deepEqual(stackBoxes(2, tagAt, crewAt), { levels: [0, 1], crew: 2 });
+  // une fiche qui ne s'élargit pas (bord gauche à 101 px) reste au niveau 0, à côté des étiquettes
+  assert.deepEqual(stackBoxes(2, tagAt, (level) => ({ ...crewAt(level)!, x0: 101 })), { levels: [0, 1], crew: 0 });
+  // vue de dessus : monter rapproche de la caméra sans remonter à l'écran ; la fiche reste au niveau 0
+  const grow = (level: number) => ({ x0: 50 - 10 * level, y0: -10 - 10 * level, x1: 150 + 10 * level, y1: 30 + 10 * level });
+  assert.deepEqual(stackBoxes(1, () => A, grow), { levels: [0], crew: 0 });
+  // hors de l'écran (derrière la caméra) : niveau 0, et pas d'obstacle pour les suivantes
+  assert.deepEqual(stackBoxes(2, (i, level) => (i === 0 ? null : tagAt(i, level)), null), { levels: [0, 0], crew: 0 });
 });

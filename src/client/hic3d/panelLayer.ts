@@ -106,6 +106,20 @@ export interface PixelRequest {
   resolve(visible: boolean, ms: number): void;
 }
 
+/** Caméra de l'image en cours, pour `place`. */
+export interface PlaceContext {
+  bearing: number;
+  pitch: number;
+  zoom: number;
+  /** position courante d'une surface suivie */
+  at?: LngLat;
+  /**
+   * Point Mercator (x, y, z) -> écran (px CSS du canvas) avec la matrice de cette image ; null derrière
+   * la caméra. Pour mesurer à l'écran une surface placée (empilement, recouvrements).
+   */
+  screen(m: readonly [number, number, number]): [number, number] | null;
+}
+
 export interface PanelLayerOptions {
   /** ancre d'un panneau ; sert aussi à l'ombre au sol (sans ancre : pas d'ombre) */
   anchor?(key: string): PanelAnchor | null;
@@ -114,7 +128,7 @@ export interface PanelLayerOptions {
    * Placement libre (Mercator, par px CSS) : s'il est fourni, il remplace `anchor` + `orientation`
    * pour le placement ; `null` = surface non dessinée à cette image.
    */
-  place?(key: string, ctx: { bearing: number; pitch: number; zoom: number; at?: LngLat }): PanelPlacement | null;
+  place?(key: string, ctx: PlaceContext): PanelPlacement | null;
   /**
    * Spécification courante d'une surface (suivi d'un objet en mouvement). Pour une surface suivie,
    * `place` reçoit sa position courante dans `at` ; avec `anchor`, la position remplace `lng`/`lat`
@@ -354,6 +368,12 @@ export class PanelLayer implements CustomLayerInterface {
     const canvas = map.getCanvas();
     const vp = viewportMatrix(canvas.clientWidth, canvas.clientHeight);
     const screenFromWorld = mul(vp, mvp);
+    const screen = (m: readonly [number, number, number]): [number, number] | null => {
+      const M = screenFromWorld;
+      const w = M[3] * m[0] + M[7] * m[1] + M[11] * m[2] + M[15];
+      if (w <= 1e-9) return null;
+      return [(M[0] * m[0] + M[4] * m[1] + M[8] * m[2] + M[12]) / w, (M[1] * m[0] + M[5] * m[1] + M[9] * m[2] + M[13]) / w];
+    };
     const center = map.getCenter();
     const mPerPx = 0.8 * metersPerPixel(center.lat, map.getZoom());
     const bearing = map.getBearing();
@@ -378,10 +398,10 @@ export class PanelLayer implements CustomLayerInterface {
       const follow = !!(spec?.moving && spec.anchorAt);
       let placement: PanelPlacement | null = null;
       if (place) {
-        if (p.el && !follow) placement = place(p.key, { bearing, pitch, zoom });
+        if (p.el && !follow) placement = place(p.key, { bearing, pitch, zoom, screen });
         else if (p.el) {
           const at = nextAnchor(spec, wall);
-          placement = at ? place(p.key, { bearing, pitch, zoom, at }) : null;
+          placement = at ? place(p.key, { bearing, pitch, zoom, at, screen }) : null;
         }
       } else {
         const a = this.anchorOf(p.key, wall);

@@ -9,14 +9,14 @@
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { RINCAGE, type FlushCampaign } from "@/lib/aqueduc/rincage";
-import { activeFlush, planNotes, startBounds, type ActiveFlush, type FlushPlan } from "@/lib/aqueduc/rincagePlan";
+import { activeFlush, flushStateLabel, planNotes, startBounds, type ActiveFlush, type FlushPlan } from "@/lib/aqueduc/rincagePlan";
 import { FLUSHING_2026 } from "@/lib/aqueduc/sim";
 import { RINCAGE_CREDIT } from "@/lib/territoire/about";
 import { atHour, dayStartOf, hourLabel, TZ } from "@/lib/territoire/day";
 import { useSimNow, useTerritoire } from "../../territoire/useTerritoire";
 import { num } from "../format";
 import { loadRincage, rincageData, type RincageData } from "./data";
-import { flushStateLabel, stepVolume } from "./live";
+import { stepVolume } from "./live";
 import { cancelFlush, draftPlan, effectiveStart, pickSector, pickStart, pickTranche, planFlush, planSummary, plannedFlush, rincageStore, useRincage } from "./state";
 
 const PERIOD = new Intl.DateTimeFormat("fr-CA", { day: "numeric", month: "long", timeZone: "UTC" });
