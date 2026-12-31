@@ -21,6 +21,10 @@ export interface FocusKinds {
   deneigement: "zone" | "resource";
   /** camion (id de sa tournée), tournée, signalements de bacs oubliés (« bacs » : la liste du jour ; ou « tournée:arête:côté ») */
   collecte: "truck" | "tour" | "report";
+  /** zone (code), ou adresse (matricule de l'unité : la zone qui la contient) */
+  zonage: "zone" | "address";
+  /** unité d'évaluation (matricule) */
+  evaluation: "unit";
 }
 /** Élément mis en avant dans un environnement : alerte de la cloche, résultat de recherche. */
 export type EnvFocus = { [E in keyof FocusKinds]: { env: E; kind: FocusKinds[E]; id: string } }[keyof FocusKinds];

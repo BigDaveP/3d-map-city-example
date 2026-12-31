@@ -2,7 +2,9 @@
 // (data/zonage/zones.json). Étape « evaluation » : unités du rôle d'évaluation foncière 2026 de
 // Trois-Rivières, en colonnes, et l'index de la recherche (data/evaluation/{unites,recherche}.json),
 // à partir de data/zonage/zones.json. Étape « rincage » : vannes et poteaux d'incendie réels sur le
-// réseau d'aqueduc, et adresses du RQA par segment (data/aqueduc/rincage.json).
+// réseau d'aqueduc, et adresses du RQA par segment (data/aqueduc/rincage.json). Étape « agregats » : ce
+// qui est construit dans chaque zone et son indice d'usage (data/zonage/construit.json), à partir de
+// data/zonage/zones.json et data/evaluation/unites.json.
 //   npm run reference:data                      toutes les étapes
 //   npm run reference:data -- zonage evaluation  certaines étapes, dans l'ordre donné
 // Les sources (rôle géoréférencé du Québec : archive de 573 Mo, GeoPackage de 2,8 Go ; RQA ; GeoJSON
@@ -17,11 +19,12 @@ import { lngLatToMtq } from "../src/lib/collecte/mtq";
 import { addressLabel, streetLabel, type EvaluationData, type SearchIndex } from "../src/lib/evaluation/data";
 import { labelPoint, pointInPolygon } from "../src/lib/territoire/geo";
 import { zoneRings, type ZonageData, type ZoneRec } from "../src/lib/zonage/data";
+import { COMPATIBLE, NEUTRAL, zoneBuilt, type ZoneBuiltData } from "../src/lib/zonage/usage";
 import { cached, download, resolveGeoJson, RQA_PAGE, RQA_URL } from "./download-cache";
 import { domaine } from "./ref/dbf";
 import { PolygonIndex, ringAreaM2, simplifyRing } from "./ref/geometry";
 import { gpkgFirstPoint } from "./ref/gpkg";
-import { fr, ko, r6, today, writeSection, xmlText } from "./ref/text";
+import { fr, ko, r6, sectionOf, today, writeSection, xmlText } from "./ref/text";
 
 const CODE_MUN = "37067";
 const DQ = "https://www.donneesquebec.ca/recherche/dataset";
@@ -129,6 +132,8 @@ async function zonage() {
   writeFileSync("data/zonage/zones.json", JSON.stringify(data));
 
   const sansQuartier = data.zones.filter((z) => z.q < 0).length;
+  // la section de l'étape « agregats » est gardée telle quelle (la relancer si les zones changent)
+  const construit = sectionOf("data/zonage/SOURCE.md", SECTION_CONSTRUIT);
   const parGroupe = groups.map((g, i) => `${g.code} ${g.label} (${data.zones.filter((z) => z.g === i).length})`).join(" ; ");
   writeFileSync(
     "data/zonage/SOURCE.md",
@@ -156,7 +161,7 @@ async function zonage() {
 - **Fichier téléchargé** : ${quart.url}
 - **Licence** : CC-BY 4.0 (attribution : « Quartiers : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 »)
 - **Champs conservés** : \`NOM\` seulement, dans \`quartiers\` (${quart.names.length} noms, triés) ; les polygones servent au calcul de \`q\` et ne sont pas conservés.
-`,
+${construit ? `\n${construit}` : ""}`,
   );
   console.log({ zones: data.zones.length, groupes: groups.length, sommetsAvant, sommetsApres, sansQuartier, taille: ko("data/zonage/zones.json") });
 }
@@ -494,7 +499,50 @@ async function rincage() {
   console.log({ vannes: valves.length, ecartees, poteaux: hydrants.length, adresses: adresses.size, rattachees, taille: ko("data/aqueduc/rincage.json"), octets: statSync("data/aqueduc/rincage.json").size });
 }
 
-const ETAPES: Record<string, () => Promise<void>> = { zonage, evaluation, rincage };
+// ---------------------------------------------------------------------------------------------
+// Ce qui est construit dans chaque zone
+
+/** Début de la section de data/zonage/SOURCE.md écrite par cette étape. */
+const SECTION_CONSTRUIT = "## Ce qui est construit ici (calculé)";
+
+async function agregats() {
+  for (const f of ["data/zonage/zones.json", "data/evaluation/unites.json"]) if (!existsSync(f)) throw new Error(`${f} manque : lancer d'abord les étapes « zonage » et « evaluation »`);
+  const zonageData = JSON.parse(readFileSync("data/zonage/zones.json", "utf8")) as ZonageData;
+  const unites = JSON.parse(readFileSync("data/evaluation/unites.json", "utf8")) as EvaluationData;
+  if (unites.zones.join("\n") !== zonageData.zones.map((z) => z.code).join("\n")) throw new Error("Les zones ont changé depuis l'étape « evaluation » : la relancer");
+
+  const parZone: number[][] = zonageData.zones.map(() => []);
+  for (let i = 0; i < unites.n; i++) if (unites.zone[i] >= 0) parZone[unites.zone[i]].push(i);
+  const data: ZoneBuiltData = {
+    v: 1,
+    byZone: parZone.map((idx, z) => (idx.length ? zoneBuilt(zonageData.groups[zonageData.zones[z].g].code, unites, idx) : null)),
+  };
+  writeFileSync("data/zonage/construit.json", JSON.stringify(data));
+
+  const avecUnites = data.byZone.filter(Boolean).length;
+  const sansIndice = data.byZone.filter((b) => b && b.usage.share === null).length;
+  const horsZone = unites.zone.filter((z) => z < 0).length;
+  const gz = (f: string) => gzipSync(readFileSync(f)).length;
+  const budget = gz("data/zonage/zones.json") + gz("data/zonage/construit.json");
+  const table = Object.entries(COMPATIBLE)
+    .map(([g, f]) => `${g} {${f.join(", ")}}`)
+    .join(" ; ");
+  const section = `${SECTION_CONSTRUIT}
+
+Écrite par \`npm run reference:data -- agregats\` (fichier \`construit.json\`), à relancer après les étapes « zonage » ou « evaluation ».
+
+- **Source** : rôle d'évaluation foncière 2026 (data/evaluation/unites.json, voir data/evaluation/SOURCE.md) croisé avec les zones : une unité compte dans la zone qui contient son point (\`zone\` de \`unites.json\`) ; ${horsZone} unités hors de toute zone ne comptent nulle part.
+- **Format** : \`byZone\`, une entrée par zone dans l'ordre de \`zones.json\`, \`null\` pour ${data.byZone.length - avecUnites} zones sans unité (${avecUnites} zones en ont).
+- **Calculés** (\`src/lib/evaluation/aggregate.ts\`) : \`units\` ; \`dwellings\`, logements inscrits au rôle (un nombre absent ne compte pas) ; \`totalValue\`, somme des valeurs de l'immeuble ; \`medianValue\` et \`medianYear\`, médianes des valeurs et des années connues (un nombre pair prend la moyenne des deux du milieu, arrondie ; \`null\` sans valeur connue) ; \`byFamily\`, unités et valeur par famille CUBF (premier chiffre du code), de la plus nombreuse à la moins nombreuse ; \`unknownUse\`, unités sans CUBF.
+- **Indice d'usage** (\`usage\`, \`src/lib/zonage/usage.ts\`) : part des unités dont la famille CUBF n'est pas attendue dans le groupe d'usage de la zone ; familles neutres ${NEUTRAL.join(" et ")} (réseaux, terrains vacants) hors du compte ; \`share\` nul pour ${sansIndice} zones sans unité comptée. Table de correspondance **approximative**, choix du plan (la grille de spécifications du règlement fait foi) : ${table}. Seul le pourcentage est conservé, jamais la liste des unités.
+- **Taille** : \`construit.json\` ${ko("data/zonage/construit.json")} ; budget du zonage (\`zones.json\` et \`construit.json\`), ${fr(budget / 1e6, 2)} Mo gzip sur 1,5 Mo.
+`;
+  writeSection("data/zonage/SOURCE.md", SECTION_CONSTRUIT, section);
+  const totals = { zones: zonageData.zones.length, groups: zonageData.groups.length, units: unites.n, valueTotal: unites.vi.reduce((s, v) => s + v, 0) };
+  console.log({ avecUnites, sansIndice, horsZone, taille: ko("data/zonage/construit.json"), budget, REF_TOTALS: totals });
+}
+
+const ETAPES: Record<string, () => Promise<void>> = { zonage, evaluation, rincage, agregats };
 
 async function main() {
   const demandees = process.argv.slice(2);

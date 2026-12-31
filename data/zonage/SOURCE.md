@@ -22,3 +22,13 @@
 - **Fichier téléchargé** : https://www.donneesquebec.ca/recherche/dataset/a7383b8a-4ebf-4e2d-ac31-2c9fa3050f06/resource/7a144527-1c93-4e01-949b-4b78fe4d4288/download/quartier-nom-populaire-v3r.json
 - **Licence** : CC-BY 4.0 (attribution : « Quartiers : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 »)
 - **Champs conservés** : `NOM` seulement, dans `quartiers` (29 noms, triés) ; les polygones servent au calcul de `q` et ne sont pas conservés.
+
+## Ce qui est construit ici (calculé)
+
+Écrite par `npm run reference:data -- agregats` (fichier `construit.json`), à relancer après les étapes « zonage » ou « evaluation ».
+
+- **Source** : rôle d'évaluation foncière 2026 (data/evaluation/unites.json, voir data/evaluation/SOURCE.md) croisé avec les zones : une unité compte dans la zone qui contient son point (`zone` de `unites.json`) ; 23 unités hors de toute zone ne comptent nulle part.
+- **Format** : `byZone`, une entrée par zone dans l'ordre de `zones.json`, `null` pour 151 zones sans unité (1514 zones en ont).
+- **Calculés** (`src/lib/evaluation/aggregate.ts`) : `units` ; `dwellings`, logements inscrits au rôle (un nombre absent ne compte pas) ; `totalValue`, somme des valeurs de l'immeuble ; `medianValue` et `medianYear`, médianes des valeurs et des années connues (un nombre pair prend la moyenne des deux du milieu, arrondie ; `null` sans valeur connue) ; `byFamily`, unités et valeur par famille CUBF (premier chiffre du code), de la plus nombreuse à la moins nombreuse ; `unknownUse`, unités sans CUBF.
+- **Indice d'usage** (`usage`, `src/lib/zonage/usage.ts`) : part des unités dont la famille CUBF n'est pas attendue dans le groupe d'usage de la zone ; familles neutres 4 et 9 (réseaux, terrains vacants) hors du compte ; `share` nul pour 195 zones sans unité comptée. Table de correspondance **approximative**, choix du plan (la grille de spécifications du règlement fait foi) : RES {1} ; RSA {1, 8} ; RSR {1, 8} ; NOV {1, 5, 6} ; COL {1, 5, 6} ; COR {5, 6} ; CLI {2, 3, 5, 6} ; IND {2, 3} ; IDF {2, 3} ; INA {2, 3, 8} ; INR {2, 3, 8} ; IRV {2, 3} ; PIL {6, 7} ; PIR {6, 7} ; PEV {7} ; REC {7} ; AER {7} ; CNA {7} ; ZTP {} ; RUR {1, 8} ; AGD {1, 8} ; AGF {1, 8} ; EXA {8} ; EXT {8} ; AEP {}. Seul le pourcentage est conservé, jamais la liste des unités.
+- **Taille** : `construit.json` 352 ko brut, 44 ko gzip ; budget du zonage (`zones.json` et `construit.json`), 0,28 Mo gzip sur 1,5 Mo.

@@ -8,8 +8,10 @@ import { addressLabel, formatMatricule, streetLabel, titleCase, unitAt, type Eva
 import { refDataUrl } from "../src/lib/territoire/refDataUrl";
 import { pointInPolygon } from "../src/lib/territoire/geo";
 import { zoneIndex, zoneRings, zonesGeoJSON, type ZonageData } from "../src/lib/zonage/data";
+import { REF_TOTALS } from "../src/lib/territoire/refTotals";
+import { zoneBuilt, type ZoneBuiltData } from "../src/lib/zonage/usage";
 import { getEvaluationData } from "../src/server/evaluation";
-import { getZonageData } from "../src/server/zonage";
+import { getZonageBuilt, getZonageData } from "../src/server/zonage";
 
 const raw = (f: string) => readFileSync(new URL(`../data/${f}`, import.meta.url));
 const read = <T>(f: string): T => JSON.parse(raw(f).toString("utf8")) as T;
@@ -152,10 +154,44 @@ test("rinçage : adresses touchées par segment, 40 000 à 80 000 en tout", () =
 
 test("budgets gzip : zonage 1,5 Mo, évaluation 3 Mo, rinçage 0,5 Mo", () => {
   const gz = (f: string) => gzipSync(raw(f)).length;
-  assert.ok(gz("zonage/zones.json") <= 1.5e6, `zones ${gz("zonage/zones.json")}`);
+  const zon = gz("zonage/zones.json") + gz("zonage/construit.json");
+  assert.ok(zon <= 1.5e6, `zonage ${zon}`);
   const ev = gz("evaluation/unites.json") + gz("evaluation/recherche.json");
   assert.ok(ev <= 3e6, `évaluation ${ev}`);
   assert.ok(gz("aqueduc/rincage.json") <= 0.5e6, `rinçage ${gz("aqueduc/rincage.json")}`);
+});
+
+test("construit : une entrée par zone, null sans unité ; 20 zones égales au calcul sur les unités", () => {
+  const construit = read<ZoneBuiltData>("zonage/construit.json");
+  assert.equal(construit.v, 1);
+  assert.equal(construit.byZone.length, zonage.zones.length);
+  const parZone = new Map<number, number[]>();
+  for (let i = 0; i < unites.n; i++) {
+    const z = unites.zone[i];
+    if (z < 0) continue;
+    const l = parZone.get(z);
+    if (l) l.push(i);
+    else parZone.set(z, [i]);
+  }
+  construit.byZone.forEach((b, z) => assert.equal(b === null, !parZone.has(z), zonage.zones[z].code));
+  // 20 zones réparties sur la liste, plus la plus peuplée
+  const plusPeuplee = [...parZone].sort((a, b) => b[1].length - a[1].length)[0][0];
+  const choix = [...Array.from({ length: 19 }, (_, k) => Math.floor((k * zonage.zones.length) / 19)), plusPeuplee];
+  for (const z of choix) {
+    const idx = parZone.get(z) ?? [];
+    const attendu = idx.length ? zoneBuilt(zonage.groups[zonage.zones[z].g].code, unites, idx) : null;
+    assert.deepEqual(construit.byZone[z], attendu, zonage.zones[z].code);
+  }
+  assert.ok(construit.byZone.filter(Boolean).length > 1000, "la plupart des zones ont des unités");
+});
+
+test("REF_TOTALS : les totaux de l'accueil sont ceux des données", () => {
+  assert.deepEqual(REF_TOTALS, {
+    zones: zonage.zones.length,
+    groups: zonage.groups.length,
+    units: unites.n,
+    valueTotal: unites.vi.reduce((s, v) => s + v, 0),
+  });
 });
 
 test("formats : matricule, rue, adresse", () => {
@@ -194,6 +230,8 @@ test("adresses des données de référence, marquées de leur version", () => {
 
 test("lecteurs serveur : mêmes données que les fichiers", () => {
   assert.equal(getZonageData().zones.length, zonage.zones.length);
+  assert.equal(getZonageBuilt().byZone.length, zonage.zones.length);
+  assert.equal(getZonageBuilt(), getZonageBuilt());
   const { unites: u, recherche: r } = getEvaluationData();
   assert.equal(u.n, unites.n);
   assert.equal(r.addr.length, recherche.addr.length);

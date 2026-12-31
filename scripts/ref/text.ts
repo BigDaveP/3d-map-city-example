@@ -1,6 +1,6 @@
 // Petits outils de texte des scripts de données de référence : arrondis, nombres français, tailles,
 // entités XML et sections de SOURCE.md.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
 /** Arrondi à 6 décimales (coordonnées WGS84). */
@@ -21,6 +21,15 @@ export const ko = (f: string) => {
 const ENTITES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 /** Texte d'un nœud XML, entités décodées. */
 export const xmlText = (s: string) => s.replace(/&(#\d+|#x[0-9a-f]+|\w+);/gi, (m, e: string) => (e[0] === "#" ? String.fromCodePoint(Number(e[1] === "x" ? `0${e.slice(1)}` : e.slice(1))) : (ENTITES[e] ?? m)));
+
+/** Section de `file` qui commence par `heading`, jusqu'au titre `## ` suivant ; "" si le fichier ou la section manque. */
+export function sectionOf(file: string, heading: string): string {
+  const s = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const i = s.indexOf(heading);
+  if (i < 0) return "";
+  const fin = s.indexOf("\n## ", i + heading.length);
+  return fin < 0 ? s.slice(i) : s.slice(i, fin + 1);
+}
 
 /**
  * Remplace dans `file` la section qui commence par `heading` (jusqu'au titre `## ` suivant) par
