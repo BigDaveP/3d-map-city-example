@@ -491,6 +491,10 @@ test("Évaluation et finances : nature des taux, secteur tracé, règle des 5 un
   const typed = buildReport(input("evaluation-finances", { rates: { residuel: 1, nonResidentiel: 3 } }));
   assert.equal(typed.figures[2].nature, "taux saisis");
   assert.equal(typed.tables[0].columns.at(-1)!.label, "Revenu estimé (taux saisis, $)");
+  // la limite dit les taux employés : ceux de la démo, ou ceux que le visiteur a saisis
+  assert.equal(ef.limits[0], "Le revenu est estimé aux taux de démo, sans catégories ni exemptions.");
+  assert.equal(typed.limits[0], "Le revenu est estimé aux taux saisis, sans catégories ni exemptions.");
+  assert.ok(!typed.limits.some((l) => l.includes("taux de démo")), JSON.stringify(typed.limits));
 
   const sector = { units: 120, value: 1_200_000_000, revenue: 18_000_000, share: 0.051 };
   const withSector = buildReport(input("evaluation-finances", { sector }));

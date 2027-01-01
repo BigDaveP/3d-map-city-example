@@ -447,7 +447,7 @@ export function evaluationFinances(i: ReportInput): Part {
       },
     ],
     limits: [
-      "Le revenu est estimé à des taux de démo, sans catégories ni exemptions.",
+      `Le revenu est estimé aux ${nature}, sans catégories ni exemptions.`,
       "Aucune unité n'est listée ; un quartier de moins de 5 unités n'est pas détaillé.",
       "Chaque unité compte dans le quartier de son point ; une unité hors de tout quartier compte dans « Hors quartier ».",
     ],
