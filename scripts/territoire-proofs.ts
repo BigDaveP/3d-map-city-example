@@ -1212,7 +1212,7 @@ const farthestFrom = (l: [number, number][], o: [number, number][]) =>
  * Codes de zone au sol (HTML-in-Canvas), masqués par les bâtiments : vue basse sur le centre-ville
  * (zoom 16,8, inclinaison 58° puis 68°), cap cherché de 0° à 340° par pas de 20° jusqu'à un code en partie
  * derrière un bâtiment (des bâtiments sont dessinés sous ses points, `groundCodePoints`), confirmé par
- * le pointeur. Le pointeur posé sur la partie masquée traverse vers la carte (le bouton du
+ * le pointeur ; à une même caméra, le code à la plus grande part masquée (son fantôme se voit). Le pointeur posé sur la partie masquée traverse vers la carte (le bouton du
  * code ne reçoit pas le clic) ; sur la partie dégagée, le bouton reçoit le clic et sa zone est
  * sélectionnée. Même caméra en classique : codes en étiquettes MapLibre, au-dessus des bâtiments.
  */
@@ -1234,7 +1234,9 @@ async function zonageCodes(b: Browser) {
     // une image de plus : placements et projections de la vue posée
     await p.waitForTimeout(800);
     const pts = await groundCodePoints(p);
-    const ok = pts.filter((x) => x.hidden.length >= 4 && x.open.length >= 4).sort((a, z) => Math.abs(a.hidden.length - a.open.length) - Math.abs(z.hidden.length - z.open.length));
+    // la plus grande part masquée d'abord : le fantôme se voit sur la capture
+    const share = (x: { hidden: unknown[]; open: unknown[] }) => x.hidden.length / (x.hidden.length + x.open.length);
+    const ok = pts.filter((x) => x.hidden.length >= 4 && x.open.length >= 4).sort((a, z) => share(z) - share(a));
     // l'oracle (bâtiment dessiné sous le point) confirmé par le pointeur : sur la partie masquée, le
     // code ne reçoit pas le pointeur ; sur la partie dégagée, il le reçoit
     for (const c of ok) {
@@ -1253,6 +1255,22 @@ async function zonageCodes(b: Browser) {
   const pts = (await groundCodePoints(p)).find((x) => x.key === pick!.key) ?? pick;
   await shot(p, OUT, "zonage-codes-hic");
   const code = pick.key.slice(3);
+  // chaque code au sol de la vue, au pointeur posé au milieu de son image : le bouton du code le
+  // reçoit-il (dégagé), ou la carte (masqué par un bâtiment) ? L'oracle des bâtiments
+  // (`queryRenderedFeatures`) ne sert qu'à proposer des points : il se trompe en vue basse.
+  const centres = await p.evaluate(() => {
+    const w = window as any;
+    const box = w.__territoire.map.getCanvas().getBoundingClientRect();
+    return [...w.__hicMap.layer.panels.values()]
+      .filter((q: any) => q.key.startsWith("zn:") && q.proj && q.tex)
+      .map((q: any) => {
+        const [x, y] = q.proj.project(q.w / 2, q.h / 2);
+        return { key: q.key as string, pt: [box.left + x, box.top + y] as [number, number], onScreen: x > 20 && x < box.width - 20 && y > 60 && y < box.height - 150 };
+      });
+  });
+  const auMilieu: { code: string; recoitLePointeur: boolean }[] = [];
+  for (const c of centres) if (c.onScreen) auMilieu.push({ code: c.key.slice(3), recoitLePointeur: await hits(c.pt, c.key) });
+  await p.mouse.move(720, 120);
   // clics comptés sur le bouton du code lui-même
   await p.evaluate((k) => {
     const w = window as any;
@@ -1285,6 +1303,7 @@ async function zonageCodes(b: Browser) {
     codeMasque: code,
     pointsMasques: pts.hidden.length,
     pointsDegages: pts.open.length,
+    pointeurAuMilieuDesCodes: auMilieu,
     clicMasque,
     clicDegage,
     occlusion: await p.evaluate(() => (window as any).__occlusion),

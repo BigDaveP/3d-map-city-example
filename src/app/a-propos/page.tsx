@@ -7,18 +7,15 @@ import {
   COLLECTE_ATTRIBUTIONS,
   COLLECTE_CONSTANTS,
   COLLECTE_SIMULATED,
-  COMPATIBLE_TABLE,
   DEMO_CONSTANTS,
   FLUSH_VALVES_NOTE,
   NON_OFFICIAL,
   REALITY,
   REF_ATTRIBUTIONS,
-  REF_CONSTANTS,
-  REF_LIMITS,
   SOURCES,
   TRY_IT,
-  type RefConstant,
 } from "@/lib/territoire/about";
+import { COMPATIBLE_TABLE, REF_CONSTANTS, REF_LIMITS, type RefConstant } from "@/lib/territoire/aboutRef";
 import { ENV_IDS, ENVS } from "@/lib/territoire/envs";
 
 export const metadata: Metadata = {

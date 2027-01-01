@@ -1,6 +1,6 @@
 {
   "environment": {
-    "date": "2026-12-31T22:43:32.974Z",
+    "date": "2026-12-31T23:39:45.081Z",
     "browser": "Chromium 159.0.8154.112",
     "flags": [
       "--enable-blink-features=CanvasDrawElement"
@@ -191,7 +191,7 @@
           0,
           0,
           1.4,
-          1
+          0
         ],
         "capturesMax": 0
       },
@@ -257,11 +257,11 @@
         "bearing": 167.49999999999997
       },
       "capRetenu": 167.5,
-      "partMasquee": 0.55,
+      "partMasquee": 0.51,
       "clicMasque": {
         "point": [
-          757,
-          390
+          753,
+          384
         ],
         "elementFromPoint": "canvas",
         "passThrough": 1,
@@ -269,8 +269,8 @@
       },
       "clicDegage": {
         "point": [
-          641,
-          417
+          637,
+          405
         ],
         "elementFromPoint": "span@truck:mer-ord-10",
         "passThrough": 0,
@@ -292,8 +292,8 @@
       "file": "docs/territoire/collecte-optimiseur.png",
       "tournee": "mar-ord-7",
       "worker": {
-        "partialMs": 224,
-        "doneMs": 952,
+        "partialMs": 239,
+        "doneMs": 1184,
         "state": "done"
       },
       "comparaison": {
@@ -442,6 +442,52 @@
       "codeMasque": "PIR-3115",
       "pointsMasques": 236,
       "pointsDegages": 556,
+      "pointeurAuMilieuDesCodes": [
+        {
+          "code": "RES-3060",
+          "recoitLePointeur": true
+        },
+        {
+          "code": "PIL-3064",
+          "recoitLePointeur": true
+        },
+        {
+          "code": "COL-3110",
+          "recoitLePointeur": true
+        },
+        {
+          "code": "RES-3059",
+          "recoitLePointeur": true
+        },
+        {
+          "code": "RES-3065",
+          "recoitLePointeur": true
+        },
+        {
+          "code": "COL-3061",
+          "recoitLePointeur": true
+        },
+        {
+          "code": "PIR-3057",
+          "recoitLePointeur": true
+        },
+        {
+          "code": "RES-3063",
+          "recoitLePointeur": false
+        },
+        {
+          "code": "PIR-3115",
+          "recoitLePointeur": true
+        },
+        {
+          "code": "RES-3106",
+          "recoitLePointeur": false
+        },
+        {
+          "code": "COL-3107",
+          "recoitLePointeur": true
+        }
+      ],
       "clicMasque": {
         "point": [
           667,
@@ -463,8 +509,8 @@
         "zoneSelectionnee": "PIR-3115"
       },
       "occlusion": {
-        "queries": 5,
-        "totalMs": 1267.8999999985099,
+        "queries": 17,
+        "totalMs": 4262.7000000067055,
         "blocked": 0,
         "passThrough": 1
       },
@@ -906,7 +952,7 @@
         "Hors de la saison habituelle (mai à octobre) : risque de gel des poteaux d'incendie ; à éviter un soir d'opération de déneigement",
         "Planifier",
         "Étapes (17)",
-        "Vannes et poteaux : Ville de Trois-Rivières"
+        "Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"
       ],
       "carte": {
         "shown": {
@@ -947,11 +993,11 @@
         "heures": "étape 6, de t0 + 30 s, 4 s à ×60",
         "echantillons": 11,
         "deplacements": 10,
-        "distancePx": 63,
+        "distancePx": 62,
         "capturesEn4s": 2,
         "fiche": [
-          "Équipe de rinçage · étape 6 sur 1421 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières",
-          "Équipe de rinçage · étape 6 sur 1418 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières"
+          "Équipe de rinçage · étape 6 sur 1421 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
+          "Équipe de rinçage · étape 6 sur 1419 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"
         ]
       },
       "aT0Plus16": {
@@ -963,7 +1009,7 @@
           ],
           "open": "13P1184"
         },
-        "fiche": "Équipe de rinçage · étape 6 sur 146 minRinçage · 60 L/s2 vannes fermées · poteau 13P1184 ouvert7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières",
+        "fiche": "Équipe de rinçage · étape 6 sur 146 minRinçage · 60 L/s2 vannes fermées · poteau 13P1184 ouvert7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
         "etiquettes": [
           "hydrant:13P1184 = 13P1184Ouvert",
           "valve:13V4100 = 13V4100Fermée",
@@ -1007,7 +1053,7 @@
         "Hors de la saison habituelle (mai à octobre) : risque de gel des poteaux d'incendie ; à éviter un soir d'opération de déneigement",
         "Planifier",
         "Étapes (17)",
-        "Vannes et poteaux : Ville de Trois-Rivières"
+        "Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"
       ],
       "carte": {
         "shown": {
@@ -1047,12 +1093,12 @@
       "enRoute": {
         "heures": "étape 6, de t0 + 30 s, 4 s à ×60",
         "echantillons": 17,
-        "deplacements": 16,
-        "distancePx": 65,
+        "deplacements": 15,
+        "distancePx": 62,
         "capturesEn4s": null,
         "fiche": [
-          "Équipe de rinçage · étape 6 sur 1421 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières",
-          "Équipe de rinçage · étape 6 sur 1418 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières"
+          "Équipe de rinçage · étape 6 sur 1421 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
+          "Équipe de rinçage · étape 6 sur 1418 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"
         ]
       },
       "aT0Plus16": {
@@ -1064,7 +1110,7 @@
           ],
           "open": "13P1184"
         },
-        "fiche": "Équipe de rinçage · étape 6 sur 146 minRinçage · 60 L/s2 vannes fermées · poteau 13P1184 ouvert7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières",
+        "fiche": "Équipe de rinçage · étape 6 sur 146 minRinçage · 60 L/s2 vannes fermées · poteau 13P1184 ouvert7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
         "etiquettes": [
           "hydrant:13P1184 = 13P1184Ouvert",
           "valve:13V4100 = 13V4100Fermée",
@@ -1077,80 +1123,80 @@
   },
   "visite": {
     "file": "public/territoire/visite-hic.webm",
-    "octets": 2880989,
+    "octets": 2917671,
     "ffprobe": {
       "codec": "vp9",
       "width": 1440,
-      "height": 974,
-      "frames": 552,
-      "lastFrameS": 22.04
+      "height": 994,
+      "frames": 557,
+      "lastFrameS": 22.24
     },
-    "durationS": 22.08,
+    "durationS": 22.28,
     "parts": {
       "accueilS": 2,
       "carte": [
         {
           "name": "aqueduc",
           "deS": 0,
-          "aS": 2.24,
-          "dureeS": 2.24
+          "aS": 2.34,
+          "dureeS": 2.34
         },
         {
           "name": "deneigement",
-          "deS": 4.47,
-          "aS": 8.85,
-          "dureeS": 4.38
+          "deS": 4.8,
+          "aS": 9.28,
+          "dureeS": 4.48
         },
         {
           "name": "collecte",
-          "deS": 11.25,
-          "aS": 14.16,
-          "dureeS": 2.91
+          "deS": 11.75,
+          "aS": 14.72,
+          "dureeS": 2.97
         },
         {
           "name": "zonage",
-          "deS": 17.68,
-          "aS": 20.9,
-          "dureeS": 3.22
+          "deS": 17.48,
+          "aS": 20.69,
+          "dureeS": 3.21
         },
         {
           "name": "evaluation",
-          "deS": 33.14,
-          "aS": 36.3,
-          "dureeS": 3.17
+          "deS": 32.61,
+          "aS": 35.69,
+          "dureeS": 3.08
         },
         {
           "name": "rincage",
-          "deS": 47.24,
-          "aS": 51.38,
-          "dureeS": 4.14
+          "deS": 47.25,
+          "aS": 51.42,
+          "dureeS": 4.17
         }
       ],
-      "carteEnregistreeS": 51.38,
-      "carteImagesEnregistrees": 316,
-      "carteImagesParS": 5.3,
+      "carteEnregistreeS": 51.42,
+      "carteImagesEnregistrees": 314,
+      "carteImagesParS": 5.2,
       "taille": "1440×804",
-      "bandeau": 170
+      "bandeau": 190
     },
     "marksS": {
-      "selecteur": 3.73,
-      "selecteurOuvert": 4.24,
-      "arrivee": 4.54,
-      "decision": 5.67,
-      "nuit": 7.59,
-      "finDeneigement": 8.62,
-      "camions": 8.82,
-      "finCollecte": 11.53,
-      "zonage": 11.73,
-      "finZonage": 14.75,
-      "evaluation": 14.95,
-      "finEvaluation": 17.92,
-      "rincage": 18.02,
-      "finRincage": 22.06
+      "selecteur": 3.7,
+      "selecteurOuvert": 4.34,
+      "arrivee": 4.64,
+      "decision": 5.82,
+      "nuit": 7.73,
+      "finDeneigement": 8.82,
+      "camions": 9.02,
+      "finCollecte": 11.79,
+      "zonage": 11.99,
+      "finZonage": 15,
+      "evaluation": 15.2,
+      "finEvaluation": 18.08,
+      "rincage": 18.18,
+      "finRincage": 22.25
     },
     "credits": [
       "Conduites : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 · Zones de stationnement de nuit : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 · Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
-      "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0 · Vannes et poteaux : Ville de Trois-Rivières",
+      "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0 · Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
       "Météo : Environnement et Changement climatique Canada (Licence du gouvernement ouvert – Canada) · Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap",
       "Réseau routier : AQréseau, ministère des Ressources naturelles et des Forêts, CC-BY 4.0 · Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0",
       "Capteurs, mesures et incidents : simulation · Feux, ressources et avancement : simulation · Camions, tournées et bacs : simulation"
@@ -1209,13 +1255,6 @@
       "journee": "1 sur 9",
       "etape": 6,
       "poteau": "13P1184",
-      "vannes": {
-        "closed": [
-          "13V4100",
-          "13V4262"
-        ],
-        "open": "13P1184"
-      },
       "active": {
         "phase": "rincage",
         "step": 5,
@@ -1229,21 +1268,28 @@
         ],
         "open": "13P1184"
       },
-      "fiche": "Équipe de rinçage · étape 6 sur 146 minRinçage · 60 L/s2 vannes fermées · poteau 13P1184 ouvert7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux : Ville de Trois-Rivières"
+      "vannes": {
+        "closed": [
+          "13V4100",
+          "13V4262"
+        ],
+        "open": "13P1184"
+      },
+      "fiche": "Équipe de rinçage · étape 6 sur 146 minRinçage · 60 L/s2 vannes fermées · poteau 13P1184 ouvert7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"
     },
     "recordMap": {
-      "octets": 5027642,
-      "ms": 60208
+      "octets": 4939459,
+      "ms": 60117
     },
     "images": {
       "accueil": "docs/territoire/visite-accueil.png (1.0 s)",
       "aqueduc": "docs/territoire/visite-aqueduc.png (3.0 s)",
-      "decision": "docs/territoire/visite-decision.png (7.4 s)",
-      "nuit": "docs/territoire/visite-nuit.png (8.5 s)",
-      "collecte": "docs/territoire/visite-collecte.png (11.2 s)",
-      "zonage": "docs/territoire/visite-zonage.png (14.5 s)",
-      "evaluation": "docs/territoire/visite-evaluation.png (17.6 s)",
-      "rincage": "docs/territoire/visite-rincage.png (21.9 s)"
+      "decision": "docs/territoire/visite-decision.png (7.5 s)",
+      "nuit": "docs/territoire/visite-nuit.png (8.7 s)",
+      "collecte": "docs/territoire/visite-collecte.png (11.5 s)",
+      "zonage": "docs/territoire/visite-zonage.png (14.7 s)",
+      "evaluation": "docs/territoire/visite-evaluation.png (17.8 s)",
+      "rincage": "docs/territoire/visite-rincage.png (22.0 s)"
     },
     "errors": []
   },

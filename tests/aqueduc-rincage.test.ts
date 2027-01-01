@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
+import { DATA_BUDGETS_GZIP } from "../src/lib/territoire/budgets";
 import { GET as getRincageRoute } from "../src/app/api/aqueduc/rincage/route";
 import { CITY } from "../src/lib/aqueduc/city";
 import { distancesFrom } from "../src/lib/aqueduc/graph";
@@ -404,5 +405,5 @@ test("route /api/aqueduc/rincage : 10 campagnes, vannes utilisées, tronçons du
   assert.ok(body.campaigns.every((c) => Number.isInteger(c.lengthM) && Number.isInteger(c.unflushedM) && c.unflushedM < c.lengthM));
   const gz = gzipSync(text).length + gzipSync(readFileSync("data/aqueduc/rincage.json")).length;
   console.log(`rinçage : réponse ${(text.length / 1000).toFixed(0)} ko brut, ${(gzipSync(text).length / 1000).toFixed(0)} ko gzip ; avec rincage.json ${(gz / 1000).toFixed(0)} ko gzip`);
-  assert.ok(gz <= 500_000, `${gz} octets gzip`);
+  assert.ok(gz <= DATA_BUDGETS_GZIP.rincage, `${gz} octets gzip`);
 });

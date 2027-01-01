@@ -119,7 +119,7 @@ DOM, absent du canvas enregistré) :
 - « Adresses : Référentiel québécois des adresses, ministère des Ressources naturelles et des Forêts, CC-BY 4.0 » ;
 - « Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 » ;
 - « Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0 » ;
-- « Vannes et poteaux : Ville de Trois-Rivières » (rinçage) ;
+- « Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 » (rinçage) ;
 - « Météo : Environnement et Changement climatique Canada (Licence du gouvernement ouvert – Canada) » ;
 - « Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap ».
 

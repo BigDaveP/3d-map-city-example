@@ -10,14 +10,11 @@ import {
   ATTRIBUTIONS,
   COLLECTE_CONSTANTS,
   COLLECTE_SIMULATED,
-  COMPATIBLE_TABLE,
   DEMO_CONSTANTS,
   FLUSH_VALVES_NOTE,
   NON_OFFICIAL,
   REALITY,
   REF_ATTRIBUTIONS,
-  REF_CONSTANTS,
-  REF_LIMITS,
   RINCAGE_CREDIT,
   ROADS_ATTRIBUTION,
   ROLE_ATTRIBUTION,
@@ -25,6 +22,8 @@ import {
   VISIT_CREDITS,
   ZONAGE_ATTRIBUTION,
 } from "../src/lib/territoire/about";
+import { COMPATIBLE_TABLE, REF_CONSTANTS, REF_LIMITS } from "../src/lib/territoire/aboutRef";
+import { DATA_BUDGETS_GZIP } from "../src/lib/territoire/budgets";
 import { RINCAGE } from "../src/lib/aqueduc/rincage";
 import { DEMO_RATES } from "../src/lib/evaluation/aggregate";
 import { COMPATIBLE } from "../src/lib/zonage/usage";
@@ -301,6 +300,66 @@ test("À propos (lot 2b) : réel et simulé du Zonage et de l'Évaluation avec l
   assert.match(REALITY.evaluation.simulated, /taux de démo/);
   assert.match(REALITY.aqueduc.real, /vannes et les poteaux d'incendie/);
   for (const r of Object.values(REALITY)) assert.doesNotMatch(`${r.real} ${r.simulated}`, /à venir|1 666/i);
+});
+
+test("crédit du rinçage : vannes et poteaux d'incendie sous CC-BY 4.0, comme le disent les attributions de data/aqueduc/SOURCE.md", () => {
+  const src = readFileSync("data/aqueduc/SOURCE.md", "utf8");
+  const tail = "Ville de Trois-Rivières, Données Québec, CC-BY 4.0";
+  assert.equal(RINCAGE_CREDIT, `Vannes et poteaux d'incendie : ${tail}`);
+  assert.ok(src.includes(`attribution : « Vannes : ${tail} »`));
+  assert.ok(src.includes(`attribution : « Poteaux d'incendie : ${tail} »`));
+  // dans « À propos » et dans le bandeau de la vidéo
+  assert.ok(REF_ATTRIBUTIONS.includes(RINCAGE_CREDIT as never));
+  assert.ok(VISIT_CREDITS.some((l) => l.includes(RINCAGE_CREDIT)));
+});
+
+test("À propos (lot 2b) : chaque ligne de la table « Pinned constants » du plan a sa constante, budgets gzip compris", () => {
+  const plan = readFileSync("docs/superpowers/plans/2026-12-31-zonage-evaluation-rincage-lot2b.md", "utf8");
+  const table = plan.split("### Pinned constants")[1].split("\n### ")[0];
+  const rows = table
+    .split("\n")
+    .filter((l) => l.startsWith("| ") && !l.startsWith("| Constant"))
+    .map((l) => l.split("|")[1].trim());
+  // ligne du plan → constante(s) de « À propos » (environnement, libellé)
+  const where: Record<string, [string, RegExp][]> = {
+    "Data budgets (gzip)": [["zonage", /Budget des données/], ["evaluation", /Budget des données/], ["rincage", /Budget des données/]],
+    "Zone simplification": [["zonage", /Simplification/]],
+    "HTML zone labels": [["zonage", /Codes au sol/]],
+    "Zone label heading": [["zonage", /Orientation des codes/]],
+    "MapLibre zone codes": [["zonage", /Étiquettes MapLibre/]],
+    "CUBF families (first digit)": [["zonage", /Familles CUBF/]],
+    "Neutral families in the usage index": [["zonage", /neutres/]],
+    "Évaluation colours": [["evaluation", /Couleurs/]],
+    "Keyboard sector circle": [["evaluation", /Cercle au clavier/]],
+    "Demo tax rates ($ per 100 $ of value)": [["evaluation", /Taux/]],
+    "Residential vs non-residential": [["evaluation", /non résidentiel/]],
+    "Flushing target velocity": [["rincage", /Vitesse cible/]],
+    "Pipe volumes per step": [["rincage", /Volumes de conduite/]],
+    "Hydrant maximum flow": [["rincage", /Débit maximal/]],
+    "Step timing": [["rincage", /Préparation et durée/]],
+    "Day tranche": [["rincage", /Journée de travail/]],
+    "Pressure-drop rule": [["rincage", /Baisse de pression/]],
+    "Valve search past a branch": [["rincage", /Recherche d'une vanne/]],
+    "Address snap (touched addresses)": [["rincage", /Adresses touchées/]],
+    "Coloured-water notice": [["rincage", /Avis d'eau colorée/]],
+    "Default start time": [["rincage", /Heure de départ proposée/]],
+    "Start time range": [["rincage", /Heures de départ permises/]],
+    Season: [["rincage", /Saison/]],
+    "Break window (conflict)": [["rincage", /Chevauchement/]],
+  };
+  assert.equal(rows.length, 24, rows.join(" | "));
+  for (const row of rows) {
+    assert.ok(where[row], `ligne du plan sans constante dans « À propos » : ${row}`);
+    for (const [env, re] of where[row]) assert.ok(REF_CONSTANTS.some((c) => c.env === env && re.test(c.label) && c.value && c.status), `${row} : ${env} ${re}`);
+  }
+  // les budgets, avec leurs valeurs et leurs fichiers
+  const budget = (env: string) => REF_CONSTANTS.find((c) => c.env === env && /Budget des données/.test(c.label))!.value;
+  assert.equal(DATA_BUDGETS_GZIP.zonage, 1_500_000);
+  assert.equal(DATA_BUDGETS_GZIP.evaluation, 3_000_000);
+  assert.equal(DATA_BUDGETS_GZIP.rincage, 500_000);
+  assert.match(budget("zonage"), /^1,5 Mo au plus pour zones\.json et construit\.json$/);
+  assert.match(budget("evaluation"), /^3 Mo au plus pour unites\.json et recherche\.json$/);
+  assert.match(budget("rincage"), /^0,5 Mo au plus pour rincage\.json et la réponse de \/api\/aqueduc\/rincage$/);
 });
 
 test("À propos (lot 2b) : la phrase des vannes réelles et simulées, mot pour mot (spec 5.3)", () => {

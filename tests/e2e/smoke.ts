@@ -1400,7 +1400,7 @@ async function aboutPage(b: Browser) {
   lines.push(
     "Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
     "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0",
-    "Vannes et poteaux : Ville de Trois-Rivières",
+    "Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
   );
   check("les neuf lignes d'attribution (dont AQréseau et RQA de la Collecte ; zonage, rôle, vannes et poteaux du lot 2b)", lines.every((l) => text.includes(l)), lines.filter((l) => !text.includes(l)).join(" | "));
   check("tableau des sources : 11 jeux, éditeur, licence et lien (9 pages Données Québec)", (await p.locator(".tr-table").first().locator("tbody tr").count()) === 11 && (await p.locator('a[href^="https://www.donneesquebec.ca/"]').count()) === 9);
@@ -3573,7 +3573,7 @@ async function rincagePlan(b: Browser, mode: "hic" | "classic") {
   const panel = await p.getByTestId("flush").innerText();
   check(
     "résumé : étapes, durée, eau (estimé), adresses touchées, avis d'eau colorée, couverture du secteur (km rincés sur km), crédit des vannes et poteaux",
-    /Étapes/.test(panel) && /Durée/.test(panel) && /m³ \(estimé\)/.test(panel) && /Adresses touchées/.test(panel) && /Avis d'eau colorée/.test(panel) && /\d+ km rincés sur \d+ km du secteur ; les conduites sans poteau d'incendie en aval ne peuvent pas être rincées dans un seul sens/.test(panel) && panel.includes("Vannes et poteaux : Ville de Trois-Rivières"),
+    /Étapes/.test(panel) && /Durée/.test(panel) && /m³ \(estimé\)/.test(panel) && /Adresses touchées/.test(panel) && /Avis d'eau colorée/.test(panel) && /\d+ km rincés sur \d+ km du secteur ; les conduites sans poteau d'incendie en aval ne peuvent pas être rincées dans un seul sens/.test(panel) && panel.includes("Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"),
     panel.replace(/\n/g, " | ").slice(0, 240),
   );
   await p.waitForTimeout(1300);
@@ -3814,7 +3814,7 @@ async function rincageRun(b: Browser, mode: "hic" | "classic") {
   check("étiquettes : « Fermée » sur les vannes, « Ouvert » sur le poteau", want.every((k) => tagText.includes(k)) && /valve:[^=]+=[^ ]*Fermée/.test(tagText) && /hydrant:[^=]+=[^ ]*Ouvert/.test(tagText), tagText);
   check(
     "fiche : « Rinçage · N L/s », vannes fermées et poteau ouvert, volume (m³, estimé) et vannes de l'étape, crédit",
-    !!run.crew && /Rinçage · \d+ L\/s/.test(run.crew) && run.crew.includes(`${s0.valves.length} vannes fermées · poteau ${s0.hydrant} ouvert`) && /m³ \(estimé\)/.test(run.crew) && s0.valves.every((v: string) => run.crew!.includes(v)) && run.crew.includes("Vannes et poteaux : Ville de Trois-Rivières"),
+    !!run.crew && /Rinçage · \d+ L\/s/.test(run.crew) && run.crew.includes(`${s0.valves.length} vannes fermées · poteau ${s0.hydrant} ouvert`) && /m³ \(estimé\)/.test(run.crew) && s0.valves.every((v: string) => run.crew!.includes(v)) && run.crew.includes("Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"),
     run.crew ?? "aucune fiche",
   );
   const notice = await p.getByTestId("flush-notice").innerText().catch(() => "");

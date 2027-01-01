@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
+import { DATA_BUDGETS_GZIP } from "../src/lib/territoire/budgets";
 import { decodeNetwork, type RawNetwork } from "../src/lib/aqueduc/network";
 import type { RawRincage } from "../src/lib/aqueduc/rincageData";
 import { addressLabel, formatMatricule, streetLabel, titleCase, unitAt, type EvaluationData, type SearchIndex } from "../src/lib/evaluation/data";
@@ -155,10 +156,10 @@ test("rinçage : adresses touchées par segment, 40 000 à 80 000 en tout", () =
 test("budgets gzip : zonage 1,5 Mo, évaluation 3 Mo, rinçage 0,5 Mo", () => {
   const gz = (f: string) => gzipSync(raw(f)).length;
   const zon = gz("zonage/zones.json") + gz("zonage/construit.json");
-  assert.ok(zon <= 1.5e6, `zonage ${zon}`);
+  assert.ok(zon <= DATA_BUDGETS_GZIP.zonage, `zonage ${zon}`);
   const ev = gz("evaluation/unites.json") + gz("evaluation/recherche.json");
-  assert.ok(ev <= 3e6, `évaluation ${ev}`);
-  assert.ok(gz("aqueduc/rincage.json") <= 0.5e6, `rinçage ${gz("aqueduc/rincage.json")}`);
+  assert.ok(ev <= DATA_BUDGETS_GZIP.evaluation, `évaluation ${ev}`);
+  assert.ok(gz("aqueduc/rincage.json") <= DATA_BUDGETS_GZIP.rincage, `rinçage ${gz("aqueduc/rincage.json")}`);
 });
 
 test("construit : une entrée par zone, null sans unité ; 20 zones égales au calcul sur les unités", () => {
