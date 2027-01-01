@@ -10,7 +10,7 @@ import { moneyShort } from "../evaluation/aggregate";
 import { lateAt, toursOn } from "../collecte/alerts";
 import { snowSlowZones, type ResumeData } from "../collecte/resume";
 import { allAlerts, deneigementAlerts, summarize, type Alert, type Severity } from "./alerts";
-import { actionsUpTo, atHour, dayEndOf, dayStartOf, DAY_TIMES, hourLabel, nextEvents, TZ, type DayEvent, type EnvAction } from "./day";
+import { actionsUpTo, atHour, dayEndOf, dayStartOf, DAY_TIMES, hourLabel, localFields, nextEvents, weekdayOf, type DayEvent, type EnvAction } from "./day";
 import { ENV_IDS, ENVS, type EnvFocus, type EnvId } from "./envs";
 import type { Forecast } from "./meteo";
 import { banDecision, operationDayOf, snowPlan, snowSource, type SnowSource } from "./neige";
@@ -24,32 +24,15 @@ export interface EnvStatus {
   text: string;
 }
 
-const parts = new Intl.DateTimeFormat("en-CA", {
-  timeZone: TZ,
-  hourCycle: "h23",
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "numeric",
-  minute: "numeric",
-});
-const WEEKDAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-
-function local(t: number) {
-  const o: Partial<Record<Intl.DateTimeFormatPartTypes, number>> = {};
-  for (const p of parts.formatToParts(t)) if (p.type !== "literal") o[p.type] = Number(p.value);
-  return { y: o.year!, mo: o.month!, d: o.day!, h: o.hour!, mi: o.minute! };
-}
 
 // l'heure locale vit dans day.ts (sans dépendance vers l'accueil) ; réexportée pour ses utilisateurs
 export { hourLabel };
 
 /** « mardi 24 nov., 14 h 05 », date et heure locales. */
 export function overviewStamp(t: number): string {
-  const { y, mo, d } = local(t);
-  const weekday = WEEKDAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()];
-  return `${weekday} ${d} ${MONTHS[mo - 1]}, ${hourLabel(t)}`;
+  const { mo, d } = localFields(t);
+  return `${weekdayOf(t)} ${d} ${MONTHS[mo - 1]}, ${hourLabel(t)}`;
 }
 
 /** Lien vers la vue 3D d'un environnement ; `?mode` de l'accueil est transmis à la carte. */

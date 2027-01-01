@@ -52,8 +52,11 @@ interface Local {
   d: number;
 }
 
-/** Champs locaux (année, mois 1-12, jour, heure, minute) de l'instant t. */
-function localFields(t: number): Local & { h: number; mi: number } {
+/**
+ * Champs locaux (année, mois 1-12, jour, heure, minute) de l'instant t : le seul lecteur de l'heure
+ * locale, partagé par l'accueil et les rapports.
+ */
+export function localFields(t: number): Local & { h: number; mi: number } {
   const o: Partial<Record<Intl.DateTimeFormatPartTypes, number>> = {};
   for (const p of fields.formatToParts(t)) if (p.type !== "literal") o[p.type] = Number(p.value);
   return { y: o.year!, mo: o.month!, d: o.day!, h: o.hour!, mi: o.minute! };
@@ -63,6 +66,14 @@ function localFields(t: number): Local & { h: number; mi: number } {
 function localDate(t: number): Local {
   const { y, mo, d } = localFields(t);
   return { y, mo, d };
+}
+
+const WEEKDAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+
+/** « mardi » : jour de la semaine local de l'instant t, sans les noms d'Intl. */
+export function weekdayOf(t: number): string {
+  const { y, mo, d } = localFields(t);
+  return WEEKDAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()];
 }
 
 /** Mois local (1-12) de l'instant t. */

@@ -97,6 +97,9 @@ export function journal(t0: number, actions: readonly EnvAction[], scope: readon
           pending = null;
         }
         break;
+      default:
+        // un nouveau genre d'action doit avoir sa ligne au journal : TypeScript refuse l'oubli
+        a satisfies never;
     }
   }
 

@@ -1,10 +1,10 @@
 /**
  * Textes de date et de période des rapports (spec 5.2) : date longue, titre, ligne de période, offre
  * de mise à jour, horodatage des fichiers, nature des chiffres. Comme l'accueil (`home.ts`), les textes
- * ne dépendent que de chiffres (pas des noms de jours ou de mois d'Intl) : serveur et navigateur
- * écrivent la même chose. Module pur, sans React ni navigateur.
+ * ne dépendent que de chiffres (pas des noms de jours ou de mois d'Intl), lus par `localFields` de
+ * day.ts : serveur et navigateur écrivent la même chose. Module pur, sans React ni navigateur.
  */
-import { dayStartOf, hourLabel, TZ } from "../territoire/day";
+import { dayStartOf, hourLabel, localFields, weekdayOf } from "../territoire/day";
 
 /** Ligne « non officielle » des rapports : pied de page imprimé et première ligne des CSV. */
 export const NON_OFFICIAL_LINE = "Démo non officielle — données ouvertes et simulations";
@@ -15,37 +15,19 @@ export type Nature = "réel" | "estimé" | "simulé" | "taux de démo" | "taux s
 /** Écart entre l'horloge et l'heure du rapport à partir duquel « Mettre à jour » est offert. */
 export const UPDATE_AFTER_MS = 15 * 60_000;
 
-const parts = new Intl.DateTimeFormat("en-CA", {
-  timeZone: TZ,
-  hourCycle: "h23",
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "numeric",
-  minute: "numeric",
-});
-const WEEKDAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-
-/** Champs locaux (America/Toronto) de l'instant t. */
-function local(t: number) {
-  const o: Partial<Record<Intl.DateTimeFormatPartTypes, number>> = {};
-  for (const p of parts.formatToParts(t)) if (p.type !== "literal") o[p.type] = Number(p.value);
-  return { y: o.year!, mo: o.month!, d: o.day!, h: o.hour!, mi: o.minute! };
-}
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /** « mardi 24 novembre 2026 », date locale. */
 export function dateLong(t: number): string {
-  const { y, mo, d } = local(t);
-  const weekday = WEEKDAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()];
-  return `${weekday} ${d} ${MONTHS[mo - 1]} ${y}`;
+  const { y, mo, d } = localFields(t);
+  return `${weekdayOf(t)} ${d} ${MONTHS[mo - 1]} ${y}`;
 }
 
 /** « 14:05 », heure locale sur deux chiffres (CSV). */
 export function hhmm(t: number): string {
-  const { h, mi } = local(t);
+  const { h, mi } = localFields(t);
   return `${pad2(h)}:${pad2(mi)}`;
 }
 
@@ -70,6 +52,6 @@ export function updateOffer(t0: number, now: number): string | null {
 
 /** « 2026-11-24-1405 » : date et heure locales de t0, pour les noms de fichiers. */
 export function fileStamp(t0: number): string {
-  const { y, mo, d, h, mi } = local(t0);
+  const { y, mo, d, h, mi } = localFields(t0);
   return `${y}-${pad2(mo)}-${pad2(d)}-${pad2(h)}${pad2(mi)}`;
 }

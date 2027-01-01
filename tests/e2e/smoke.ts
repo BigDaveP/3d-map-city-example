@@ -2997,11 +2997,13 @@ async function zonage(b: Browser, mode: "hic" | "classic") {
       };
     });
 
+  // entrée de la légende du groupe de la zone A : filtre par groupe d'usage
+  const entry = p.locator(`.zn-legend button[data-group="${groupA}"]`);
+
   // classique (P44, contrepartie) : filtre actif et comparaison ouverte, Tab jusqu'à un marqueur de
   // comparaison : contour de 2 px à --tr-focus
   if (mode === "classic") {
-    const entryA = p.locator(`.zn-legend button[data-group="${groupA}"]`);
-    await entryA.click();
+    await entry.click();
     await p.waitForTimeout(300);
     let ring = await focusRing();
     for (let i = 0; i < 80 && !ring?.flat; i++) {
@@ -3014,7 +3016,7 @@ async function zonage(b: Browser, mode: "hic" | "classic") {
       JSON.stringify(ring),
     );
     await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await entryA.click();
+    await entry.click();
     await p.waitForTimeout(300);
   }
   await p.getByRole("button", { name: "Fermer la comparaison" }).click({ timeout: 5_000 }).catch(() => {});
@@ -3031,7 +3033,6 @@ async function zonage(b: Browser, mode: "hic" | "classic") {
       });
     });
   const g0 = await groundLabels();
-  const entry = p.locator(`.zn-legend button[data-group="${groupA}"]`);
   await entry.click();
   await p.waitForTimeout(mode === "hic" ? 1200 : 300);
   const filt = await p.evaluate(() => ({ filter: (window as any).__territoire.zonage.filter(), opacity: JSON.stringify((window as any).__territoire.map.getPaintProperty("zn-fill", "fill-opacity")), text: JSON.stringify((window as any).__territoire.map.getPaintProperty("zn-codes", "text-opacity")) }));

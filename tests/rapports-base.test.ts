@@ -174,6 +174,22 @@ test("rinçage planifié, annulé, puis replanifié : seul le premier est barré
   );
 });
 
+test("annulation sans rinçage à annuler : aucune entrée (comme activeFlush, elle n'a rien changé)", () => {
+  assert.deepEqual(journal(T0, [{ at: at("11:00"), kind: "rincage-annule" }], ["aqueduc"]), []);
+  const twice: EnvAction[] = [
+    { at: at("11:00"), kind: "rincage", plan: plan("14:00", "17:30") },
+    { at: at("11:30"), kind: "rincage-annule" },
+    { at: at("11:45"), kind: "rincage-annule" },
+  ];
+  assert.deepEqual(
+    journal(T0, twice, ["aqueduc"]).map((e) => [e.hour, e.operation, e.struck]),
+    [
+      ["11 h 00", "Rinçage planifié", true],
+      ["11 h 30", "Rinçage annulé", false],
+    ],
+  );
+});
+
 test("portée : Zonage n'a aucune décision, Collecte garde seulement ses retours", () => {
   const actions: EnvAction[] = [
     { at: at("09:00"), kind: "ban", zones: ["A"] },
