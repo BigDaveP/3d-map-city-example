@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { CITY } from "../src/lib/aqueduc/city";
 import type { FlushPlan } from "../src/lib/aqueduc/rincagePlan";
@@ -15,6 +16,7 @@ import { amenagementSeed, evaluationSeed, median } from "../src/lib/rapports/qua
 import { allAlerts, type Alert } from "../src/lib/territoire/alerts";
 import { atHour, type EnvAction } from "../src/lib/territoire/day";
 import { snowSource } from "../src/lib/territoire/neige";
+import { QUARTIERS_ATTRIBUTION, SOURCES } from "../src/lib/territoire/about";
 import { REF_TOTALS } from "../src/lib/territoire/refTotals";
 import { getCollecteData } from "../src/server/collecte";
 import { getCampaignLengths, getModel } from "../src/server/aqueduc";
@@ -311,6 +313,17 @@ test("buildReport, premier passage à 08:00 sans rien (Review Focus 1) : chaque 
   assert.equal(tp.figure.labels.length, 10);
   assert.equal(buildReport(input("travaux-publics", { aqueduc: "chargement" })).figures[0].value, "Données de l'aqueduc en chargement");
   assert.equal(buildReport(input("travaux-publics", { aqueduc: "erreur" })).tables[0].empty, "Données de l'aqueduc indisponibles");
+});
+
+test("buildReport : l'Aménagement et l'Évaluation créditent les quartiers (CC-BY 4.0) qu'ils affichent ; les autres non", () => {
+  assert.equal(QUARTIERS_ATTRIBUTION, "Quartiers (nom populaire) : Ville de Trois-Rivières, Données Québec, CC-BY 4.0");
+  assert.ok(readFileSync("data/zonage/SOURCE.md", "utf8").includes(`attribution : « ${QUARTIERS_ATTRIBUTION} »`));
+  for (const d of ["amenagement", "evaluation-finances"] as const) assert.ok(buildReport(input(d)).sources.includes(QUARTIERS_ATTRIBUTION), d);
+  for (const d of ["direction-generale", "travaux-publics"] as const) assert.ok(!buildReport(input(d)).sources.includes(QUARTIERS_ATTRIBUTION), d);
+  // « À propos » : le jeu sert aux tableaux et figures des rapports, plus « aucun affichage »
+  const q = SOURCES.find((s) => s.dataset === "Quartiers (nom populaire)")!;
+  assert.doesNotMatch(q.use, /aucun affichage/);
+  assert.match(q.use, /rapports/);
 });
 
 test("buildReport : une journée sans tournée dit « Aucune tournée aujourd'hui (simulé). »", () => {

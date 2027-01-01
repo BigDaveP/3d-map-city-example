@@ -10,6 +10,7 @@ import {
   DEMO_CONSTANTS,
   FLUSH_VALVES_NOTE,
   NON_OFFICIAL,
+  QUARTIERS_ATTRIBUTION,
   REALITY,
   REF_ATTRIBUTIONS,
   SOURCES,
@@ -125,7 +126,7 @@ export default function AboutPage() {
           </div>
           <h3>Attributions affichées dans la démo</h3>
           <ul className="tr-attrib-list">
-            {[...ATTRIBUTIONS, ...COLLECTE_ATTRIBUTIONS, ...REF_ATTRIBUTIONS].map((a) => (
+            {[...ATTRIBUTIONS, ...COLLECTE_ATTRIBUTIONS, ...REF_ATTRIBUTIONS, QUARTIERS_ATTRIBUTION].map((a) => (
               <li key={a}>{a}</li>
             ))}
           </ul>

@@ -25,6 +25,12 @@ export const ZONAGE_ATTRIBUTION = "Zonage : Ville de Trois-Rivières, Données Q
  * Rôle d'évaluation foncière 2026 du MAMH (Évaluation, recherche, résumé sans JavaScript), publié sur
  * Données Québec sous CC-BY 4.0 (page du jeu : data/evaluation/SOURCE.md).
  */
+/**
+ * Quartiers (nom populaire) de la Ville, CC-BY 4.0 (data/zonage/SOURCE.md) : leurs noms sont dans les
+ * tableaux, le CSV, les étiquettes des figures et l'impression des rapports de l'Aménagement et de
+ * l'Évaluation et finances, qui le créditent dans leurs sources.
+ */
+export const QUARTIERS_ATTRIBUTION = "Quartiers (nom populaire) : Ville de Trois-Rivières, Données Québec, CC-BY 4.0";
 export const ROLE_ATTRIBUTION = "Rôle d'évaluation foncière 2026 : ministère des Affaires municipales et de l'Habitation, Données Québec, CC-BY 4.0";
 /**
  * Vannes et poteaux d'incendie réels de la Ville : montrés seulement par le rinçage (planification et
@@ -187,7 +193,7 @@ export const SOURCES: Source[] = [
     licenceHref: CC_BY,
     href: "https://www.donneesquebec.ca/recherche/dataset/quartier-nom-populaire-v3r",
     linkLabel: "Données Québec",
-    use: "Quartier de chaque zone et de chaque unité, gardé pour des agrégats par quartier (aucun affichage)",
+    use: "Quartier de chaque zone et de chaque unité : tableaux, CSV et étiquettes des figures par quartier des rapports de l'Aménagement et de l'Évaluation et finances",
   },
   {
     dataset: "Fond de carte (style « liberty »)",

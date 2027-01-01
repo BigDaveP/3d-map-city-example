@@ -16,6 +16,7 @@ import {
   COLLECTE_ATTRIBUTIONS,
   COLLECTE_SIM_CREDIT,
   NON_OFFICIAL,
+  QUARTIERS_ATTRIBUTION,
   RINCAGE_CREDIT,
   ROLE_ATTRIBUTION,
   SNOW_SIM_CREDIT,
@@ -112,8 +113,11 @@ export interface Report {
   open: EnvId[];
 }
 
-/** Ce qu'un rapport ajoute au tronc commun. */
-type Part = Pick<Report, "figures" | "notes" | "tables" | "limits"> & { figure: Omit<Report["figure"], "t0" | "incidentActive"> };
+/**
+ * Ce qu'un rapport ajoute au tronc commun ; `sources` : les jeux que seul ce rapport affiche, en plus
+ * de ceux de ses environnements (les quartiers de l'Aménagement et de l'Évaluation).
+ */
+type Part = Pick<Report, "figures" | "notes" | "tables" | "limits"> & { figure: Omit<Report["figure"], "t0" | "incidentActive">; sources?: readonly string[] };
 
 const MIN = 60_000;
 const SMALL = "moins de 5";
@@ -353,6 +357,7 @@ export function amenagement(i: ReportInput): Part {
       { label: "Zones dont l'indice d'usage est calculable", value: t ? `${int(t.indexable)} sur ${int(t.zones)}, à vérifier` : none, nature: "indice" },
     ],
     notes: ["Le Zonage se consulte ; aucune opération."],
+    sources: [QUARTIERS_ATTRIBUTION],
     figure: {
       kind: "zonage",
       caption: "Zones par groupe d'usage ; les 12 quartiers qui comptent le plus de zones",
@@ -418,6 +423,7 @@ export function evaluationFinances(i: ReportInput): Part {
   return {
     figures,
     notes: [],
+    sources: [QUARTIERS_ATTRIBUTION],
     figure: {
       kind: "evaluation",
       caption: `Unités d'évaluation par valeur totale ; les 12 quartiers les plus valorisés${i.sector ? ", secteur tracé" : ""}`,
@@ -482,7 +488,7 @@ export function buildReport(input: ReportInput): Report {
     alerts,
     figure: { ...part.figure, t0, incidentActive: incidentActive(aqueducData(input.aqueduc), t0) },
     tables: part.tables,
-    sources: [NON_OFFICIAL, ...new Set(d.envs.flatMap((e) => ENV_SOURCES[e])), BASEMAP_ATTRIBUTION],
+    sources: [NON_OFFICIAL, ...new Set([...d.envs.flatMap((e) => ENV_SOURCES[e]), ...(part.sources ?? [])]), BASEMAP_ATTRIBUTION],
     limits: part.limits,
     open: [...d.envs],
   };

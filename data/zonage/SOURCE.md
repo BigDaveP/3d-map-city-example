@@ -20,7 +20,7 @@
 - **Jeu de données** : Quartiers (nom populaire), Ville de Trois-Rivières
 - **Page** : https://www.donneesquebec.ca/recherche/dataset/quartier-nom-populaire-v3r
 - **Fichier téléchargé** : https://www.donneesquebec.ca/recherche/dataset/a7383b8a-4ebf-4e2d-ac31-2c9fa3050f06/resource/7a144527-1c93-4e01-949b-4b78fe4d4288/download/quartier-nom-populaire-v3r.json
-- **Licence** : CC-BY 4.0 (attribution : « Quartiers : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 »)
+- **Licence** : CC-BY 4.0 (attribution : « Quartiers (nom populaire) : Ville de Trois-Rivières, Données Québec, CC-BY 4.0 »)
 - **Champs conservés** : `NOM` seulement, dans `quartiers` (29 noms, triés) ; les polygones servent au calcul de `q` et ne sont pas conservés.
 
 ## Ce qui est construit ici (calculé)
