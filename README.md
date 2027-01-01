@@ -238,6 +238,11 @@ BASE_URL=http://localhost:3300 npx tsx tests/e2e/smoke.ts
 `rapportsRincage`, `rapportsNature`. `rapportsPrint` demande poppler (`pdftotext`, `pdftoppm`,
 `pdfimages`) : son absence y est un échec ; `RAPPORTS_PDF=dossier` garde ses PDF.
 
+« Aucune erreur console » compte toute exception et toute erreur console de la démo. Une erreur qui
+ne vise que le fond de carte externe (`tiles.openfreemap.org` : style, sprites, polices, tuiles, qui
+échouent parfois sur le réseau) est dite sur une ligne `NOTE`, non comptée (`tests/e2e/console.ts`) ;
+`ONLY=consoleFilter` le montre dans une vraie page.
+
 Un test unitaire, « advance : la vitesse compte… » (`tests/collecte-replay.test.ts`), dépend de
 l'horloge réelle : il peut échouer sur une machine très chargée ; il passe quand on le relance seul.
 

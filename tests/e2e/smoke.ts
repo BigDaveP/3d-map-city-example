@@ -47,6 +47,7 @@ import { CITY_BOUNDS } from "../../src/lib/rapports/labels";
 import { NON_OFFICIAL } from "../../src/lib/territoire/about";
 import { atHour, dayStartOf, hourLabel } from "../../src/lib/territoire/day";
 import { parseCityPage } from "../../src/lib/territoire/meteo";
+import { BASEMAP_HOST, basemapOnly } from "./console";
 import { figurePages, footerClear, pdfPages, pdfTexts, POPPLER } from "./pdf";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -66,7 +67,32 @@ function collectErrors(p: Page) {
   p.on("pageerror", (e) => errors.push(`exception : ${e.message}`));
   // le cas « sans fichier vidéo » du visiteur sans l'API simule un 404 (page.route) : erreur console attendue
   // la panne de la météo (Déneigement, ruling P2) simule un 500 sur /api/territoire/meteo : erreur console attendue
-  p.on("console", (m) => m.type() === "error" && !m.location().url.endsWith("/territoire/visite-hic.webm") && !m.location().url.endsWith("/api/territoire/meteo") && errors.push(`console : ${m.text()}`));
+  // le fond de carte externe (tiles.openfreemap.org) seul : une ligne NOTE, non comptée (console.ts).
+  // L'erreur compte d'abord ; l'objet passé à la console (AJAXError et son `url`) n'est lu qu'ensuite,
+  // pour ne jamais perdre une erreur de l'application
+  const noted = new Set<string>();
+  const note = (text: string, argUrl: string | null) => {
+    const line = `${text.split("\n")[0].slice(0, 160)}${argUrl ? ` (${argUrl})` : ""}`;
+    if (noted.has(line)) return;
+    noted.add(line);
+    console.log(`NOTE   erreur console du fond de carte externe (${BASEMAP_HOST}), non comptée : ${line}`);
+  };
+  p.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const at = m.location().url;
+    if (at.endsWith("/territoire/visite-hic.webm") || at.endsWith("/api/territoire/meteo")) return;
+    const text = m.text();
+    if (basemapOnly(text, at)) return note(text, null);
+    const entry = `console : ${text}`;
+    errors.push(entry);
+    void Promise.all(m.args().map((a) => a.evaluate((v: any) => (typeof v?.url === "string" ? v.url : null)).catch(() => null))).then((urls) => {
+      const argUrl = urls.find((u): u is string => !!u) ?? null;
+      if (!argUrl || !basemapOnly(text, at, argUrl)) return;
+      const i = errors.indexOf(entry);
+      if (i >= 0) errors.splice(i, 1);
+      note(text, argUrl);
+    });
+  });
   return errors;
 }
 
@@ -5779,6 +5805,41 @@ async function legendVisibleCl(p: Page) {
 }
 
 /**
+ * Filtre des erreurs console (`ONLY=consoleFilter`) : dans une vraie page de la démo, trois erreurs du
+ * fond de carte externe (refus CORS, « Failed to load resource » d'une tuile, AJAXError et son `url`)
+ * vont sur une ligne NOTE, non comptées ; une erreur de l'application et une exception comptent
+ * toujours, même quand leur texte cite le fond de carte.
+ */
+async function consoleFilter(b: Browser) {
+  console.log("\n== erreurs console : le fond de carte externe à part, l'application comptée");
+  const ctx = await b.newContext();
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  // une tuile du fond refusée par le réseau : « Failed to load resource », à l'adresse de la tuile
+  await p.route(`https://${BASEMAP_HOST}/**`, (r) => r.abort("failed"));
+  await p.goto(`${BASE}/a-propos`);
+  await p.evaluate((host) => {
+    console.error(`Access to fetch at 'https://${host}/sprites/ofm_f384/ofm.png' from origin '${location.origin}' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.`);
+    const e = Object.assign(new Error("Failed to fetch"), { name: "AJAXError", url: `https://${host}/fonts/Noto%20Sans%20Regular/0-255.pbf`, status: 0 });
+    console.error(e);
+    const img = new Image();
+    img.src = `https://${host}/tiles/demo.png`;
+    document.body.append(img);
+    console.error(`Rapport : erreur de la démo (fond https://${host}/styles/liberty cité, non visé)`);
+    setTimeout(() => {
+      throw new Error("exception de la démo");
+    });
+  }, BASEMAP_HOST);
+  await p.waitForTimeout(1_000);
+  check(
+    "erreurs du fond de carte externe non comptées ; l'erreur et l'exception de l'application comptées",
+    errors.length === 2 && errors[0].startsWith("console : Rapport : erreur de la démo") && errors[1] === "exception : exception de la démo",
+    errors.join(" | "),
+  );
+  await ctx.close();
+}
+
+/**
  * `ONLY=zonage,routes` : ne lance que les fonctions nommées (liste séparée par des virgules) ; sans
  * ONLY, toutes.
  */
@@ -5792,6 +5853,7 @@ try {
   await step(homeWithoutJs, b);
   await step(homeJs, b);
   await step(aboutPage, b);
+  await step(consoleFilter, b);
   await step(ssrWithoutJs, b);
   await step(rapportsSsr, b);
   await step(rapportsDirect, b);
