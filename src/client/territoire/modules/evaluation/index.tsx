@@ -196,11 +196,28 @@ function mountEvaluation(map: MlMap, view: EvaluationView): () => void {
   };
 }
 
+let viewLoad: Promise<EvaluationView> | null = null;
+
+/**
+ * Unités du rôle préparées (`evaluationView`), chargées une fois par page et partagées par le module
+ * et le rapport (bilan du secteur tracé) ; un échec n'est pas retenu : le prochain appel réessaie.
+ */
+export function loadEvaluationView(): Promise<EvaluationView> {
+  viewLoad ??= fetch(refDataUrl("evaluation/unites"))
+    .then(async (r) => {
+      if (!r.ok) throw new Error(`Les unités du rôle d'évaluation n'ont pas pu être chargées (HTTP ${r.status}).`);
+      return evaluationView((await r.json()) as EvaluationData);
+    })
+    .catch((e: unknown) => {
+      viewLoad = null;
+      throw e;
+    });
+  return viewLoad;
+}
+
 /** Charge les unités du rôle, puis rend le module (un par page, voir `loadModule`). */
 export async function loadEvaluation(): Promise<EnvModule> {
-  const r = await fetch(refDataUrl("evaluation/unites"));
-  if (!r.ok) throw new Error(`Les unités du rôle d'évaluation n'ont pas pu être chargées (HTTP ${r.status}).`);
-  const view = evaluationView((await r.json()) as EvaluationData);
+  const view = await loadEvaluationView();
 
   function Scene({ ctx }: { ctx: SceneCtx }) {
     return <EvaluationScene ctx={ctx} view={view} />;
