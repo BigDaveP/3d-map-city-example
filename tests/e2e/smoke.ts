@@ -3001,6 +3001,48 @@ async function zonage(b: Browser, mode: "hic" | "classic") {
   await p.waitForTimeout(300);
   check("légende : second clic, filtre retiré", (await p.evaluate(() => (window as any).__territoire.zonage.filter())) === null);
 
+  // filtre sur un autre groupe que celui de la zone sélectionnée : son code garde son accent, au sol
+  // (HTML-in-Canvas : un code porté au sol, choisi au clavier) comme parmi les étiquettes MapLibre
+  // (pleines, les deux modes)
+  let S = A;
+  if (mode === "hic") {
+    const onGround = await p.evaluate(() => document.querySelector<HTMLElement>('[data-panel^="zn:"]')?.dataset.panel?.slice(3) ?? null);
+    if (onGround) {
+      await p.evaluate((c) => document.querySelector<HTMLElement>(`[data-panel="zn:${c}"]`)?.focus(), onGround);
+      await p.keyboard.press("Enter");
+      await p.waitForTimeout(300);
+      await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      S = onGround;
+    }
+  }
+  const groupB = await p.evaluate((code) => {
+    const w = window as any;
+    const groupOf = new Map<string, string>(w.__territoire.map.querySourceFeatures("zn-points").map((f: any) => [f.properties.code, f.properties.g]));
+    const mine = groupOf.get(code);
+    return [...document.querySelectorAll<HTMLElement>(".zn-legend button[data-group]")].map((e) => e.dataset.group!).find((g) => g !== mine) ?? null;
+  }, S);
+  const entryB = p.locator(`.zn-legend button[data-group="${groupB}"]`);
+  await entryB.click();
+  await p.waitForTimeout(mode === "hic" ? 1200 : 300);
+  const kept = await p.evaluate((code) => {
+    const w = window as any;
+    const e = document.querySelector<HTMLElement>(`[data-panel="zn:${code}"]`);
+    const cs = e ? getComputedStyle(e) : null;
+    return {
+      selected: w.__territoire.zonage.selected(),
+      filter: w.__territoire.zonage.filter(),
+      text: JSON.stringify(w.__territoire.map.getPaintProperty("zn-codes", "text-opacity")),
+      ground: e ? { pressed: e.getAttribute("aria-pressed"), dimmed: e.hasAttribute("data-dimmed"), border: cs!.borderTopWidth, bg: cs!.backgroundColor } : null,
+    };
+  }, S);
+  check(
+    `légende : filtre « ${groupB} », la zone sélectionnée ${S} (autre groupe) garde son code plein : étiquette MapLibre à 1${mode === "hic" ? ", code au sol à l'accent (bord de 5 px, fond non pâli) bien qu'atténué (data-dimmed)" : ""}`,
+    groupB !== null && kept.selected === S && kept.filter === groupB && kept.text.includes(`"${S}"`) && (mode !== "hic" || (kept.ground?.pressed === "true" && kept.ground.dimmed && kept.ground.border === "5px" && kept.ground.bg !== "rgba(255, 255, 255, 0.6)")),
+    JSON.stringify({ groupB, ...kept }),
+  );
+  await entryB.click();
+  await p.waitForTimeout(300);
+
   // adresse cherchée dans la barre : lieu commun écrit, sa zone sélectionnée, épingle à l'adresse ;
   // l'unité 7833-59-7788 a deux adresses au rôle, la première est « 225 rue des Forges » : le lieu
   // garde celle qu'on a choisie (P37)
@@ -3288,7 +3330,30 @@ async function evaluation(b: Browser, mode: "hic" | "classic") {
   const comma = await p.evaluate(() => ({ sector: (window as any).__territoire.evaluation.sector(), value: (document.querySelector('input[data-rate="residuel"]') as HTMLInputElement).value }));
   const perPoint = (changed.sector.revenue - drawn.sector!.revenue) / 0.75;
   check("taux résiduel « 2,5 » tapé avec une virgule : lu 2,5 (pas 25)", comma.value === "2,5" && Math.abs(comma.sector.revenue - (drawn.sector!.revenue + 1.75 * perPoint)) <= 3, `${JSON.stringify(comma)} · attendu ≈ ${Math.round(drawn.sector!.revenue + 1.75 * perPoint)}`);
+  // vider le champ (tout sélectionner, Retour arrière) : il reste vide, le taux ne change pas ;
+  // puis « ,5 » (commencer par la virgule) : lu 0,5 ; en sortie du champ vide, le taux revient
+  const rateNow = () => p.evaluate(() => ({ sector: (window as any).__territoire.evaluation.sector(), value: (document.querySelector('input[data-rate="residuel"]') as HTMLInputElement).value }));
+  await p.keyboard.press("ControlOrMeta+a");
+  await p.keyboard.press("Backspace");
+  await p.waitForTimeout(200);
+  const emptied = await rateNow();
+  await rate.pressSequentially(",5");
+  await p.waitForTimeout(200);
+  const lead = await rateNow();
+  await p.keyboard.press("ControlOrMeta+a");
+  await p.keyboard.press("Backspace");
+  await p.keyboard.press("Tab");
+  await p.waitForTimeout(200);
+  const blurred = await rateNow();
+  check(
+    "champ du taux vidé : vide, taux inchangé ; « ,5 » tapé ensuite : lu 0,5 ; champ quitté vide : « 0,5 » revient",
+    emptied.value === "" && emptied.sector.revenue === comma.sector.revenue && lead.value === ",5" && Math.abs(lead.sector.revenue - (drawn.sector!.revenue - 0.25 * perPoint)) <= 3 && blurred.value === "0,5" && blurred.sector.revenue === lead.sector.revenue,
+    JSON.stringify({ emptied, lead, blurred }),
+  );
   await p.getByRole("button", { name: /Revenir aux taux de démo/ }).click();
+  await p.waitForTimeout(200);
+  const demoBack = await rateNow();
+  check("« Revenir aux taux de démo » : le champ dit 0,75, les recettes du dessin reviennent", demoBack.value === "0,75" && demoBack.sector.revenue === drawn.sector!.revenue, JSON.stringify(demoBack));
 
   // --- secteur dans le fleuve : aucune unité, des zéros, aucun NaN
   await jump([-72.525, 46.335], 15);

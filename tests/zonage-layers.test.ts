@@ -77,6 +77,18 @@ test("setGroupFilter : les autres groupes passent à 0,15 d'opacité ; null rend
   assert.equal(typeof back?.value, "number");
 });
 
+test("setGroupFilter : le code MapLibre d'une zone sélectionnée reste plein quand son groupe est atténué (comme son code au sol)", () => {
+  const f = fakeMap();
+  applyZonageLayers(f.map, data);
+  const text = () => f.paints.findLast((p) => p.layer === "zn-codes" && p.prop === "text-opacity")?.value;
+  setGroupFilter(f.map, "RES");
+  assert.deepEqual(text(), ["case", ["any", ["==", ["get", "g"], "RES"], ["in", ["get", "code"], ["literal", []]]], 1, 0.35]);
+  setGroupFilter(f.map, "RES", ["COR-2"]);
+  assert.deepEqual(text(), ["case", ["any", ["==", ["get", "g"], "RES"], ["in", ["get", "code"], ["literal", ["COR-2"]]]], 1, 0.35]);
+  setGroupFilter(f.map, null, ["COR-2"]);
+  assert.equal(text(), 1);
+});
+
 test("groupPalette : une couleur par groupe des données, toutes en #rrggbb", () => {
   const pal = groupPalette(data.groups.map((g) => g.code));
   assert.equal(Object.keys(pal).length, data.groups.length);

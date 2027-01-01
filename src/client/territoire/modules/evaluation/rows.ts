@@ -46,3 +46,14 @@ export function parseRate(text: string): number | null {
   if (!/^\d+(\.\d*)?$|^\.\d+$/.test(t)) return null;
   return Number(t);
 }
+
+/** Taux affiché à la française (« 0,75 »). */
+export const rateText = (r: number) => String(r).replace(".", ",");
+
+/**
+ * Texte du champ d'un taux quand le taux change : gardé s'il dit déjà ce taux (la saisie en cours
+ * vient de le poser : « 2. », « 0,50 »), sinon repris du taux (changé d'ailleurs : taux de démo).
+ */
+export function rateFieldText(text: string, rate: number): string {
+  return parseRate(text) === rate ? text : rateText(rate);
+}

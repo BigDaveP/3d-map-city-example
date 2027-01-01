@@ -29,8 +29,6 @@ export type Sector = { kind: "polygon"; poly: Polygon } | { kind: "cercle"; cent
 export interface EvaluationState {
   /** indice de l'unité affichée par la fiche */
   selection: number | null;
-  /** rang de l'unité affichée parmi les unités au même point (copropriétés) */
-  stackPos: number;
   colorBy: ColorBy;
   /** dessin d'un secteur en cours */
   drawing: boolean;
@@ -38,7 +36,7 @@ export interface EvaluationState {
   rates: TaxRates;
 }
 
-const initial = (): EvaluationState => ({ selection: null, stackPos: 0, colorBy: "m2", drawing: false, sector: null, rates: DEMO_RATES });
+const initial = (): EvaluationState => ({ selection: null, colorBy: "m2", drawing: false, sector: null, rates: DEMO_RATES });
 
 export const evaluationStore = createStore<EvaluationState>()(initial);
 
@@ -78,10 +76,10 @@ export function unitIndex(d: EvaluationData, mat: string): number {
  */
 export function selectUnit(d: EvaluationData, i: number | null, label?: string) {
   if (i === null) {
-    evaluationStore.setState({ selection: null, stackPos: 0 });
+    evaluationStore.setState({ selection: null });
     return setPlace(null);
   }
-  evaluationStore.setState({ selection: i, stackPos: stackOf(d, i).indexOf(i) });
+  evaluationStore.setState({ selection: i });
   setPlace({ mat: d.mat[i], zone: d.zones[d.zone[i]] ?? null, at: unitAt(d, i), label: label || d.adr[i] || formatMatricule(d.mat[i]) });
 }
 

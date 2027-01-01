@@ -144,13 +144,16 @@ export function removeZonageLayers(map: ZonageMap) {
 /** Un groupe est-il atténué par le filtre de la légende ? (étiquettes MapLibre et codes au sol, P36) */
 export const isDimmed = (group: string, filter: string | null) => filter !== null && group !== filter;
 
-/** Filtre par groupe d'usage : les autres groupes atténués à 0,15 ; null : tous pareils. */
-export function setGroupFilter(map: ZonageMap, group: string | null) {
+/**
+ * Filtre par groupe d'usage : les autres groupes atténués à 0,15 ; null : tous pareils. Les codes des
+ * zones sélectionnées (`keep`) restent pleins, comme leur code au sol.
+ */
+export function setGroupFilter(map: ZonageMap, group: string | null, keep: readonly string[] = []) {
   if (!map.getLayer("zn-fill")) return;
   const is: ExpressionSpecification = ["==", ["get", "g"], group ?? ""];
   map.setPaintProperty("zn-fill", "fill-opacity", group ? ["case", is, FILL_FOCUS, DIMMED] : FILL_OPACITY);
   map.setPaintProperty("zn-line", "line-opacity", group ? ["case", is, 0.9, DIMMED] : 0.9);
-  map.setPaintProperty("zn-codes", "text-opacity", group ? ["case", is, 1, 0.35] : 1);
+  map.setPaintProperty("zn-codes", "text-opacity", group ? ["case", ["any", is, codeIn(keep)], 1, 0.35] : 1);
 }
 
 /** Zones sélectionnées ou comparées (contour épais de l'accent). */

@@ -18,7 +18,7 @@ import { freeArea } from "../collecte/camera";
 import type { SceneCtx } from "../types";
 import type { EvaluationView } from "./index";
 import { colorClasses, UNKNOWN_COLOR } from "./layers";
-import { money, NON_INSCRIT, parseRate } from "./rows";
+import { money, NON_INSCRIT, parseRate, rateFieldText, rateText } from "./rows";
 import { CIRCLE, evaluationStore, isDemoRates, sectorResult, sectorRevenue, setSectorValue, startDrawing, stopDrawing, useEvaluation, type Sector } from "./state";
 
 const NBSP = "\u00a0";
@@ -84,19 +84,21 @@ function Legend({ view }: { view: EvaluationView }) {
   );
 }
 
-/** Taux affiché à la française (« 0,75 »). */
-const rateText = (r: number) => String(r).replace(".", ",");
-
 /**
  * Champ d'un taux, en $ par 100 $ d'évaluation : texte (`inputMode="decimal"`), virgule ou point
- * décimal ; une saisie invalide ne change pas le taux. Un champ `type="number"` lirait « 2,5 » comme 25
- * dans certains navigateurs.
+ * décimal. Le texte tapé reste affiché (vide, « , », « 2. ») ; seul un texte lisible change le taux.
+ * En sortie du champ, ou quand le taux change d'ailleurs (retour aux taux de démo), le texte repart
+ * du taux. Un champ `type="number"` lirait « 2,5 » comme 25 dans certains navigateurs.
  */
 function RateField({ label, k }: { label: string; k: keyof TaxRates }) {
   const id = useId();
   const rate = useEvaluation((s) => s.rates[k]);
-  const [text, setText] = useState(rateText(rate));
-  const shown = parseRate(text) === rate ? text : rateText(rate);
+  const [text, setText] = useState(() => rateText(rate));
+  const [seen, setSeen] = useState(rate);
+  if (seen !== rate) {
+    setSeen(rate);
+    setText(rateFieldText(text, rate));
+  }
   return (
     <div className="ev-rate">
       <label htmlFor={id}>{label}</label>
@@ -105,13 +107,14 @@ function RateField({ label, k }: { label: string; k: keyof TaxRates }) {
         type="text"
         inputMode="decimal"
         autoComplete="off"
-        value={shown}
+        value={text}
         data-rate={k}
         onChange={(e) => {
           setText(e.target.value);
           const v = parseRate(e.target.value);
           if (v !== null) evaluationStore.setState((s) => ({ rates: { ...s.rates, [k]: v } }));
         }}
+        onBlur={() => setText(rateText(rate))}
       />
       <span className="ev-rate-u">$ par 100{NBSP}$</span>
     </div>

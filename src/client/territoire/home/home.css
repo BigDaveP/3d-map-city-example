@@ -98,8 +98,7 @@ html:has(.tr-home) body {
 /* ---------------------------------------------------------------- environnements (vraies vignettes) */
 .tr-home-envs { margin-top: 40px; }
 .tr-home-envs > h2 { margin: 0 0 16px; font-size: var(--tr-text-lg); font-weight: 600; }
-/* rythme : trois colonnes ; les trois environnements actifs sur la première ligne, ceux « À venir »
-   en dessous, plus discrets (image plus basse, fond atténué) */
+/* rythme : trois colonnes */
 .tr-envcards-credit { margin: 12px 0 0; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
 .tr-envcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
 .tr-envcard { position: relative; grid-column: span 1; display: flex; flex-direction: column; overflow: hidden; background: var(--tr-surface); border: 1px solid var(--tr-line); border-radius: var(--r-lg); box-shadow: var(--shadow-1); transition: border-color var(--tr-fast) var(--tr-ease); }

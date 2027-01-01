@@ -62,15 +62,15 @@ function mountZonage(map: MlMap, view: ZonageView): () => void {
   let disposed = false;
 
   // --- état → carte : codes exclus des étiquettes MapLibre, contours de sélection, filtre
+  const selectedCodes = (s: ReturnType<typeof zonageStore.getState>) => comparedPair(s) ?? (s.selection ? [s.selection] : []);
   const syncCodes = () => {
     const s = zonageStore.getState();
-    const pair = comparedPair(s);
-    setHicLabelled(map, [...s.labelled, ...(pair ?? [])]);
-    setSelected(map, pair ?? (s.selection ? [s.selection] : []));
+    setHicLabelled(map, [...s.labelled, ...(comparedPair(s) ?? [])]);
+    setSelected(map, selectedCodes(s));
   };
   const offState = zonageStore.subscribe((s, prev) => {
     if (s.labelled !== prev.labelled || s.selection !== prev.selection || s.compare !== prev.compare) syncCodes();
-    if (s.group !== prev.group) setGroupFilter(map, s.group);
+    if (s.group !== prev.group || s.selection !== prev.selection || s.compare !== prev.compare) setGroupFilter(map, s.group, selectedCodes(s));
   });
 
   const lp = (code: string) => {
@@ -86,7 +86,7 @@ function mountZonage(map: MlMap, view: ZonageView): () => void {
     flyTo(place.mat ? place.at : lp(place.zone)!);
   }
   syncCodes();
-  setGroupFilter(map, zonageStore.getState().group);
+  setGroupFilter(map, zonageStore.getState().group, selectedCodes(zonageStore.getState()));
 
   // --- clic sur la carte : la zone sous le pointeur (les codes au sol ont leur propre clic)
   const onClick = (e: MapMouseEvent) => {

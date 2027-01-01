@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AUCUN_BATIMENT, parseRate, unitRows } from "../src/client/territoire/modules/evaluation/rows";
+import { AUCUN_BATIMENT, parseRate, rateFieldText, rateText, unitRows } from "../src/client/territoire/modules/evaluation/rows";
 import type { EvaluationData } from "../src/lib/evaluation/data";
 
 const NON = "Non inscrit au rôle";
@@ -91,4 +91,33 @@ test("parseRate : virgule ou point décimal, espaces ; vide, négatif ou texte �
   assert.equal(parseRate("-1"), null);
   assert.equal(parseRate("abc"), null);
   assert.equal(parseRate("2,5,1"), null);
+});
+
+test("champ d'un taux : le texte tapé reste affiché ; il ne suit le taux que s'il ne le dit plus", () => {
+  assert.equal(rateText(0.75), "0,75");
+  assert.equal(rateText(2), "2");
+  // saisie en cours : le taux qu'elle vient de poser ne remplace pas le texte (« 2. », « 0,50 »)
+  assert.equal(rateFieldText("2.", 2), "2.");
+  assert.equal(rateFieldText("0,50", 0.5), "0,50");
+  // taux changé d'ailleurs (retour aux taux de démo) : le texte repart du taux
+  assert.equal(rateFieldText("0,7552", 0.75), "0,75");
+  assert.equal(rateFieldText("", 1.5), "1,5");
+  assert.equal(rateFieldText(",", 0.75), "0,75");
+  // séquence du champ : vider, commencer par une virgule ; seul un texte lisible pose un taux
+  let rate = 0.75;
+  let text = rateText(rate);
+  const type = (t: string) => {
+    text = t;
+    const v = parseRate(t);
+    if (v !== null) rate = v;
+  };
+  type("");
+  assert.deepEqual([text, rate], ["", 0.75]);
+  type(",");
+  assert.deepEqual([text, rate], [",", 0.75]);
+  type(",5");
+  assert.deepEqual([text, rate], [",5", 0.5]);
+  assert.equal(rateFieldText(text, rate), ",5");
+  // la sortie du champ remet le texte du taux
+  assert.equal(rateText(rate), "0,5");
 });

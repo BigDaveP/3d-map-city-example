@@ -108,7 +108,9 @@ function layerOptions(ml: ML, map: MlMap, v: ZonageView, heading: { current: num
     ghost: (key) => {
       const code = key.startsWith("zn:") ? key.slice(3) : null;
       const i = code ? v.index.get(code) : undefined;
-      return i !== undefined && isDimmed(v.d.groups[v.d.zones[i].g].code, zonageStore.getState().group) ? GROUND_GHOST_DIMMED : GROUND_GHOST;
+      const s = zonageStore.getState();
+      // le code sélectionné garde son accent sous un filtre (zonage.css) : fantôme ordinaire
+      return i !== undefined && code !== s.selection && isDimmed(v.d.groups[v.d.zones[i].g].code, s.group) ? GROUND_GHOST_DIMMED : GROUND_GHOST;
     },
   };
 }
