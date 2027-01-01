@@ -1130,14 +1130,15 @@ function pdfPages(pdf: Buffer) {
   };
 }
 
-const POPPLER = (() => {
+/** poppler (`pdftotext`, `pdftoppm`, `pdfimages`) : requis par `rapportsPrint` ; son absence y est un échec. */
+const POPPLER = ["pdftotext", "pdftoppm", "pdfimages"].every((tool) => {
   try {
-    execFileSync("pdftotext", ["-v"], { stdio: "ignore" });
+    execFileSync(tool, ["-v"], { stdio: "ignore" });
     return true;
   } catch {
     return false;
   }
-})();
+});
 
 /** Texte de chaque page d'un PDF (poppler, `pdftotext`), page par page. */
 function pdfTexts(file: string, pages: number): string[] {
@@ -1195,6 +1196,29 @@ function footerClear(file: string, dir: string, pages: number): string[] {
 }
 
 /**
+ * Pied de page d'un PDF de rapport, page par page (poppler) : la ligne « Démo non officielle —
+ * données ouvertes et simulations · <période> » sur chaque page (`pdftotext`), et sur l'image de
+ * chaque page rien d'autre qu'elle dans sa bande (F19, `footerClear`).
+ */
+function footerChecks(label: string, file: string, pages: number, period: string, dir: string) {
+  const flat = pdfTexts(file, pages).map((t) => t.replace(/\s+/g, " "));
+  const missing = flat.map((t, i) => (t.includes(`${NON_OFFICIAL_LINE} · ${period}`) ? 0 : i + 1)).filter(Boolean);
+  check(`${label} : chaque page porte le pied « Démo non officielle — données ouvertes et simulations · <période> »`, missing.length === 0, missing.length ? `pages sans pied : ${missing.join(", ")}` : `${pages} pages`);
+  const clear = footerClear(file, mkdtempSync(join(dir, "pages-")), pages);
+  check(`${label} : sur l'image de chaque page, le pied seul dans sa bande, aucun texte ni trait dessous (F19)`, clear.every((x) => x === ""), clear.map((x, i) => (x ? `p. ${i + 1} : ${x}` : "")).filter(Boolean).join(" | ") || `${pages} pages saines`);
+  return flat;
+}
+
+/** Page (1, 2…) de chaque image 1600 × 900 d'un PDF (`pdfimages -list`). */
+const figurePages = (file: string) =>
+  execFileSync("pdfimages", ["-list", file], { encoding: "utf8" })
+    .split("\n")
+    .slice(2)
+    .map((l) => /^\s*(\d+)\s+\d+\s+image\s+1600\s+900\b/.exec(l))
+    .filter((m) => m !== null)
+    .map((m) => Number(m![1]));
+
+/**
  * Impression des rapports (`ONLY=rapportsPrint`), dans un mode, horloge du navigateur à 15:00 :
  * Travaux publics vivant. Pendant la préparation de la figure, le PDF imprime « Figure en
  * préparation… ». Figure prête, en média d'impression : barre, frise, carte, barre d'actions et
@@ -1205,11 +1229,21 @@ function footerClear(file: string, dir: string, pages: number): string[] {
  * générale sans JavaScript : une page, avec son pied.
  */
 async function rapportsPrint(b: Browser, mode: "hic" | "classic") {
-  const at = atHour(SCENARIO_DAY, "15:00");
-  console.log(`\n== impression des rapports (${mode}), 15:00 : Travaux publics, puis la Direction générale sans JavaScript`);
   const keep = process.env.RAPPORTS_PDF;
   if (keep) mkdirSync(keep, { recursive: true });
   const dir = keep ?? mkdtempSync(join(tmpdir(), "rapports-pdf-"));
+  try {
+    await printChecks(b, mode, dir);
+  } finally {
+    // le dossier des PDF s'en va toujours, retour anticipé ou exception compris (sauf RAPPORTS_PDF)
+    if (!keep) rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function printChecks(b: Browser, mode: "hic" | "classic", dir: string) {
+  const at = atHour(SCENARIO_DAY, "15:00");
+  console.log(`\n== impression des rapports (${mode}), 15:00 : Travaux publics, Évaluation et finances ; en classique, la Direction générale vivante à 00:30 et sans JavaScript`);
+  check("poppler présent (pdftotext, pdftoppm, pdfimages) : requis pour les pages du PDF", POPPLER);
   const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
   await ctx.clock.setFixedTime(at);
   const p = await ctx.newPage();
@@ -1233,8 +1267,7 @@ async function rapportsPrint(b: Browser, mode: "hic" | "classic") {
   const earlyText = POPPLER ? pdfTexts(earlyFile, pdfPages(early).pages).join("\n") : "";
   check(
     "pendant la préparation : « Imprimer / PDF » actif, le PDF imprime « Figure en préparation… »",
-    (await p.locator(".rp-screen .rp-actions button:not([disabled])", { hasText: "Imprimer / PDF" }).count()) === 1 && early.subarray(0, 4).toString() === "%PDF" && (!POPPLER || earlyText.includes("Figure en préparation…")),
-    POPPLER ? "" : "texte non vérifié (poppler absent)",
+    (await p.locator(".rp-screen .rp-actions button:not([disabled])", { hasText: "Imprimer / PDF" }).count()) === 1 && early.subarray(0, 4).toString() === "%PDF" && earlyText.includes("Figure en préparation…"),
   );
   await p.evaluate(() => (window as any).__rapports.hold(false));
   const f = await figureSettled(p);
@@ -1285,28 +1318,99 @@ async function rapportsPrint(b: Browser, mode: "hic" | "classic") {
     `${pages} pages, ${JSON.stringify([...new Set(boxes)])}`,
   );
   if (POPPLER) {
-    const texts = pdfTexts(file, pages);
-    const flat = texts.map((t) => t.replace(/\s+/g, " "));
-    const missing = flat.map((t, i) => (t.includes(`${NON_OFFICIAL_LINE} · ${period}`) ? 0 : i + 1)).filter(Boolean);
-    check("pdftotext : chaque page porte le pied « Démo non officielle — données ouvertes et simulations · <période> »", missing.length === 0, missing.length ? `pages sans pied : ${missing.join(", ")}` : `${pages} pages`);
-    const all = flat.join(" ");
+    const all = footerChecks("Travaux publics", file, pages, period, dir).join(" ");
     const titles = await p.locator(".rp-screen .rp-tablesec h3").allInnerTexts();
-    const images = execFileSync("pdfimages", ["-list", file], { encoding: "utf8" }).split("\n").slice(2).filter((l) => /^\s*\d+\s+\d+\s+image\s+1600\s+900\b/.test(l)).length;
+    const images = figurePages(file).length;
     check(
       "PDF : la figure en image 1600 × 900, les trois tableaux, ni « Imprimer / PDF » ni « CSV »",
       images === 1 && titles.length === 3 && titles.every((t) => all.includes(t.trim())) && !all.includes("Imprimer / PDF") && !/\bCSV\b/.test(all),
       `${images} image(s) 1600 × 900, tableaux ${JSON.stringify(titles)}`,
     );
-    const clear = footerClear(file, mkdtempSync(join(dir, `tp-${mode}-`)), pages);
-    check("image de chaque page : le pied seul dans sa bande, aucun texte ni trait dessous (F19)", clear.every((x) => x === ""), clear.map((x, i) => (x ? `p. ${i + 1} : ${x}` : "")).filter(Boolean).join(" | ") || `${pages} pages saines`);
-  } else console.log("       (poppler absent : texte et images des pages non vérifiés)");
+  }
+
+  // Évaluation et finances, au corps d'impression ordinaire (m3) : le pied à l'abri sur chaque page
+  await openReportLive(p, "evaluation-finances", mode);
+  const ef = await figureSettled(p);
+  check("figure d'Évaluation et finances prête", ef.status === "ready" && ef.width === 1600, `${ef.status} ${ef.reason ?? ""}`);
+  const efPdf = await p.pdf({ preferCSSPageSize: true });
+  const efFile = join(dir, `evaluation-finances-${mode}.pdf`);
+  writeFileSync(efFile, efPdf);
+  const efPages = pdfPages(efPdf);
+  check("Évaluation et finances : PDF lettre", efPages.pages >= 1 && efPages.boxes.every((x) => x === "0 0 612 792"), `${efPages.pages} pages`);
+  if (POPPLER) footerChecks("Évaluation et finances", efFile, efPages.pages, (await p.locator(".rp-screen .rp-period").innerText()).trim(), dir);
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
 
-  if (mode !== "classic") {
-    if (!keep) rmSync(dir, { recursive: true, force: true });
-    return;
+  if (mode !== "classic") return;
+
+  // Direction générale vivante (R23) : la synthèse d'une page est la première page (en-tête, chiffres
+  // clés, décisions, alertes) ; la figure commence la page 2, même quand elle tiendrait sur la
+  // première (00:30 : une alerte, aucune décision). Puis « Ouvrir Aqueduc » : la page d'un
+  // environnement s'imprime de nouveau au format du navigateur (page nommée, m2).
+  console.log("\n== impression de la Direction générale vivante, 00:30 ; puis un environnement");
+  const gctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  await gctx.clock.setFixedTime(atHour(SCENARIO_DAY, "00:30"));
+  const g = await gctx.newPage();
+  const gErrors = collectErrors(g);
+  await g.goto(`${BASE}/carte/rapports/direction-generale?mode=classic`);
+  await g.waitForFunction(() => (window as any).__territoire?.map?.loaded() && (window as any).__rapports, null, { timeout: 45_000 }).catch(() => {});
+  const gf = await figureSettled(g);
+  check("figure de la Direction générale prête", gf.status === "ready" && gf.width === 1600, `${gf.status} ${gf.reason ?? ""}`);
+  const gPdf = await g.pdf({ preferCSSPageSize: true });
+  const gFile = join(dir, "direction-generale-vivante.pdf");
+  writeFileSync(gFile, gPdf);
+  const gp = pdfPages(gPdf);
+  if (POPPLER) {
+    const [p1 = "", p2 = ""] = pdfTexts(gFile, gp.pages).map((t) => t.replace(/\s+/g, " "));
+    const want = await g.evaluate(() => {
+      // sections : chiffres clés, décisions, alertes, figure… (pas de fonction nommée : `__name` de tsx)
+      const secs = [...document.querySelectorAll(".rp-screen .rp-sec")];
+      const [keys, decisions, alerts] = (
+        [
+          [0, ".rp-key dt"],
+          [1, ".rp-journal li, .rp-empty"],
+          [2, ".rp-alert-t, .rp-empty"],
+        ] as const
+      ).map(([i, sel]) => [...(secs[i]?.querySelectorAll(sel) ?? [])].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()));
+      return {
+        title: document.querySelector(".rp-screen h1")?.textContent ?? "",
+        keys,
+        heads: secs.map((x) => x.querySelector("h2")?.textContent ?? ""),
+        decisions,
+        alerts,
+        caption: document.querySelector(".rp-screen .rp-figure figcaption p")?.textContent ?? "",
+      };
+    });
+    const [keysH, decisionsH, alertsH, figureH] = want.heads;
+    const onP1 = [want.title, keysH, ...want.keys, decisionsH, ...want.decisions, alertsH, ...want.alerts].filter((x) => !p1.includes(x.replace(/\s+/g, " ").trim()));
+    const figs = figurePages(gFile);
+    check(
+      "Direction générale vivante : page 1 = en-tête, chiffres clés, décisions et alertes ; la figure (image et légende) commence la page 2 (R23)",
+      gp.pages >= 2 && onP1.length === 0 && want.keys.length === 7 && want.decisions.length > 0 && want.alerts.length > 0 && figureH === "Figure" && !p1.includes(want.caption) && p2.trimStart().startsWith("Figure") && p2.includes(want.caption) && JSON.stringify(figs) === "[2]",
+      `${gp.pages} pages, absents de la page 1 : ${JSON.stringify(onP1)}, image en page ${JSON.stringify(figs)}, page 2 : « ${p2.trim().slice(0, 40)} »`,
+    );
+    footerChecks("Direction générale vivante", gFile, gp.pages, (await g.locator(".rp-screen .rp-period").innerText()).trim(), dir);
   }
+  // un environnement après le rapport : la feuille du rapport reste chargée, sa page nommée ne s'applique pas
+  await g.locator(".rp-screen .rp-actions a", { hasText: /^Ouvrir Aqueduc$/ }).click({ timeout: 10_000 }).catch(() => {});
+  await g.waitForFunction(() => (window as any).__territoire?.env === "aqueduc" && !document.querySelector(".rp-report"), null, { timeout: 20_000 }).catch(() => {});
+  const rules = await g.evaluate(() =>
+    [...document.styleSheets].flatMap((sh) => {
+      try {
+        return [...sh.cssRules].filter((r) => r instanceof CSSPageRule).map((r) => (r as CSSPageRule).selectorText || "(sans nom)");
+      } catch {
+        return [];
+      }
+    }),
+  );
+  const envPdf = pdfPages(await g.pdf({ preferCSSPageSize: true, format: "A4" }));
+  check(
+    "après le rapport, /carte/aqueduc s'imprime au format demandé au navigateur (A4 ici), pas en lettre du rapport (m2)",
+    g.url().includes("/carte/aqueduc") && envPdf.boxes.length > 0 && envPdf.boxes.every((x) => x !== "0 0 612 792" && Number(x.split(" ")[2]) < 600),
+    `${g.url()} ; ${JSON.stringify([...new Set(envPdf.boxes)])} ; règles @page chargées : ${JSON.stringify(rules)}`,
+  );
+  check("aucune erreur console", gErrors.length === 0, gErrors.join(" | "));
+  await gctx.close();
   console.log("\n== impression de la Direction générale sans JavaScript");
   const nctx = await b.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
   const q = await nctx.newPage();
@@ -1319,7 +1423,7 @@ async function rapportsPrint(b: Browser, mode: "hic" | "classic") {
   if (POPPLER) {
     const dgPeriod = (await q.locator(".rp-period").innerText()).trim();
     const t = pdfTexts(dgFile, d.pages)[0].replace(/\s+/g, " ");
-    const clear = footerClear(dgFile, mkdtempSync(join(dir, "dg-")), d.pages);
+    const clear = footerClear(dgFile, mkdtempSync(join(dir, "ssr-")), d.pages);
     check(
       "sans JavaScript : pied de page et période, barre du serveur absente, pied seul dans sa bande",
       t.includes(`${NON_OFFICIAL_LINE} · ${dgPeriod}`) && !t.includes("Vue d'ensemble") && clear.every((x) => x === ""),
@@ -1327,7 +1431,6 @@ async function rapportsPrint(b: Browser, mode: "hic" | "classic") {
     );
   }
   await nctx.close();
-  if (!keep) rmSync(dir, { recursive: true, force: true });
 }
 
 /**

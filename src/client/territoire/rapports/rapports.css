@@ -102,8 +102,10 @@
 .rp-page > tfoot,
 .rp-print-footer { display: none; }
 
-/* papier lettre ; la marge du bas tient sous le pied de page fixe */
-@page { size: letter; margin: 14mm 14mm 18mm; }
+/* papier lettre ; la marge du bas tient sous le pied de page fixe. Page nommée : la feuille reste
+   chargée après le départ du rapport, mais seules les pages du rapport (`page: rapport`) la suivent ;
+   un environnement s'imprime de nouveau au format du navigateur */
+@page rapport { size: letter; margin: 14mm 14mm 18mm; }
 
 @media print {
   /* la page imprime le rapport seul : application, scène et rapport vivant rentrent dans le flux,
@@ -117,10 +119,16 @@
   .rp-screen > * { max-width: none; }
   .aq-ssr.rp-ssr { max-width: none; margin: 0; padding: 0; }
   .rp-screen .rp-report { padding: 0; border: 0; border-radius: 0; background: none; }
+  .rp-report { page: rapport; }
 
-  /* typographie de papier, resserrée : la Direction générale tient sur une page (sans la figure
-     prise, comme le rendu serveur) ; les jetons de taille du thème suivent */
-  .rp-report { --tr-text-xs: 7pt; --tr-text-sm: 7.5pt; --tr-text-md: 8.5pt; --tr-text-lg: 10.5pt; --tr-text-xl: 13.5pt; font-size: 8.5pt; line-height: 1.25; }
+  /* typographie de papier (corps 10 pt) ; les jetons de taille du thème suivent. La Direction
+     générale la resserre (corps 8,5 pt, notes et sources 7 pt) : sa synthèse tient sur une page */
+  .rp-report { --tr-text-xs: 8pt; --tr-text-sm: 9pt; --tr-text-md: 10pt; --tr-text-lg: 12.5pt; --tr-text-xl: 16pt; --rp-small: 8pt; font-size: 10pt; line-height: 1.3; }
+  .rp-report[data-direction="direction-generale"] { --tr-text-xs: 7pt; --tr-text-sm: 7.5pt; --tr-text-md: 8.5pt; --tr-text-lg: 10.5pt; --tr-text-xl: 13.5pt; --rp-small: 7pt; font-size: 8.5pt; line-height: 1.25; }
+  /* R23 : la synthèse d'une page de la Direction générale est sa première page (en-tête, chiffres
+     clés, décisions, alertes) ; la figure prise dans la scène commence la page 2. Le rendu serveur,
+     sans figure prise, tient sur une seule page */
+  .rp-screen .rp-report[data-direction="direction-generale"] .rp-figure { break-before: page; }
   .rp-report .rp-head h1 { margin: 0 0 2pt; font-size: var(--tr-text-xl); }
   .rp-report .rp-sec h2 { margin: 8pt 0 2pt; font-size: var(--tr-text-lg); }
   .rp-report .rp-sec h3 { margin: 4pt 0 1pt; font-size: var(--tr-text-md); }
@@ -128,7 +136,7 @@
   .rp-report .rp-meta,
   .rp-report .rp-note { margin-top: 2pt; }
   .rp-report .rp-key { padding: 1.5pt 0; }
-  .rp-report .rp-nature { padding: 0 4pt; font-size: 7pt; line-height: 10pt; }
+  .rp-report .rp-nature { padding: 0 4pt; font-size: var(--rp-small); line-height: 1.4; }
   .rp-report .rp-journal li { padding: 1.5pt 0; }
   /* une alerte en deux lignes : titre et repères (gravité, heure, environnement), puis le détail */
   .rp-report .rp-alerts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6pt; padding: 1.5pt 0 1.5pt 8pt; }
@@ -138,7 +146,7 @@
   .rp-report .rp-table td { padding: 3pt 6pt; }
   /* sources et limites en petit texte, les sources sur trois colonnes */
   .rp-report .rp-sources,
-  .rp-report .rp-limits { font-size: 7pt; line-height: 1.2; }
+  .rp-report .rp-limits { font-size: var(--rp-small); line-height: 1.2; }
   .rp-report .rp-sources { columns: 3; column-gap: 14pt; }
   .rp-report .rp-sources li { break-inside: avoid; }
 
