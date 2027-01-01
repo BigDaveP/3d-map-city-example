@@ -36,7 +36,7 @@ import type { AqueducReportData } from "./aqueduc";
 import type { CsvTable } from "./csv";
 import { DIRECTIONS, directionOfEnv, type DirectionId } from "./directions";
 import { dec1, int, pct1, periodOf, plural, reportTitle, type Nature } from "./format";
-import { journal, laterDecisions, type JournalEntry } from "./journal";
+import { BY_DIRECTION, BY_VISITOR, journal, laterDecisions, type JournalEntry } from "./journal";
 import { alertLegend, alertPlaces, quartierLabels, type FigureLabel } from "./labels";
 import type { AmenagementSeed, EvaluationSeed } from "./quartiers";
 
@@ -163,7 +163,7 @@ const SCENE: Record<"classic" | "hic" | "ssr", string> = {
 /** Synthèse de la ville : alertes par gravité, décisions du visiteur, une ligne par environnement ; aucun tableau. */
 export function directionGenerale(i: ReportInput, alerts: readonly Alert[], source: SnowSource): Part {
   const s = summarize(alerts);
-  const mine = journal(i.t0, i.actions, ENV_IDS).filter((e) => e.by === "vous, pendant la visite").length;
+  const mine = journal(i.t0, i.actions, ENV_IDS).filter((e) => e.by === BY_VISITOR).length;
   const envs = homeEnvs(i.t0, i.actions, source, i.resume).map(
     (e): KeyFigure => ({ label: e.title, value: e.status.text, nature: ENV_NATURE[e.id], href: `/carte/rapports/${directionOfEnv(e.id)}` }),
   );
@@ -193,7 +193,7 @@ export function directionGenerale(i: ReportInput, alerts: readonly Alert[], sour
 // ---------------------------------------------------------------- Travaux publics
 
 const BAN_LABEL: Record<ZonePlan["ban"], string> = { aucune: "aucune", programmee: "programmée ce soir", "en-vigueur": "en vigueur" };
-const DECIDED_BY: Record<"visiteur" | "direction", string> = { visiteur: "vous, pendant la visite", direction: "direction (simulé)" };
+const DECIDED_BY: Record<"visiteur" | "direction", string> = { visiteur: BY_VISITOR, direction: BY_DIRECTION };
 
 /**
  * Fin prévue moyenne d'une tournée les semaines passées (spec 5.6) : 7 h + la moyenne des durées

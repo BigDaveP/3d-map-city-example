@@ -15,13 +15,15 @@ export interface JournalEntry {
   hour: string;
   operation: string;
   object: string;
-  by: "vous, pendant la visite" | "direction (simulé)";
+  by: typeof BY_VISITOR | typeof BY_DIRECTION;
   env: EnvId;
   /** rinçage planifié puis annulé : barré */
   struck: boolean;
 }
 
-const VISITOR = "vous, pendant la visite" as const;
+/** Qui a décidé : le visiteur, ou la direction (interdiction automatique de 10:00). Seules copies des deux textes. */
+export const BY_VISITOR = "vous, pendant la visite" as const;
+export const BY_DIRECTION = "direction (simulé)" as const;
 
 /** « zone A », « zones A et B », « zones A, B et C » (dans l'ordre des zones). */
 function zonesLabel(zones: readonly ZoneId[]): string {
@@ -55,7 +57,7 @@ const flushObject = (p: FlushPlan) => `${p.sectorName}, journée ${p.tranche + 1
 export function journal(t0: number, actions: readonly EnvAction[], scope: readonly EnvId[]): JournalEntry[] {
   const start = dayStartOf(t0);
   const out: JournalEntry[] = [];
-  const entry = (at: number, env: EnvId, operation: string, object: string, by: JournalEntry["by"] = VISITOR): JournalEntry => {
+  const entry = (at: number, env: EnvId, operation: string, object: string, by: JournalEntry["by"] = BY_VISITOR): JournalEntry => {
     const e: JournalEntry = { at, hour: hourLabel(at), operation, object, by, env, struck: false };
     out.push(e);
     return e;
@@ -64,7 +66,7 @@ export function journal(t0: number, actions: readonly EnvAction[], scope: readon
   for (const d of banDecisions(t0, actions)) {
     if (d.by === "direction" && d.at >= start && d.at <= t0) {
       const { operation, object } = banText(d.zones);
-      entry(d.at, "deneigement", operation, object, "direction (simulé)");
+      entry(d.at, "deneigement", operation, object, BY_DIRECTION);
     }
   }
 
@@ -115,7 +117,7 @@ export function journal(t0: number, actions: readonly EnvAction[], scope: readon
  * décision par défaut de la direction non plus, ni une action d'un autre jour.
  */
 export function laterDecisions(t0: number, actions: readonly EnvAction[], scope: readonly EnvId[]): number {
-  return journal(dayEndOf(t0) - 1, actions, scope).filter((e) => e.by === VISITOR && e.at > t0).length;
+  return journal(dayEndOf(t0) - 1, actions, scope).filter((e) => e.by === BY_VISITOR && e.at > t0).length;
 }
 
 /**

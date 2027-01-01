@@ -10,6 +10,7 @@
 import { INDICE_MIN_UNITES } from "../zonage/usage";
 import { DIRECTION_IDS, DIRECTIONS } from "../rapports/directions";
 import { NON_OFFICIAL_LINE, UPDATE_AFTER_MS } from "../rapports/format";
+import { BY_DIRECTION, BY_VISITOR } from "../rapports/journal";
 import { CITY_BOUNDS, LABEL_W, MAX_LABELS, SEVERITY } from "../rapports/labels";
 import { HORS_QUARTIER } from "../rapports/quartiers";
 import { ENVS } from "./envs";
@@ -66,7 +67,7 @@ export const REPORT_CONSTANTS: ReportConstant[] = [
   },
   { label: "Période", value: "de 0 h 00 de la journée simulée à l'heure simulée à l'ouverture, figée", origin: "spec" },
   { label: "« Mettre à jour »", value: `proposé quand l'horloge s'écarte de ${UPDATE_AFTER_MS / 60_000} min ou plus de l'heure du rapport, en avant comme en arrière`, origin: "spec et choix de la démo" },
-  { label: "Qui a décidé", value: "« vous, pendant la visite » ; l'interdiction décidée automatiquement à 10 h 00 : « direction (simulé) »", origin: "spec" },
+  { label: "Qui a décidé", value: `« ${BY_VISITOR} » ; l'interdiction décidée automatiquement à 10 h 00 : « ${BY_DIRECTION} »`, origin: "spec" },
   {
     label: "Image de la figure",
     value: `${FIGURE_SIZE.css[0] * FIGURE_SIZE.ratio} × ${FIGURE_SIZE.css[1] * FIGURE_SIZE.ratio} px : carte à ${FIGURE_SIZE.css[0]} × ${FIGURE_SIZE.css[1]} px CSS au rapport de pixels ${FIGURE_SIZE.ratio} ; cadrée sur l'emprise des unités du rôle (${dec(w)} à ${dec(e)} de longitude, ${dec(s)} à ${dec(n)} de latitude), 24 px de marge, à plat, nord en haut`,

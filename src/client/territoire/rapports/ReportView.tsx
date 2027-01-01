@@ -11,7 +11,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { withMode } from "@/lib/rapports/directions";
 import { cellText, NON_OFFICIAL_LINE } from "@/lib/rapports/format";
-import { laterDecisionsNote } from "@/lib/rapports/journal";
+import { BY_VISITOR, laterDecisionsNote } from "@/lib/rapports/journal";
 import { SEVERITY } from "@/lib/rapports/labels";
 import type { Report, ReportTable } from "@/lib/rapports/model";
 import { hourLabel } from "@/lib/territoire/day";
@@ -34,7 +34,6 @@ const SSR_FIGURE = "La figure se prépare une fois la page chargée.";
 const NO_DECISION = "Aucune décision aujourd'hui.";
 const TAB_ONLY = "Les décisions ne sont gardées que dans cet onglet : recharger la page les efface.";
 const NO_ALERT = "Aucune alerte ouverte.";
-const VISITOR = "vous, pendant la visite";
 
 function Table({ t, csv }: { t: ReportTable; csv?: ReportSlots["csv"] }) {
   const num = (kind: ReportTable["columns"][number]["kind"]) => (kind === "text" ? undefined : "rp-num");
@@ -90,7 +89,7 @@ function Table({ t, csv }: { t: ReportTable; csv?: ReportSlots["csv"] }) {
  * `?mode` de la page, gardé dans les renvois vers les autres rapports.
  */
 export function ReportView({ report: r, ssr = false, mode = null, slots }: { report: Report; ssr?: boolean; mode?: Mode | null; slots?: ReportSlots }) {
-  const mine = r.journal.some((e) => e.by === VISITOR);
+  const mine = r.journal.some((e) => e.by === BY_VISITOR);
   // décisions jouées plus tard que t0 (scénario guidé en avance sur l'horloge, R21) : rapport vivant seul
   const later = ssr ? null : laterDecisionsNote(r.laterDecisions, r.period.end);
   return (
@@ -145,7 +144,7 @@ export function ReportView({ report: r, ssr = false, mode = null, slots }: { rep
                         </>
                       );
                       return (
-                        <li key={i} data-env={e.env} data-by={e.by === VISITOR ? "visiteur" : "direction"}>
+                        <li key={i} data-env={e.env} data-by={e.by === BY_VISITOR ? "visiteur" : "direction"}>
                           {e.struck ? <del>{line}</del> : line}
                         </li>
                       );

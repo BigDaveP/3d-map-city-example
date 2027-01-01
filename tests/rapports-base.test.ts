@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import type { FlushPlan } from "../src/lib/aqueduc/rincagePlan";
 import { csvHead, csvName, csvText, type CsvTable } from "../src/lib/rapports/csv";
 import { DIRECTION_IDS, DIRECTIONS, directionOfEnv, isDirectionId, reportHref, withMode } from "../src/lib/rapports/directions";
 import { cellText, dateLong, fileStamp, NON_OFFICIAL_LINE, periodOf, reportTitle, UPDATE_AFTER_MS, updateOffer } from "../src/lib/rapports/format";
-import { journal, laterDecisions, laterDecisionsNote } from "../src/lib/rapports/journal";
+import { BY_DIRECTION, BY_VISITOR, journal, laterDecisions, laterDecisionsNote } from "../src/lib/rapports/journal";
 import { atHour, type EnvAction } from "../src/lib/territoire/day";
 import { ENV_IDS } from "../src/lib/territoire/envs";
 
@@ -64,6 +66,14 @@ test("journal vide : seulement la décision de la direction à 10:00, et rien av
   assert.equal(j[0].struck, false);
   assert.equal(journal(at("10:00"), [], ALL).length, 1);
   assert.deepEqual(journal(at("09:59"), [], ALL), []);
+});
+
+test("« vous, pendant la visite » et « direction (simulé) » : une seule constante chacun (journal, modèle, vue, « À propos » la lisent)", () => {
+  assert.equal(BY_VISITOR, "vous, pendant la visite");
+  assert.equal(BY_DIRECTION, "direction (simulé)");
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
+  const holders = files("src").filter((f) => readFileSync(f, "utf8").includes("vous, pendant la visite"));
+  assert.deepEqual(holders, [join("src", "lib", "rapports", "journal.ts")]);
 });
 
 test("interdiction du visiteur avant 10:00 : une entrée du visiteur, aucune de la direction", () => {
