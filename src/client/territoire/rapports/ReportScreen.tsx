@@ -13,6 +13,9 @@
  * l'image ou « Figure indisponible : <raison> » ; la légende dit comment les inscriptions y sont
  * arrivées. En HTML-in-Canvas, les inscriptions en cours de capture sont rendues ici (`FigureLabels`).
  *
+ * Le rendu peut échouer (morceau du rapport non chargé, calcul en erreur) : la scène l'entoure d'une
+ * limite d'erreur (`ReportBoundary`) qui garde la carte et les décisions.
+ *
  * Pilotage : `window.__rapports = { state(), figure(), setTimeoutMs(ms), hold(on) }` : direction
  * ouverte (ou « index »), heure et titre du rapport ; état de la figure, avec la taille de l'image
  * affichée et le nombre de prises commencées depuis le chargement de la page ; délai des figures suivantes (vérification du délai dépassé) ; prises retenues à l'étape
@@ -34,10 +37,15 @@ import { useSimNow, useTerritoire } from "../useTerritoire";
 import { abortFigure, figureCaptures, figureKey, figureStore, holdFigure, requestFigure, setFigureTimeoutMs, type FigureState } from "./figure";
 import { FigureLabels } from "./FigureLabels";
 import { ReportIndexView } from "./ReportIndexView";
-import { refreshReport, reportStore } from "./reportStore";
+import { refreshReport, reportFault, reportStore } from "./reportStore";
 import { ReportView } from "./ReportView";
 import { useReportInput } from "./useReportInput";
 import "./rapports.css";
+
+/** Pilotage (`reportFault`) : un calcul du rapport qui lève une erreur, comme `buildReport` en échec. */
+function faultyReport(): never {
+  throw new Error("calcul du rapport en échec (pilotage des vérifications)");
+}
 
 /** Attente de la figure ; l'emplacement `.rp-figure-slot` de `ReportView` la reçoit. */
 const FIGURE_PENDING = "Figure en préparation…";
@@ -141,7 +149,9 @@ export default function ReportScreen({ ctx, mapError }: { ctx: SceneCtx | null; 
   const input = useReportInput();
   // taux du panneau de l'Évaluation : la carte de l'index les suit, comme le rapport
   const rates = ratesNature(useEvaluation((s) => s.rates));
-  const report = useMemo(() => input && buildReport(input), [input]);
+  // pilotage : un calcul du rapport en échec, pour la limite d'erreur de la scène (`ReportBoundary`)
+  const fault = useStore(reportFault, (s) => s.on);
+  const report = useMemo(() => input && (fault ? faultyReport() : buildReport(input)), [input, fault]);
   // ?mode de l'URL, gardé dans les liens vers les autres rapports et les vues 3D
   const mode = urlMode(location.search);
 

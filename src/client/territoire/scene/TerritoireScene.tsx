@@ -12,8 +12,9 @@
  * (sans alerte `.aq-fatal`) et la vue du serveur reste masquée : un seul rapport à l'écran et à
  * l'impression.
  *
- * Pilotage : `window.__territoire = { map, env, store, hic }` (`hic` : `placementOf(key)` et
- * `captures(key)` des surfaces HTML-in-Canvas de l'environnement monté) ; le module de l'aqueduc garde
+ * Pilotage : `window.__territoire = { map, env, store, hic, reportFault(on) }` (`hic` : `placementOf(key)`
+ * et `captures(key)` des surfaces HTML-in-Canvas de l'environnement monté ; `reportFault` : le calcul
+ * du rapport échoue, pour vérifier sa limite d'erreur) ; le module de l'aqueduc garde
  * `window.__aqueduc` (banc, vérifications de bout en bout).
  */
 import { useSelectedLayoutSegments } from "next/navigation";
@@ -25,6 +26,8 @@ import { isEnvId, type EnvId } from "@/lib/territoire/envs";
 import { detectApi } from "../../hic3d/detect";
 import { Metrics } from "../../hic3d/metrics";
 import { loadModule, MODULES } from "../modules";
+import { ReportBoundary } from "../rapports/ReportBoundary";
+import { reportFault } from "../rapports/reportStore";
 import type { EnvModule, SceneCtx } from "../modules/types";
 import { AppBar } from "../shell/AppBar";
 import { EnvSwitcher } from "../shell/EnvSwitcher";
@@ -34,8 +37,9 @@ import { setFocus, territoireStore, type Mode } from "../store";
 import { useForecastRefresh, useResumeLoad, useTerritoire } from "../useTerritoire";
 import { restyleBasemap, STYLE_URL, WORKER_URL } from "./basemap";
 
-// le rapport vivant n'est téléchargé qu'à l'ouverture d'un rapport
-const ReportScreen = lazy(() => import("../rapports/ReportScreen"));
+// le rapport vivant n'est téléchargé qu'à l'ouverture d'un rapport ; « Recharger le rapport » (limite
+// d'erreur) en refait la demande : un morceau qui n'a pas chargé est redemandé
+const loadReportScreen = () => import("../rapports/ReportScreen");
 
 /** Cadrage de départ sur un rapport : la ville entière, à plat, sans module. */
 const CITY_VIEW = { bounds: CITY_BOUNDS, fitBoundsOptions: { padding: 40 }, pitch: 0, bearing: 0 };
@@ -92,6 +96,7 @@ export default function TerritoireScene() {
   const startReport = useRef(report !== null);
   const flown = useRef(false);
   const attrib = useRef<AttributionControl | null>(null);
+  const [ReportScreen, setReportScreen] = useState(() => lazy(loadReportScreen));
 
   // la vue rendue par le serveur (résumé lisible sans JavaScript) laisse la place à la scène, sauf
   // si la carte ne peut pas démarrer (MapLibre, WebGL2, réseau) : le résumé reste alors lisible.
@@ -218,6 +223,8 @@ export default function TerritoireScene() {
           get env() {
             return territoireStore.getState().env;
           },
+          // vérification de la limite d'erreur du rapport : son calcul échoue tant que `on`
+          reportFault: (on: boolean) => reportFault.setState({ on }),
         };
         m.on("load", () => {
           if (disposed) return;
@@ -268,10 +275,14 @@ export default function TerritoireScene() {
         {ctx && shown && <shown.Scene ctx={ctx} />}
         {ctx && shown && <shown.Panel ctx={ctx} />}
         {ctx && shown?.Inspector && <shown.Inspector ctx={ctx} />}
+        {/* un rapport qui ne peut pas s'afficher (morceau non chargé, calcul en erreur) laisse la scène
+            et les décisions en place : « Rapport indisponible », puis « Recharger le rapport » */}
         {report && (
-          <Suspense fallback={null}>
-            <ReportScreen ctx={ctx} mapError={error || null} />
-          </Suspense>
+          <ReportBoundary onRetry={() => setReportScreen(() => lazy(loadReportScreen))}>
+            <Suspense fallback={null}>
+              <ReportScreen ctx={ctx} mapError={error || null} />
+            </Suspense>
+          </ReportBoundary>
         )}
         {!report && <EnvSwitcher current={env} />}
         <Timeline track={shown?.timeline ?? null} />

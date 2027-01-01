@@ -1279,6 +1279,87 @@ async function rapportsLater(b: Browser) {
   await ctx.close();
 }
 
+/**
+ * Limite d'erreur du rapport vivant (`ONLY=rapportsBoundary`, I1), en classique, 15:00 : une décision
+ * du visiteur (isolement à 14:30), puis le rapport des Travaux publics. Son calcul forcé en échec
+ * (`__territoire.reportFault(true)`, comme un `buildReport` qui lève une erreur) : « Rapport
+ * indisponible » à la place du rapport, sans page d'erreur ni rechargement ; la carte (la même), la
+ * barre, la frise et la décision restent, la figure en cours est retirée. Puis « Recharger le
+ * rapport » : le rapport revient, la décision au journal, sa figure prise. Seules erreurs console
+ * admises : celles de l'échec forcé.
+ */
+async function rapportsBoundary(b: Browser) {
+  console.log("\n== limite d'erreur du rapport vivant (calcul en échec) : la scène et les décisions restent");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}${AQ}?mode=classic`);
+  await p.waitForFunction(() => (window as any).__aqueduc && (window as any).__territoire?.map?.loaded(), null, { timeout: 45_000 });
+  await pin(p, atHour(SCENARIO_DAY, "15:00"));
+  const before = await p.evaluate((at) => {
+    const w = window as any;
+    w.__marker = true;
+    w.__territoire.store.setState((s: { actions: unknown[] }) => ({ actions: [...s.actions, { at, kind: "isolate" }] }));
+    return { id: w.__territoire.map.__id as number, actions: JSON.stringify(w.__territoire.store.getState().actions), container: w.__territoire.map.getContainer().style.cssText as string };
+  }, atHour(SCENARIO_DAY, "14:30"));
+  await openReportLive(p, "travaux-publics", "classic");
+  await p.locator(".rp-screen .rp-journal li", { hasText: "Tronçon isolé (vannes fermées)" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  // la figure en préparation au moment de l'échec : elle doit rendre la carte
+  await p.evaluate(() => (window as any).__rapports.hold(true));
+  await p.waitForFunction(() => (window as any).__rapports.figure().status === "preparing" && (window as any).__territoire.map.getLayer("rp-points"), null, { timeout: 12_000 }).catch(() => {});
+  await p.evaluate(() => (window as any).__territoire.reportFault(true));
+  const shown = await p
+    .locator(".rp-screen .rp-unavailable h1", { hasText: "Rapport indisponible" })
+    .waitFor({ timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  const after = await p.evaluate(() => {
+    const w = window as any;
+    return {
+      marker: w.__marker === true,
+      id: w.__territoire?.map?.__id,
+      actions: JSON.stringify(w.__territoire?.store.getState().actions),
+      url: location.pathname + location.search,
+      bar: !!document.querySelector(".aq-app .aq-bar")?.checkVisibility(),
+      timeline: !!document.querySelector(".aq-timeline")?.checkVisibility(),
+      map: !!document.querySelector(".aq-map canvas"),
+      alert: document.querySelector(".rp-screen [role=alert]")?.textContent ?? "",
+      reports: document.querySelectorAll(".rp-screen .rp-report:not(.rp-unavailable)").length,
+      rapports: !!w.__rapports,
+      // sans limite d'erreur, la page d'erreur de Next remplace la scène : plus de carte
+      rpLayers: ((w.__territoire?.map?.getStyle().layers ?? [{ id: "rp-?" }]) as { id: string }[]).filter((l) => l.id.startsWith("rp-")).length,
+      container: (w.__territoire?.map?.getContainer().style.cssText ?? "carte absente") as string,
+    };
+  });
+  check(
+    "calcul du rapport en échec : « Rapport indisponible », « Recharger le rapport », sans page d'erreur ni rechargement",
+    shown && after.marker && after.url === "/carte/rapports/travaux-publics?mode=classic" && after.reports === 0 && after.alert.includes("Vos décisions restent gardées dans cet onglet") && (await p.locator(".rp-screen button", { hasText: "Recharger le rapport" }).count()) === 1,
+    JSON.stringify({ shown, ...after }),
+  );
+  check(
+    "la scène survit : même carte, barre, frise, décision du visiteur gardée ; figure en cours retirée (aucune couche rp-, conteneur rendu)",
+    after.id === before.id && after.bar && after.timeline && after.map && after.actions === before.actions && !after.rapports && after.rpLayers === 0 && after.container === before.container,
+    JSON.stringify(after),
+  );
+  await p.evaluate(() => {
+    (window as any).__rapports?.hold(false);
+    (window as any).__territoire?.reportFault(false);
+  });
+  await p.locator(".rp-screen button", { hasText: "Recharger le rapport" }).click({ timeout: 5_000 }).catch(() => {});
+  await p.locator(".rp-screen .rp-journal li", { hasText: "Tronçon isolé (vannes fermées)" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  await p.evaluate(() => (window as any).__rapports?.hold(false));
+  const back = await figureSettled(p, 15_000);
+  const again = await p.evaluate(() => ({ marker: (window as any).__marker === true, h1: document.querySelector(".rp-screen h1")?.textContent ?? "", unavailable: document.querySelectorAll(".rp-unavailable").length }));
+  check(
+    "« Recharger le rapport » : le rapport revient sans rechargement, la décision au journal, sa figure prise",
+    again.marker && REPORT_TITLE.test(again.h1) && again.unavailable === 0 && (await liveJournal(p)).some((e) => e.includes("Tronçon isolé (vannes fermées)")) && back.status === "ready",
+    JSON.stringify({ ...again, figure: back.status, reason: back.reason }),
+  );
+  const other = errors.filter((e) => !e.includes("pilotage des vérifications") && !e.includes("Rapport : le rapport vivant n'a pas pu s'afficher"));
+  check("erreurs console : seulement l'échec forcé (et sa cause écrite par la limite)", other.length === 0 && errors.length > 0, other.join(" | ") || `${errors.length} attendue(s)`);
+  await ctx.close();
+}
+
 /** Les six natures d'un chiffre (spec 2) : chaque chiffre clé en porte une, chaque colonne de chiffres la dit. */
 const NATURES = ["réel", "estimé", "simulé", "taux de démo", "taux saisis", "indice"];
 /** Colonnes d'étiquettes, sans chiffre : pas de nature (« Décidée par » est un texte, F18). */
@@ -6013,6 +6094,7 @@ try {
   await step(rapportsFigure, b, "hic");
   await step(rapportsFigure, b, "classic");
   await step(rapportsLater, b);
+  await step(rapportsBoundary, b);
   await step(rapportsRincage, b, "hic");
   await step(rapportsRincage, b, "classic");
   await step(rapportsNature, b);

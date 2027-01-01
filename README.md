@@ -240,7 +240,7 @@ BASE_URL=http://localhost:3300 npx tsx tests/e2e/smoke.ts
 `ONLY` limite le parcours à certaines de ses fonctions, par leur nom dans `tests/e2e/smoke.ts`
 (par exemple `ONLY=zonage,evaluation` ou `ONLY=rincagePlan,rincageRun,aboutPage`). Les rapports :
 `rapportsSsr`, `rapportsDirect`, `rapportsLive`, `rapportsFigure`, `rapportsPrint`, `rapportsLater`,
-`rapportsRincage`, `rapportsNature`. `rapportsPrint` demande poppler (`pdftotext`, `pdftoppm`,
+`rapportsBoundary`, `rapportsRincage`, `rapportsNature`. `rapportsPrint` demande poppler (`pdftotext`, `pdftoppm`,
 `pdfimages`) : son absence y est un échec ; `RAPPORTS_PDF=dossier` garde ses PDF.
 
 « Aucune erreur console » compte toute exception et toute erreur console de la démo. Une erreur qui

@@ -35,6 +35,12 @@ export interface ReportState {
 
 export const reportStore = createStore<ReportState>()(() => ({ route: null, t0: null, aqueduc: null, aqueducFor: null }));
 
+/**
+ * Pilotage (vérification de la limite d'erreur du rapport) : tant que `on`, le calcul du rapport lève
+ * une erreur au rendu, comme un `buildReport` en échec (`__territoire.reportFault(on)`).
+ */
+export const reportFault = createStore<{ on: boolean }>()(() => ({ on: false }));
+
 let aqueducAbort: AbortController | null = null;
 
 /** Oublie les chiffres de l'aqueduc et annule leur requête en cours. */
