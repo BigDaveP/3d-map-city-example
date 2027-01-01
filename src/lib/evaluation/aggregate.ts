@@ -126,20 +126,40 @@ export interface TaxRates {
 /** Taux de démo (choix du plan : ordres de grandeur des villes du Québec, aucune source revendiquée). */
 export const DEMO_RATES: TaxRates = { residuel: 0.75, nonResidentiel: 2.6 };
 
+/** Les taux sont-ils les taux de démo ? (sinon : « taux saisis » par le visiteur) */
+export const isDemoRates = (r: TaxRates) => r.residuel === DEMO_RATES.residuel && r.nonResidentiel === DEMO_RATES.nonResidentiel;
+
+/** Assiettes du revenu foncier, $ : valeur des unités de la famille CUBF 1, et de toutes les autres (sans CUBF compris). */
+export interface RevenueBases {
+  residuel: number;
+  nonResidentiel: number;
+}
+
+/** Assiettes des unités `idx` : la famille CUBF 1 au résiduel, toute autre unité (y compris sans CUBF) au non résidentiel. */
+export function revenueBases(c: UnitColumns, idx: readonly number[]): RevenueBases {
+  let residuel = 0;
+  let nonResidentiel = 0;
+  for (const i of idx) {
+    if (familyOf(c.cubf[i]) === 1) residuel += c.vi[i];
+    else nonResidentiel += c.vi[i];
+  }
+  return { residuel, nonResidentiel };
+}
+
+/** Recettes par an des assiettes `b` aux taux donnés, $ arrondis par assiette. */
+export function applyRates(b: RevenueBases, rates: TaxRates): { residuel: number; nonResidentiel: number; total: number } {
+  const residuel = Math.round((b.residuel * rates.residuel) / 100);
+  const nonResidentiel = Math.round((b.nonResidentiel * rates.nonResidentiel) / 100);
+  return { residuel, nonResidentiel, total: residuel + nonResidentiel };
+}
+
 /**
  * Recettes foncières estimées par an, $ arrondis : la famille CUBF 1 au taux résiduel, toute autre
  * unité (y compris sans CUBF) au taux non résidentiel ; sans catégories d'immeubles ni exemptions.
+ * Les rapports gardent les assiettes (`revenueBases`) et appliquent les taux ensuite (`applyRates`).
  */
 export function estimateRevenue(c: UnitColumns, idx: readonly number[], rates: TaxRates): { residuel: number; nonResidentiel: number; total: number } {
-  let res = 0;
-  let non = 0;
-  for (const i of idx) {
-    if (familyOf(c.cubf[i]) === 1) res += c.vi[i];
-    else non += c.vi[i];
-  }
-  const residuel = Math.round((res * rates.residuel) / 100);
-  const nonResidentiel = Math.round((non * rates.nonResidentiel) / 100);
-  return { residuel, nonResidentiel, total: residuel + nonResidentiel };
+  return applyRates(revenueBases(c, idx), rates);
 }
 
 /** Unités dont le point est dans le polygone [lng, lat] (trous compris), dans l'ordre des matricules. */

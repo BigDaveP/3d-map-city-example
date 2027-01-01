@@ -131,5 +131,5 @@ export function sectorResult(d: EvaluationData, s: Sector): SectorResult {
 /** Recettes estimées du secteur aux taux donnés. */
 export const sectorRevenue = (d: EvaluationData, s: Sector, rates: TaxRates) => estimateRevenue(d, sectorResult(d, s).units, rates);
 
-/** Les taux sont-ils les taux de démo ? */
-export const isDemoRates = (r: TaxRates) => r.residuel === DEMO_RATES.residuel && r.nonResidentiel === DEMO_RATES.nonResidentiel;
+// les rapports (module pur) lisent aussi la nature des taux : la fonction vit avec DEMO_RATES
+export { isDemoRates } from "@/lib/evaluation/aggregate";

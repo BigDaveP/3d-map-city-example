@@ -197,3 +197,32 @@ export function flushStateLabel(f: ActiveFlush, t: number): string {
   if (s.phase === "manoeuvre") return `${k} · fermeture des vannes (simulé)`;
   return `${k} · poteau ${st.hydrant} ouvert (simulé)`;
 }
+
+export interface PlanSummary {
+  steps: number;
+  /** durée totale (ms) */
+  durationMs: number;
+  /** eau évacuée par les poteaux : débit × durée de rinçage de chaque étape (m³) */
+  waterM3: number;
+  addresses: number;
+  /** étapes dont l'isolation manque une vanne à moins de 150 m */
+  unvalvedSteps: number;
+  /** conduites de distribution et maîtresses du secteur rincées par la campagne, et leur total (m) */
+  flushedM: number;
+  lengthM: number;
+}
+
+/** Résumé d'une tranche planifiée (`p`) dans sa campagne (`c`, pour la couverture du secteur). */
+export function planSummary(p: FlushPlan, c: Pick<FlushCampaign, "lengthM" | "unflushedM">): PlanSummary {
+  let waterM3 = 0;
+  for (const s of p.steps) waterM3 += (s.flowLs * Math.max(0, s.t1 - s.t0 - RINCAGE.setupMin * 60_000)) / 1e6;
+  return {
+    steps: p.steps.length,
+    durationMs: p.end - p.start,
+    waterM3,
+    addresses: p.addresses,
+    unvalvedSteps: p.steps.filter((s) => s.unvalved > 0).length,
+    flushedM: c.lengthM - c.unflushedM,
+    lengthM: c.lengthM,
+  };
+}

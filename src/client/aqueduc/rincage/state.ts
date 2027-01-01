@@ -8,11 +8,13 @@
  */
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { RINCAGE, type FlushCampaign } from "@/lib/aqueduc/rincage";
 import { activeFlush, defaultStart, schedule, startBounds, type ActiveFlush, type FlushPlan } from "@/lib/aqueduc/rincagePlan";
 import type { EnvAction } from "@/lib/territoire/day";
 import { act } from "../../territoire/store";
 import type { RincageData } from "./data";
+
+// le résumé d'un plan sert aussi aux rapports (module pur) : il vit avec le plan
+export { planSummary, type PlanSummary } from "@/lib/aqueduc/rincagePlan";
 
 export interface RincageState {
   open: boolean;
@@ -118,34 +120,5 @@ export function framer(atMount: string): (pick: string, canFit: boolean) => bool
     if (pick === framed || !canFit) return false;
     framed = pick;
     return true;
-  };
-}
-
-export interface PlanSummary {
-  steps: number;
-  /** durée totale (ms) */
-  durationMs: number;
-  /** eau évacuée par les poteaux : débit × durée de rinçage de chaque étape (m³) */
-  waterM3: number;
-  addresses: number;
-  /** étapes dont l'isolation manque une vanne à moins de 150 m */
-  unvalvedSteps: number;
-  /** conduites de distribution et maîtresses du secteur rincées par la campagne, et leur total (m) */
-  flushedM: number;
-  lengthM: number;
-}
-
-/** Résumé d'une tranche planifiée (`p`) dans sa campagne (`c`, pour la couverture du secteur). */
-export function planSummary(p: FlushPlan, c: Pick<FlushCampaign, "lengthM" | "unflushedM">): PlanSummary {
-  let waterM3 = 0;
-  for (const s of p.steps) waterM3 += (s.flowLs * Math.max(0, s.t1 - s.t0 - RINCAGE.setupMin * 60_000)) / 1e6;
-  return {
-    steps: p.steps.length,
-    durationMs: p.end - p.start,
-    waterM3,
-    addresses: p.addresses,
-    unvalvedSteps: p.steps.filter((s) => s.unvalved > 0).length,
-    flushedM: c.lengthM - c.unflushedM,
-    lengthM: c.lengthM,
   };
 }

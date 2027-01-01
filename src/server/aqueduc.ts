@@ -5,11 +5,20 @@ import path from "node:path";
 import { CITY, EXTRA_TAGS_MAX } from "@/lib/aqueduc/city";
 import { isolate, type Isolation } from "@/lib/aqueduc/graph";
 import { decodeNetwork, segmentsInBox, type RawNetwork } from "@/lib/aqueduc/network";
-import { indexRincage, type RincageIndex } from "@/lib/aqueduc/rincage";
+import { flushCampaign, indexRincage, type RincageIndex } from "@/lib/aqueduc/rincage";
 import type { RawRincage } from "@/lib/aqueduc/rincageData";
 import { buildModel, extraTagNodes, type IncidentInput, type Model } from "@/lib/aqueduc/sim";
 
-const g = globalThis as unknown as { __aqueducModel?: Model; __aqueducDemo?: number[]; __aqueducExtra?: number[]; __aqueducRincage?: RincageIndex };
+/** Longueur des conduites d'un secteur couvertes par sa campagne de rinçage, et celle qui reste non rincée (m). */
+export type CampaignLengths = Record<string, { lengthM: number; unflushedM: number }>;
+
+const g = globalThis as unknown as {
+  __aqueducModel?: Model;
+  __aqueducDemo?: number[];
+  __aqueducExtra?: number[];
+  __aqueducRincage?: RincageIndex;
+  __aqueducLengths?: CampaignLengths;
+};
 
 export function getModel(): Model {
   if (!g.__aqueducModel) {
@@ -30,6 +39,25 @@ export function getRincage(): RincageIndex {
     g.__aqueducRincage = indexRincage(getModel().network, raw);
   }
   return g.__aqueducRincage;
+}
+
+/**
+ * Longueurs des campagnes de rinçage des 10 secteurs, par identifiant de secteur, arrondies au mètre
+ * comme la réponse de /api/aqueduc/rincage (`compactCampaign`) : le rapport et le panneau du rinçage
+ * disent les mêmes kilomètres. Calculées une fois.
+ */
+export function getCampaignLengths(): CampaignLengths {
+  if (!g.__aqueducLengths) {
+    const m = getModel();
+    const ri = getRincage();
+    const out: CampaignLengths = {};
+    for (const s of CITY.sectorSeeds) {
+      const c = flushCampaign(m, ri, s.id);
+      out[s.id] = { lengthM: Math.round(c.lengthM), unflushedM: Math.round(c.unflushedM) };
+    }
+    g.__aqueducLengths = out;
+  }
+  return g.__aqueducLengths;
 }
 
 /** Segments de la zone du démo, dans l'ordre des tableaux `p` et `q` du flux. */
