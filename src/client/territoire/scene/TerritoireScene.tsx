@@ -6,13 +6,21 @@
  * changement, le module quitté est démonté (couches, sources, abonnements, surfaces), la caméra vole
  * vers le cadrage du suivant (1,2 s), puis celui-ci est monté.
  *
+ * Rapports (`/carte/rapports[/direction]`) : aucun module ; le rapport vivant (`ReportScreen`) recouvre
+ * la carte, avec la barre et la frise, sans le sélecteur. Arrivée directe sur un rapport : la carte
+ * démarre au cadrage de la ville entière, à plat. Si elle ne démarre pas, le rapport reste affiché
+ * (sans alerte `.aq-fatal`) et la vue du serveur reste masquée : un seul rapport à l'écran et à
+ * l'impression.
+ *
  * Pilotage : `window.__territoire = { map, env, store, hic }` (`hic` : `placementOf(key)` et
  * `captures(key)` des surfaces HTML-in-Canvas de l'environnement monté) ; le module de l'aqueduc garde
  * `window.__aqueduc` (banc, vérifications de bout en bout).
  */
-import { useSelectedLayoutSegment } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useSelectedLayoutSegments } from "next/navigation";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { AttributionControl, Map as MlMap } from "maplibre-gl";
+import { isDirectionId, type DirectionId } from "@/lib/rapports/directions";
+import { CITY_BOUNDS } from "@/lib/rapports/labels";
 import { isEnvId, type EnvId } from "@/lib/territoire/envs";
 import { detectApi } from "../../hic3d/detect";
 import { Metrics } from "../../hic3d/metrics";
@@ -25,6 +33,12 @@ import { Timeline } from "../shell/Timeline";
 import { setFocus, territoireStore, type Mode } from "../store";
 import { useForecastRefresh, useResumeLoad, useTerritoire } from "../useTerritoire";
 import { restyleBasemap, STYLE_URL, WORKER_URL } from "./basemap";
+
+// le rapport vivant n'est téléchargé qu'à l'ouverture d'un rapport
+const ReportScreen = lazy(() => import("../rapports/ReportScreen"));
+
+/** Cadrage de départ sur un rapport : la ville entière, à plat, sans module. */
+const CITY_VIEW = { bounds: CITY_BOUNDS, fitBoundsOptions: { padding: 40 }, pitch: 0, bearing: 0 };
 
 /** Durée du vol entre deux environnements. */
 export const FLY_MS = 1200;
@@ -57,8 +71,10 @@ function afterMove(map: MlMap, ms: number, fn: () => void): () => void {
 let serial = 0;
 
 export default function TerritoireScene() {
-  const segment = useSelectedLayoutSegment();
+  const [segment, sub] = useSelectedLayoutSegments();
   const env: EnvId | null = isEnvId(segment) && MODULES[segment] ? segment : null;
+  // page de rapport : l'index ou une direction connue (toute autre valeur est la page 404)
+  const report: DirectionId | "index" | null = segment === "rapports" && (sub === undefined || isDirectionId(sub)) ? (sub ?? "index") : null;
   const container = useRef<HTMLDivElement>(null);
   const [ctx, setCtx] = useState<SceneCtx | null>(null);
   const [active, setActive] = useState<EnvModule | null>(null);
@@ -73,16 +89,19 @@ export default function TerritoireScene() {
   useResumeLoad();
   // environnement d'arrivée : cadrage de départ de la carte, monté sans vol
   const startEnv = useRef(env);
+  const startReport = useRef(report !== null);
   const flown = useRef(false);
   const attrib = useRef<AttributionControl | null>(null);
 
   // la vue rendue par le serveur (résumé lisible sans JavaScript) laisse la place à la scène, sauf
-  // si la carte ne peut pas démarrer (MapLibre, WebGL2, réseau) : le résumé reste alors lisible
+  // si la carte ne peut pas démarrer (MapLibre, WebGL2, réseau) : le résumé reste alors lisible.
+  // Sur un rapport, le rapport vivant s'affiche même sans carte : la vue du serveur reste masquée (F12)
+  const showApp = !error || report !== null;
   useEffect(() => {
-    if (error) return;
+    if (!showApp) return;
     document.documentElement.dataset.aq = "app";
     return () => void delete document.documentElement.dataset.aq;
-  }, [error]);
+  }, [showApp]);
 
   // --- mesure des images (toute la vie de la carte)
   useEffect(() => {
@@ -99,7 +118,9 @@ export default function TerritoireScene() {
 
   // --- environnement : démonte le précédent, vole vers le suivant, puis le monte
   useEffect(() => {
-    if (!ctx || !env) return;
+    // hors d'un environnement (rapports) : aucun module monté
+    if (!env) return void territoireStore.setState({ env: null });
+    if (!ctx) return;
     const { ml, map } = ctx;
     let cancelled = false;
     let unmount: (() => void) | null = null;
@@ -156,7 +177,7 @@ export default function TerritoireScene() {
   // avant que la carte ne soit retirée.
   useEffect(() => {
     const first = startEnv.current;
-    if (!first) return;
+    if (!first && !startReport.current) return;
     let disposed = false;
     let map: MlMap | undefined;
     const api = detectApi();
@@ -170,7 +191,7 @@ export default function TerritoireScene() {
       fallback: wanted === "hic" && !api.present ? `Mode classique : API HTML-in-Canvas absente (${api.detail}).` : "",
     });
     const w = window as unknown as Record<string, unknown>;
-    Promise.all([import("maplibre-gl"), loadModule(first)!])
+    Promise.all([import("maplibre-gl"), first ? loadModule(first)! : null])
       .then(([ml, mod]) => {
         if (disposed || !container.current) return;
         ml.setWorkerUrl(WORKER_URL);
@@ -178,7 +199,7 @@ export default function TerritoireScene() {
         const m = new ml.Map({
           container: container.current,
           style: STYLE_URL,
-          ...mod.camera,
+          ...(mod ? mod.camera : CITY_VIEW),
           maxPitch: 75,
           canvasContextAttributes: { antialias: false, preserveDrawingBuffer: false },
           attributionControl: false,
@@ -215,8 +236,9 @@ export default function TerritoireScene() {
     };
   }, []);
 
-  // échec du démarrage : une alerte qui ne recouvre pas le résumé rendu par le serveur
-  if (error)
+  // échec du démarrage : une alerte qui ne recouvre pas le résumé rendu par le serveur ; sur un
+  // rapport, pas d'alerte : le rapport vivant reste, l'échec devient la raison de sa figure
+  if (error && !report)
     return (
       <p className="aq-fatal" role="alert">
         {error} Le résumé ci-dessous reste consultable ; la carte 3D demande WebGL2.
@@ -226,12 +248,12 @@ export default function TerritoireScene() {
   // le module démonté disparaît dans le même rendu que le changement d'URL
   const shown = active && active.id === env ? active : null;
   return (
-    <div className="aq-app tr-app" data-mode={mode} data-env={env ?? undefined}>
-      <AppBar map={ctx?.map ?? null} env={env} />
+    <div className="aq-app tr-app" data-mode={mode} data-env={env ?? undefined} data-report={report ?? undefined}>
+      <AppBar map={ctx?.map ?? null} env={env} report={report} />
       <NoApiBanner />
       <main className="aq-stage">
         <div className="aq-map" ref={container} role="region" aria-label="Carte 3D de Trois-Rivières" />
-        {(!ctx || pending) && !envError && (
+        {!report && (!ctx || pending) && !envError && (
           <p className="aq-loading" role="status">
             {ctx ? "Chargement de l'environnement…" : "Chargement de la carte…"}
           </p>
@@ -244,7 +266,12 @@ export default function TerritoireScene() {
         {ctx && shown && <shown.Scene ctx={ctx} />}
         {ctx && shown && <shown.Panel ctx={ctx} />}
         {ctx && shown?.Inspector && <shown.Inspector ctx={ctx} />}
-        <EnvSwitcher current={env} />
+        {report && (
+          <Suspense fallback={null}>
+            <ReportScreen ctx={ctx} mapError={error || null} />
+          </Suspense>
+        )}
+        {!report && <EnvSwitcher current={env} />}
         <Timeline track={shown?.timeline ?? null} />
       </main>
     </div>

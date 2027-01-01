@@ -39,8 +39,9 @@ import { SCENARIO_DAY } from "../../src/lib/aqueduc/scenario";
 import { moneyShort } from "../../src/lib/evaluation/aggregate";
 import { DIRECTION_IDS } from "../../src/lib/rapports/directions";
 import { NON_OFFICIAL_LINE } from "../../src/lib/rapports/format";
+import { CITY_BOUNDS } from "../../src/lib/rapports/labels";
 import { NON_OFFICIAL } from "../../src/lib/territoire/about";
-import { atHour, dayStartOf } from "../../src/lib/territoire/day";
+import { atHour, dayStartOf, hourLabel } from "../../src/lib/territoire/day";
 import { parseCityPage } from "../../src/lib/territoire/meteo";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -283,6 +284,278 @@ async function rapportsSsr(b: Browser) {
   await p.goto(`${BASE}/carte/rapports/direction-generale?mode=classic`);
   const dgLinks = await p.locator("main a[href^='/carte/rapports/']").evaluateAll((els) => els.map((e) => e.getAttribute("href")));
   check("?mode=classic : les renvois de la Direction générale et la barre le gardent", dgLinks.length === 5 && dgLinks.every((h) => h?.endsWith("?mode=classic")) && (await p.locator('nav a[href="/carte/rapports?mode=classic"]').count()) === 1, JSON.stringify(dgLinks));
+  await ctx.close();
+}
+
+/** Titre d'un rapport vivant : « Bilan de la journée simulée du mardi 24 novembre 2026, à 8 h 00 » (forme du rendu serveur). */
+const REPORT_TITLE = /^Bilan de la journée simulée du \p{L}+ \d+ \p{L}+ \d{4}, à \d+ h \d{2}$/u;
+
+/** Couches des modules (Zonage, Évaluation, Aqueduc, Déneigement) ou du rapport encore sur la carte. */
+const moduleLayers = (p: Page, prefixes: string[]) =>
+  p.evaluate((pre) => ((window as any).__territoire.map.getStyle().layers as { id: string }[]).map((l) => l.id).filter((id) => pre.some((x) => id.startsWith(x))), prefixes);
+
+/**
+ * Arrivée directe sur un rapport (`ONLY=rapportsDirect`, Review Focus 1), horloge du navigateur fixée
+ * à 08:00 de la journée de référence (le rapport prend son heure à l'ouverture) : la carte démarre au
+ * cadrage de la ville entière, à plat, sans module ; le rapport vivant recouvre la scène, sans
+ * décision (« Aucune décision aujourd'hui. » et la phrase de l'onglet), avec sa barre d'actions.
+ * Puis sans WebGL 2 (F12, R15) : pas d'alerte `.aq-fatal`, le rapport vivant reste seul affiché.
+ */
+async function rapportsDirect(b: Browser) {
+  const at = atHour(SCENARIO_DAY, "08:00");
+  console.log("\n== /carte/rapports/direction-generale en arrivée directe, 08:00");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  await ctx.clock.setFixedTime(at);
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}/carte/rapports/direction-generale?mode=classic`);
+  const loaded = await p
+    .waitForFunction(() => (window as any).__territoire?.map?.loaded() && document.querySelector(".rp-screen h1"), null, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("carte chargée et rapport vivant affiché", loaded);
+  if (!loaded) return void (await ctx.close());
+  const r = await p.evaluate((bounds) => {
+    const w = window as any;
+    const map = w.__territoire.map;
+    const c = map.getCenter();
+    return {
+      canvas: !!document.querySelector(".aq-map canvas"),
+      env: w.__territoire.env,
+      layers: (map.getStyle().layers as { id: string }[]).map((l) => l.id).filter((id) => /^(zn|ev|aq|dn)-/.test(id)),
+      pitch: map.getPitch(),
+      inside: c.lng >= bounds[0][0] && c.lng <= bounds[1][0] && c.lat >= bounds[0][1] && c.lat <= bounds[1][1],
+      center: [c.lng, c.lat],
+      ssr: !!document.querySelector(".aq-ssr")?.checkVisibility(),
+      screens: document.querySelectorAll(".rp-screen").length,
+      switcher: document.querySelectorAll(".tr-switcher").length,
+      timeline: !!document.querySelector(".aq-timeline")?.checkVisibility(),
+      state: w.__rapports?.state() ?? null,
+    };
+  }, CITY_BOUNDS);
+  check("canvas .aq-map, __territoire.env null, aucune couche zn-, ev-, aq-, dn-", r.canvas && r.env === null && r.layers.length === 0, JSON.stringify({ env: r.env, layers: r.layers }));
+  check("caméra à plat (pitch 0), centre dans CITY_BOUNDS", r.pitch === 0 && r.inside, `pitch ${r.pitch}, centre ${r.center.map((x) => x.toFixed(3)).join(", ")}`);
+  check("rapport vivant seul : résumé du serveur masqué, un seul .rp-screen, frise, pas de sélecteur", !r.ssr && r.screens === 1 && r.timeline && r.switcher === 0, JSON.stringify({ ssr: r.ssr, screens: r.screens, timeline: r.timeline, switcher: r.switcher }));
+  const h1 = (await p.locator(".rp-screen h1").innerText()).trim();
+  check("titre vivant de la forme du rendu serveur, à 8 h 00", REPORT_TITLE.test(h1) && h1.endsWith(", à 8 h 00"), h1);
+  check("__rapports.state() : direction-generale, t0 = 08:00, titre", r.state?.direction === "direction-generale" && r.state?.t0 === at && r.state?.title === h1, JSON.stringify(r.state));
+  const text = await p.locator(".rp-screen").innerText();
+  check(
+    "« Aucune décision aujourd'hui. » et la phrase de l'onglet ; ni NaN ni undefined",
+    text.includes("Aucune décision aujourd'hui.") && text.includes("Les décisions ne sont gardées que dans cet onglet : recharger la page les efface.") && !/NaN|undefined/.test(text),
+  );
+  const print = await p.locator(".rp-screen .rp-actions button", { hasText: "Imprimer / PDF" }).count();
+  const open = await p.locator(".rp-screen .rp-actions a").evaluateAll((els) => els.map((e) => `${e.textContent} ${e.getAttribute("href")}`));
+  check(
+    "barre d'actions : « Imprimer / PDF » et cinq « Ouvrir … » (?mode gardé)",
+    print === 1 && open.length === 5 && open.every((o) => /^Ouvrir .+ \/carte\/[a-z]+\?mode=classic$/.test(o)),
+    JSON.stringify(open),
+  );
+  check("barre : « Rapports » page courante, fil « Rapports · Direction générale »", (await p.locator('.aq-app .aq-bar a[aria-current="page"]', { hasText: /^Rapports$/ }).count()) === 1 && (await p.locator(".aq-app .tr-crumb").innerText()).includes("Rapports · Direction générale"));
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+
+  console.log("\n== /carte/rapports/direction-generale sans WebGL 2 (la carte ne démarre pas)");
+  const nctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  await nctx.addInitScript(`{
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return type === "webgl2" ? null : get.call(this, type, ...rest); };
+  }`);
+  const q = await nctx.newPage();
+  await q.goto(`${BASE}/carte/rapports/direction-generale?mode=classic`);
+  await q.waitForSelector(".rp-screen h1", { timeout: 45_000 }).catch(() => {});
+  await q.waitForTimeout(1500);
+  const n = await q.evaluate(() => ({
+    fatal: document.querySelectorAll(".aq-fatal").length,
+    flag: document.documentElement.dataset.aq ?? "",
+    ssr: !!document.querySelector(".aq-ssr")?.checkVisibility(),
+    screens: document.querySelectorAll(".rp-screen").length,
+    bar: !!document.querySelector(".aq-app .aq-bar")?.checkVisibility(),
+    timeline: !!document.querySelector(".aq-timeline")?.checkVisibility(),
+    title: document.querySelector(".rp-screen h1")?.textContent ?? "",
+  }));
+  check(
+    "sans WebGL 2 : pas de .aq-fatal, data-aq « app » gardé, résumé du serveur masqué, un seul rapport (vivant), barre et frise",
+    n.fatal === 0 && n.flag === "app" && !n.ssr && n.screens === 1 && REPORT_TITLE.test(n.title) && n.bar && n.timeline,
+    JSON.stringify(n),
+  );
+  await nctx.close();
+}
+
+/** Ferme les deux vannes de la coupe à l'étape d'isolation : dans la scène (HTML-in-Canvas) ou dans la fiche (classique). */
+async function closeBreakValves(p: Page, mode: "hic" | "classic") {
+  if (mode === "classic") {
+    const valves = p.locator("[data-testid=inspector] .aq-cut-card button");
+    await valves.first().waitFor({ timeout: 8_000 }).catch(() => {});
+    await valves.nth(0).click();
+    await valves.nth(1).click();
+  } else {
+    await p.waitForFunction(() => {
+      const q = (window as any).__hicMap?.layer?.panels.get("cut:13C1949");
+      return q && q.tex && q.proj && q.visible !== null;
+    }, null, { timeout: 15_000 }).catch(() => {});
+    for (const i of [0, 1]) {
+      const pt = await p.evaluate((i) => {
+        const w = window as any;
+        const q = w.__hicMap.layer.panels.get("cut:13C1949");
+        const el = q.el.querySelectorAll("button.aq-valve")[i] as HTMLElement;
+        const box = w.__aqueduc.map.getCanvas().getBoundingClientRect();
+        const [x, y] = q.proj.project(el.offsetLeft, el.offsetTop + el.offsetHeight / 2);
+        return { x: box.left + x, y: box.top + y };
+      }, i);
+      await p.mouse.move(pt.x, pt.y);
+      await p.waitForTimeout(800);
+      await p.mouse.click(pt.x, pt.y);
+      await p.waitForTimeout(400);
+    }
+  }
+  return p
+    .waitForFunction(() => (window as any).__aqueduc.store.getState().scenario.valvesClosed, null, { timeout: 12_000 })
+    .then(() => true)
+    .catch(() => false);
+}
+
+/** Texte des entrées du journal du rapport vivant. */
+const liveJournal = (p: Page) => p.locator(".rp-screen .rp-journal li").allInnerTexts();
+
+/**
+ * Rapport vivant (`ONLY=rapportsLive`), dans un mode, horloge à 15:00 : l'isolation du bris décidée
+ * dans l'Aqueduc, puis « Rapports » dans la barre (sans rechargement), le rapport des Travaux
+ * publics (journal du visiteur et de la direction), son CSV des secteurs, « Mettre à jour » après
+ * 20 min puis après un retour à 09:00 (l'isolation disparaît), et « Ouvrir Aqueduc ». En classique,
+ * enfin, le bilan d'un secteur tracé dans l'Évaluation passe au rapport Évaluation et finances.
+ */
+async function rapportsLive(b: Browser, mode: "hic" | "classic") {
+  console.log(`\n== rapport vivant par-dessus la scène (${mode}) : barre, journal, CSV, « Mettre à jour », « Ouvrir Aqueduc »`);
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1, acceptDownloads: true });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}${AQ}?mode=${mode}`);
+  await p.waitForFunction((m) => (window as any).__aqueduc && (m === "classic" || (window as any).__hicMap?.layer), mode, { timeout: 45_000 });
+  await pin(p, atHour(SCENARIO_DAY, "15:00"));
+  await toIsolation(p);
+  check("vannes fermées : isolation décidée par le visiteur", await closeBreakValves(p, mode));
+  const mapId = await p.evaluate(() => {
+    const w = window as any;
+    w.__marker = true;
+    return w.__territoire.map.__id as number;
+  });
+
+  // « Rapports » dans la barre : navigation côté client, la scène et sa carte restent
+  await p.locator(".aq-app .aq-bar").getByRole("link", { name: "Rapports", exact: true }).click({ timeout: 10_000 }).catch(() => {});
+  const atIndex = await p.waitForURL(`**/carte/rapports?mode=${mode}`, { timeout: 10_000 }).then(() => true).catch(() => false);
+  await p.locator(".rp-screen .rp-card").first().waitFor({ timeout: 10_000 }).catch(() => {});
+  const idx = await p.evaluate(() => {
+    const w = window as any;
+    return {
+      marker: w.__marker === true,
+      id: w.__territoire?.map?.__id,
+      env: w.__territoire?.env,
+      cards: [...document.querySelectorAll(".rp-screen .rp-card a")].map((a) => a.getAttribute("href")),
+      current: [...document.querySelectorAll('.aq-app .aq-bar a[aria-current="page"]')].map((a) => a.textContent),
+      crumb: document.querySelector(".aq-app .tr-crumb")?.textContent ?? "",
+      switcher: document.querySelectorAll(".tr-switcher").length,
+      timeline: !!document.querySelector(".aq-timeline")?.checkVisibility(),
+    };
+  });
+  check(
+    `→ /carte/rapports?mode=${mode} sans rechargement, même carte, aucun environnement`,
+    atIndex && idx.marker && idx.id === mapId && idx.env === null,
+    `${p.url()} ${JSON.stringify({ marker: idx.marker, id: idx.id, env: idx.env })}`,
+  );
+  check(
+    "index vivant : quatre cartes (?mode gardé), « Rapports » page courante, fil « Rapports », frise sans sélecteur",
+    idx.cards.length === 4 && idx.cards.every((h) => h?.endsWith(`?mode=${mode}`)) && JSON.stringify(idx.current) === '["Rapports"]' && idx.crumb.includes("Rapports") && idx.timeline && idx.switcher === 0,
+    JSON.stringify(idx),
+  );
+  check("aucune couche aq- après le départ de l'Aqueduc", (await moduleLayers(p, ["aq-"])).length === 0);
+
+  // Travaux publics : l'isolation du visiteur et la décision de 10:00 de la direction
+  await p.locator(".rp-screen .rp-card a", { hasText: "Travaux publics" }).click({ timeout: 10_000 }).catch(() => {});
+  await p.waitForURL(`**/carte/rapports/travaux-publics?mode=${mode}`, { timeout: 10_000 }).catch(() => {});
+  await p.locator(".rp-screen .rp-journal li", { hasText: "Tronçon isolé (vannes fermées)" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  const entries = await liveJournal(p);
+  check(
+    "journal : « Tronçon isolé (vannes fermées) » par « vous, pendant la visite », et la décision de 10 h 00 de la direction",
+    entries.some((e) => e.includes("Tronçon isolé (vannes fermées)") && e.includes("vous, pendant la visite")) && entries.some((e) => e.startsWith("10 h 00") && e.includes("direction (simulé)")),
+    JSON.stringify(entries),
+  );
+  check("fil « Rapports · Travaux publics »", (await p.locator(".aq-app .tr-crumb").innerText()).includes("Rapports · Travaux publics"));
+
+  // CSV des secteurs de l'aqueduc, une fois les données de la route arrivées
+  const sectorRows = p.locator('.rp-screen [data-table="secteurs-aqueduc"] tbody tr');
+  await p.waitForFunction(() => document.querySelectorAll('.rp-screen [data-table="secteurs-aqueduc"] tbody tr').length === 10, null, { timeout: 15_000 }).catch(() => {});
+  check("tableau des secteurs : 10 rangées (route /api/rapports/aqueduc)", (await sectorRows.count()) === 10, String(await sectorRows.count()));
+  const [dl] = await Promise.all([
+    p.waitForEvent("download", { timeout: 10_000 }).catch(() => null),
+    p.locator('.rp-screen [data-table="secteurs-aqueduc"] button', { hasText: "CSV" }).click({ timeout: 10_000 }).catch(() => {}),
+  ]);
+  const name = dl?.suggestedFilename() ?? "";
+  const csv = dl ? await readFile((await dl.path())!, "utf8") : "";
+  const lines = csv.split("\r\n").filter((l) => l.length > 0);
+  check(
+    "CSV : rapport-travaux-publics-…-secteurs-aqueduc.csv, BOM, « # Rapport Travaux publics — … », 12 lignes terminées par CRLF (F13)",
+    /^rapport-travaux-publics-\d{4}-\d{2}-\d{2}-\d{4}-secteurs-aqueduc\.csv$/.test(name) && csv.startsWith("\uFEFF# Rapport Travaux publics — Journée simulée du ") && lines.length === 12 && csv.endsWith("\r\n") && !/[^\r]\n/.test(csv),
+    `${name}, ${lines.length} lignes, « ${lines[0]?.slice(0, 60)} »`,
+  );
+
+  // « Mettre à jour » : à 15:20 (20 min plus tard), l'heure du titre change
+  const s0 = await p.evaluate(() => ((window as any).__rapports?.state() ?? { t0: 0, title: "" }) as { t0: number; title: string });
+  const update = p.locator(".rp-screen .rp-actions button", { hasText: /^Mettre à jour \(il est maintenant \d+ h \d{2}\)$/ });
+  check("pas de « Mettre à jour » à l'ouverture", (await update.count()) === 0);
+  const later = atHour(SCENARIO_DAY, "15:20");
+  await setClock(p, later);
+  const offered = await update.waitFor({ timeout: 5_000 }).then(() => true).catch(() => false);
+  check("15:20 : « Mettre à jour (il est maintenant …) »", offered && (await update.innerText()).includes(`il est maintenant ${hourLabel(later)}`), offered ? await update.innerText() : "absent");
+  await update.click({ timeout: 5_000 }).catch(() => {});
+  await p.waitForFunction((t) => (window as any).__rapports?.state().title !== t, s0.title, { timeout: 5_000 }).catch(() => {});
+  const s1 = await p.evaluate(() => ((window as any).__rapports?.state() ?? { t0: 0, title: "" }) as { t0: number; title: string });
+  const h1 = (await p.locator(".rp-screen h1").innerText()).trim();
+  check("mis à jour : heure du titre changée, offre retirée", h1 === s1.title && s1.title.endsWith(`à ${hourLabel(later)}`) && (await update.count()) === 0, `« ${s0.title} » → « ${h1} »`);
+
+  // retour à 09:00 (Review Focus 3) : l'offre revient, la mise à jour retire l'isolation de 14 h
+  await setClock(p, atHour(SCENARIO_DAY, "09:00"));
+  const back = await update.waitFor({ timeout: 5_000 }).then(() => true).catch(() => false);
+  await update.click({ timeout: 5_000 }).catch(() => {});
+  await p.waitForFunction(() => (window as any).__rapports?.state().title?.endsWith("à 9 h 00"), null, { timeout: 5_000 }).catch(() => {});
+  const rewound = await liveJournal(p);
+  const rtext = await p.locator(".rp-screen").innerText();
+  check(
+    "retour à 09:00 : offre, puis titre à 9 h 00 sans l'isolation (« Aucune décision aujourd'hui. »)",
+    back && (await p.locator(".rp-screen h1").innerText()).trim().endsWith("à 9 h 00") && !rewound.some((e) => e.includes("Tronçon isolé")) && rtext.includes("Aucune décision aujourd'hui."),
+    JSON.stringify(rewound),
+  );
+
+  // « Ouvrir Aqueduc » : le module remonte, le rapport s'en va sans laisser de couche rp-
+  await p.locator(".rp-screen .rp-actions a", { hasText: /^Ouvrir Aqueduc$/ }).click({ timeout: 10_000 }).catch(() => {});
+  const moved = await p.waitForURL(`**/carte/aqueduc?mode=${mode}`, { timeout: 10_000 }).then(() => true).catch(() => false);
+  await p.waitForFunction(() => (window as any).__aqueduc && (window as any).__territoire.env === "aqueduc" && (window as any).__territoire.map.getLayer("aq-pipes"), null, { timeout: 20_000 }).catch(() => {});
+  const back2 = await p.evaluate(() => ({ marker: (window as any).__marker === true, screens: document.querySelectorAll(".rp-screen").length, pipes: !!(window as any).__territoire.map.getLayer("aq-pipes") }));
+  check(
+    `« Ouvrir Aqueduc » → /carte/aqueduc?mode=${mode}, module monté, sans rechargement, aucun rapport ni couche rp-`,
+    moved && back2.marker && back2.pipes && back2.screens === 0 && (await moduleLayers(p, ["rp-"])).length === 0,
+    JSON.stringify(back2),
+  );
+
+  // secteur tracé dans l'Évaluation (une fois, en classique) : son bilan passe au rapport Évaluation et finances (F9)
+  if (mode === "classic") {
+    await p.goto(`${BASE}/carte/evaluation?mode=classic`);
+    await p.waitForFunction(() => (window as any).__territoire?.evaluation, null, { timeout: 60_000 });
+    await drawSector(p, mode);
+    const sector = await p.evaluate(() => (window as any).__territoire.evaluation.sector() as { units: number; total: number; revenue: number } | null);
+    await p.locator(".aq-app .aq-bar").getByRole("link", { name: "Rapports", exact: true }).click({ timeout: 10_000 }).catch(() => {});
+    await p.locator(".rp-screen .rp-card a", { hasText: "Évaluation et finances" }).click({ timeout: 10_000 }).catch(() => {});
+    const key = p.locator(".rp-screen .rp-key", { hasText: "Secteur tracé" });
+    await key.waitFor({ timeout: 15_000 }).catch(() => {});
+    const value = (await key.count()) ? await key.innerText() : "";
+    const caption = await p.locator(".rp-screen .rp-figure figcaption").innerText().catch(() => "");
+    check(
+      "Évaluation et finances : « Secteur tracé » avec la valeur et le revenu du secteur dessiné, légende « , secteur tracé »",
+      !!sector && sector.units >= 5 && value.includes(moneyShort(sector.total)) && value.includes(`revenu ${moneyShort(sector.revenue)}`) && caption.includes(", secteur tracé"),
+      `${JSON.stringify(sector)} « ${value.replace(/\n/g, " ")} »`,
+    );
+  }
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
 }
 
@@ -1358,6 +1631,8 @@ async function homeJs(b: Browser) {
   await p.goto(`${BASE}/?mode=classic`);
   await setClock(p, atHour(SCENARIO_DAY, "14:05"));
   await p.evaluate(() => ((window as any).__noReload = true));
+  const reports = await p.locator(".tr-home-bar a", { hasText: /^Rapports$/ }).evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+  check("en-tête : lien « Rapports » vers /carte/rapports, ?mode de l'accueil gardé", JSON.stringify(reports) === JSON.stringify(["/carte/rapports?mode=classic"]), JSON.stringify(reports));
   const brisRow = p.locator(".tr-alert", { hasText: "Bris de conduite 13C1949" });
   const shown = await brisRow.waitFor({ timeout: 5_000 }).then(() => true).catch(() => false);
   const stamp = await p.locator(".tr-home-stamp").innerText();
@@ -4279,6 +4554,9 @@ try {
   await step(aboutPage, b);
   await step(ssrWithoutJs, b);
   await step(rapportsSsr, b);
+  await step(rapportsDirect, b);
+  await step(rapportsLive, b, "hic");
+  await step(rapportsLive, b, "classic");
   await step(routes);
   await step(bellInScene, b);
   await step(collecte, b);

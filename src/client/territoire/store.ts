@@ -14,6 +14,11 @@ import type { EnvFocus, EnvId } from "@/lib/territoire/envs";
 import type { Forecast } from "@/lib/territoire/meteo";
 
 export type Mode = "classic" | "hic";
+/** `?mode=classic|hic` d'une chaîne de requête (`location.search`), gardé dans les liens ; null sinon. */
+export function urlMode(search: string): Mode | null {
+  const q = new URLSearchParams(search).get("mode");
+  return q === "classic" || q === "hic" ? q : null;
+}
 export type Speed = 1 | 60;
 /**
  * Élément mis en avant dans un environnement (alerte choisie dans la cloche, résultat de recherche) :

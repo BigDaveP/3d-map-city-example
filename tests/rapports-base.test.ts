@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import type { FlushPlan } from "../src/lib/aqueduc/rincagePlan";
-import { csvName, csvText, type CsvTable } from "../src/lib/rapports/csv";
+import { csvHead, csvName, csvText, type CsvTable } from "../src/lib/rapports/csv";
 import { DIRECTION_IDS, DIRECTIONS, directionOfEnv, isDirectionId, reportHref, withMode } from "../src/lib/rapports/directions";
 import { cellText, dateLong, fileStamp, NON_OFFICIAL_LINE, periodOf, reportTitle, UPDATE_AFTER_MS, updateOffer } from "../src/lib/rapports/format";
 import { journal } from "../src/lib/rapports/journal";
@@ -248,6 +248,12 @@ test("csvText : aucun NaN ni undefined ne passe", () => {
 
 test("csvName : rapport-<direction>-<aaaa-mm-jj>-<hhmm>-<tableau>.csv", () => {
   assert.equal(csvName("travaux-publics", T0, "secteurs-aqueduc"), "rapport-travaux-publics-2026-11-24-1405-secteurs-aqueduc.csv");
+});
+
+test("csvHead : rapport, période, démo non officielle (première ligne sans « # », que csvText ajoute)", () => {
+  const head = csvHead("Travaux publics", periodOf(T0).label);
+  assert.equal(head, "Rapport Travaux publics — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 14 h 05 — Démo non officielle — données ouvertes et simulations");
+  assert.ok(csvText(head, { slug: "x", columns: [{ label: "n", kind: "int" }], rows: [] }).startsWith(`\uFEFF# ${head}\r\n`));
 });
 
 // ---------------------------------------------------------------- directions

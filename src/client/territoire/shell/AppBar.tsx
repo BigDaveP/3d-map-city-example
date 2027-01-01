@@ -1,9 +1,10 @@
 "use client";
 /**
  * Barre d'application commune : nom de l'outil et mention « Démo » (lien vers l'accueil),
- * environnement courant, recherche (secteurs, zones, conduites, capteurs, ressources, codes de zone,
- * adresses et matricules du rôle, rues des tuiles chargées), bascule Classique / HTML-in-Canvas,
- * cloche des alertes et lien « À propos ». Les indicateurs de performance n'y sont pas.
+ * environnement courant (ou rapport ouvert), recherche (secteurs, zones, conduites, capteurs,
+ * ressources, codes de zone, adresses et matricules du rôle, rues des tuiles chargées), lien
+ * « Rapports », bascule Classique / HTML-in-Canvas, cloche des alertes et lien « À propos ». Les
+ * indicateurs de performance n'y sont pas.
  *
  * La recherche est une liste déroulante accessible (combobox ARIA) : flèches, Entrée, Échap. Un
  * résultat d'un autre environnement y mène (navigation côté client) et le met en avant (`focus`).
@@ -15,12 +16,13 @@ import { useRouter } from "next/navigation";
 import { useId, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { Map as MlMap } from "maplibre-gl";
 import { refHits } from "@/lib/evaluation/search";
+import { DIRECTIONS, reportHref, type DirectionId } from "@/lib/rapports/directions";
 import { ENVS, type EnvId } from "@/lib/territoire/envs";
 import { hourLabel } from "@/lib/territoire/home";
 import { fold, staticHits, type SearchHit } from "@/lib/territoire/search";
 import { loadedModules } from "../modules";
 import { loadRefIndex, refIndexNow } from "../refIndex";
-import { setFocus, territoireStore, type Mode } from "../store";
+import { setFocus, territoireStore, urlMode, type Mode } from "../store";
 import { useLiveAlerts, useTerritoire } from "../useTerritoire";
 import { AlertBell } from "./AlertBell";
 import { BrandMark, EnvIcon, UiIcon } from "./EnvIcon";
@@ -181,7 +183,8 @@ function LiveBell({ env }: { env: EnvId | null }) {
   return <AlertBell alerts={items} current={env} />;
 }
 
-export function AppBar({ map, env }: { map: MlMap | null; env: EnvId | null }) {
+/** `report` : rapport ouvert (une direction ou l'index), null hors des rapports. */
+export function AppBar({ map, env, report = null }: { map: MlMap | null; env: EnvId | null; report?: DirectionId | "index" | null }) {
   const mode = useTerritoire((s) => s.mode);
   const api = useTerritoire((s) => s.api);
   // retour manuel à HTML-in-Canvas : la raison d'un repli précédent ne vaut plus (un nouveau repli
@@ -206,8 +209,18 @@ export function AppBar({ map, env }: { map: MlMap | null; env: EnvId | null }) {
           {ENVS[env].title}
         </span>
       )}
+      {report && (
+        <span className="tr-crumb">
+          <span className="aq-sr">Page : </span>
+          {report === "index" ? "Rapports" : `Rapports · ${DIRECTIONS[report].title}`}
+        </span>
+      )}
       <Search map={map} env={env} />
       <span className="aq-spacer" />
+      {/* ?mode de l'URL gardé, comme les autres liens de la scène */}
+      <Link href={reportHref("index", urlMode(location.search))} className="tr-reports" aria-current={report ? "page" : undefined}>
+        Rapports
+      </Link>
       <div className="aq-seg" role="group" aria-label="Mode de rendu">
         <button type="button" aria-pressed={mode === "classic"} onClick={() => setMode("classic")}>
           Classique

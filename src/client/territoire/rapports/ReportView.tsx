@@ -20,7 +20,7 @@ import type { Mode } from "@/lib/territoire/home";
 export interface ReportSlots {
   /** barre d'actions (« Imprimer / PDF », « Mettre à jour », « Ouvrir … ») */
   actions?: ReactNode;
-  /** contenu de l'emplacement de la figure : l'image, l'attente ou l'échec */
+  /** contenu de l'emplacement de la figure, rempli par le rapport vivant : l'attente, l'image ou l'échec */
   figure?: ReactNode;
   /** bouton CSV d'un tableau */
   csv?: (t: ReportTable) => ReactNode;
@@ -28,7 +28,6 @@ export interface ReportSlots {
 
 const SSR_DECISIONS = "Les décisions prises pendant la visite apparaissent une fois la page chargée.";
 const SSR_FIGURE = "La figure se prépare une fois la page chargée.";
-const FIGURE_PENDING = "Figure en préparation…";
 const NO_DECISION = "Aucune décision aujourd'hui.";
 const TAB_ONLY = "Les décisions ne sont gardées que dans cet onglet : recharger la page les efface.";
 const NO_ALERT = "Aucune alerte ouverte.";
@@ -168,7 +167,8 @@ export function ReportView({ report: r, ssr = false, mode = null, slots }: { rep
       <section className="rp-sec rp-figure">
         <h2>Figure</h2>
         <figure>
-          <div className="rp-figure-slot">{slots?.figure ?? <p className="rp-note">{ssr ? SSR_FIGURE : FIGURE_PENDING}</p>}</div>
+          {/* rendu serveur : la note ; rapport vivant : son emplacement (attente, image ou échec) */}
+          <div className="rp-figure-slot">{slots?.figure ?? (ssr && <p className="rp-note">{SSR_FIGURE}</p>)}</div>
           <figcaption>
             <p>{r.figure.caption}</p>
             {r.figure.legend.map((l) => (

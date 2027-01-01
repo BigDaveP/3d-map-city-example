@@ -14,6 +14,7 @@
  */
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
+import { reportHref } from "@/lib/rapports/directions";
 import { THUMBS_CREDIT } from "@/lib/territoire/about";
 import { ENVS } from "@/lib/territoire/envs";
 import { homeSnapshot, type HomeSnapshot, type Mode } from "@/lib/territoire/home";
@@ -105,6 +106,9 @@ export function Home({ snapshot, forecast, mode, weather }: { snapshot: HomeSnap
           </span>
         </span>
         <span className="aq-spacer" />
+        <Link href={reportHref("index", mode)} className="tr-reports">
+          Rapports
+        </Link>
         <AlertBell alerts={snap.alerts} current={null} />
         <Link href="/a-propos" className="tr-about tr-iconbtn" aria-label="À propos de la démo" title="À propos">
           <UiIcon name="info" size={18} />

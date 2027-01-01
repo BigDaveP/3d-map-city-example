@@ -70,6 +70,10 @@ html:has(.aq-fatal) .aq-ssr { padding-bottom: 96px; }
 a.tr-brand { color: inherit; text-decoration: none; border-radius: var(--r-md); }
 a.tr-brand:hover .tr-brand-name { color: var(--tr-accent); }
 .tr-about { color: var(--tr-ink-2); }
+/* lien « Rapports » (barre de la scène et de l'accueil) ; page courante comme dans la barre du serveur */
+.tr-reports { display: inline-flex; align-items: center; flex: none; height: 32px; padding: 0 12px; border: 1px solid var(--tr-line); border-radius: var(--r-md); color: var(--tr-ink); font-weight: 500; text-decoration: none; white-space: nowrap; transition: background-color var(--tr-fast) var(--tr-ease), border-color var(--tr-fast) var(--tr-ease); }
+.tr-reports:hover { background: var(--tr-surface-2); border-color: var(--tr-line-strong); }
+.tr-reports[aria-current="page"] { background: var(--tr-accent-soft); border-color: var(--tr-accent); color: var(--tr-accent); }
 
 /* recherche : champ et liste déroulante (combobox) */
 .aq-search { position: relative; flex: 0 1 380px; min-width: 150px; }

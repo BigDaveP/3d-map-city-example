@@ -4,7 +4,7 @@
  * ou un saut de ligne ; première ligne « # … » (rapport, période, démo non officielle). Module pur.
  */
 import type { DirectionId } from "./directions";
-import { fileStamp, hhmm } from "./format";
+import { fileStamp, hhmm, NON_OFFICIAL_LINE } from "./format";
 
 export interface CsvTable {
   /** identifiant du tableau dans le nom du fichier (`secteurs-aqueduc`, `quartiers`…) */
@@ -45,6 +45,14 @@ function cell(v: string | number | null | undefined, kind: CsvTable["columns"][n
 export function csvText(head: string, t: CsvTable): string {
   const lines = [`# ${head}`, t.columns.map((c) => quote(c.label)).join(";"), ...t.rows.map((r) => t.columns.map((c, i) => cell(r[i], c.kind)).join(";"))];
   return `\uFEFF${lines.map((l) => l + CRLF).join("")}`;
+}
+
+/**
+ * Première ligne d'un CSV de rapport, sans le « # » que `csvText` ajoute : « Rapport Travaux publics —
+ * Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 14 h 05 — Démo non officielle — … ».
+ */
+export function csvHead(recipient: string, periodLabel: string): string {
+  return `Rapport ${recipient} — ${periodLabel} — ${NON_OFFICIAL_LINE}`;
 }
 
 /** « rapport-travaux-publics-2026-11-24-1405-secteurs-aqueduc.csv » */
