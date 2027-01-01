@@ -107,6 +107,14 @@ test("amenagementSeed (zonage réel) : 1 665 zones, 25 groupes, points dans la v
   assert.ok(seed.quartiers.filter((r) => r.q >= 0).every((r) => r.at !== null));
 });
 
+test("graine envoyée par le serveur : l'Aménagement sans assiettes de revenu (inutilisées), l'Évaluation avec", () => {
+  const au = JSON.stringify(reportSeed("amenagement"));
+  assert.doesNotMatch(au, /"bases"|residuel|nonResidentiel/);
+  assert.ok(reportSeed("amenagement").amenagement!.quartiers.every((r) => !("bases" in r)));
+  const ef = reportSeed("evaluation-finances").evaluation!;
+  assert.ok(ef.quartiers.filter((r) => !r.small).every((r) => r.bases && r.bases.residuel + r.bases.nonResidentiel === r.value));
+});
+
 test("quartierLabels : au plus 12, sans petit quartier ni « Hors quartier », rangés par la mesure", () => {
   const ev = evaluationSeed(getEvaluationData().unites);
   const byValue = quartierLabels(ev.quartiers, "value", ev.cityTotal);

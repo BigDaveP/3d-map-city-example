@@ -4,6 +4,7 @@
  * Règle des 5 unités (`INDICE_MIN_UNITES`) : un quartier de moins de 5 unités garde seulement son nom
  * (et, pour l'Aménagement, ses zones et sa superficie, qui ne viennent pas du rôle) ; ses unités,
  * logements, valeur, assiettes et point restent au serveur, mais comptent dans les totaux de la ville.
+ * Seule l'Évaluation reçoit les assiettes du revenu foncier : l'Aménagement n'en montre aucun.
  * L'Aménagement regroupe les zones par le quartier de leur point d'étiquette, l'Évaluation les unités
  * par le leur. Module pur.
  */
@@ -30,10 +31,14 @@ export interface QuartierRow {
   dwellings: number | null;
   /** valeur foncière totale, $ */
   value: number | null;
-  /** assiettes du revenu foncier, $ */
-  bases: RevenueBases | null;
   /** point de l'étiquette de figure : médiane des longitudes et des latitudes */
   at: [number, number] | null;
+}
+
+/** Rangée d'un quartier de l'Évaluation : avec les assiettes du revenu foncier. */
+export interface EvaluationQuartierRow extends QuartierRow {
+  /** assiettes du revenu foncier, $ ; null exactement quand `small` */
+  bases: RevenueBases | null;
 }
 
 export interface AmenagementSeed {
@@ -50,7 +55,7 @@ export interface EvaluationSeed {
   dwellings: number;
   bases: RevenueBases;
   /** les quartiers dans l'ordre des données, puis « Hors quartier » */
-  quartiers: QuartierRow[];
+  quartiers: EvaluationQuartierRow[];
 }
 
 /** Médiane (nombre pair : moyenne des deux du milieu, sans arrondi) ; null sans valeur. */
@@ -75,15 +80,8 @@ function medianPoint(pts: readonly [number, number][]): [number, number] | null 
 const quartierIds = (names: readonly string[]) => [...names.map((name, q) => ({ q, name })), { q: -1, name: HORS_QUARTIER }];
 
 /** Rangée d'un quartier, règle des 5 unités appliquée. */
-function row(
-  q: number,
-  name: string,
-  zones: number,
-  areaHa: number,
-  units: number,
-  rest: { dwellings: number; value: number; bases: RevenueBases; at: [number, number] | null },
-): QuartierRow {
-  if (units < INDICE_MIN_UNITES) return { q, name, small: true, zones, areaHa, units: null, dwellings: null, value: null, bases: null, at: null };
+function row(q: number, name: string, zones: number, areaHa: number, units: number, rest: { dwellings: number; value: number; at: [number, number] | null }): QuartierRow {
+  if (units < INDICE_MIN_UNITES) return { q, name, small: true, zones, areaHa, units: null, dwellings: null, value: null, at: null };
   return { q, name, small: false, zones, areaHa, units, ...rest };
 }
 
@@ -93,11 +91,11 @@ function row(
  */
 export function amenagementSeed(z: ZonageData, built: ZoneBuiltData): AmenagementSeed {
   const totals = { zones: z.zones.length, groups: z.groups.length, units: 0, dwellings: 0, indexable: 0 };
-  const byQ = new Map<number, { zones: number; area: number; units: number; dwellings: number; value: number; res: number; lp: [number, number][] }>();
+  const byQ = new Map<number, { zones: number; area: number; units: number; dwellings: number; value: number; lp: [number, number][] }>();
   const groups = z.groups.map((g) => ({ code: g.code, label: g.label, zones: 0, area: 0 }));
   z.zones.forEach((zone, i) => {
     const b = built.byZone[i];
-    const e = byQ.get(zone.q) ?? { zones: 0, area: 0, units: 0, dwellings: 0, value: 0, res: 0, lp: [] };
+    const e = byQ.get(zone.q) ?? { zones: 0, area: 0, units: 0, dwellings: 0, value: 0, lp: [] };
     e.zones++;
     e.area += zone.area;
     e.lp.push(zone.lp);
@@ -105,8 +103,6 @@ export function amenagementSeed(z: ZonageData, built: ZoneBuiltData): Amenagemen
       e.units += b.units;
       e.dwellings += b.dwellings;
       e.value += b.totalValue;
-      // assiette résiduelle : la famille CUBF 1 (comme `revenueBases`) ; le reste, sans CUBF compris, au non résidentiel
-      e.res += b.byFamily.find((f) => f.family === 1)?.value ?? 0;
       totals.units += b.units;
       totals.dwellings += b.dwellings;
       if (b.usage.share !== null) totals.indexable++;
@@ -116,13 +112,8 @@ export function amenagementSeed(z: ZonageData, built: ZoneBuiltData): Amenagemen
     groups[zone.g].area += zone.area;
   });
   const quartiers = quartierIds(z.quartiers).map(({ q, name }) => {
-    const e = byQ.get(q) ?? { zones: 0, area: 0, units: 0, dwellings: 0, value: 0, res: 0, lp: [] };
-    return row(q, name, e.zones, ha1(e.area), e.units, {
-      dwellings: e.dwellings,
-      value: e.value,
-      bases: { residuel: e.res, nonResidentiel: e.value - e.res },
-      at: q < 0 ? null : medianPoint(e.lp),
-    });
+    const e = byQ.get(q) ?? { zones: 0, area: 0, units: 0, dwellings: 0, value: 0, lp: [] };
+    return row(q, name, e.zones, ha1(e.area), e.units, { dwellings: e.dwellings, value: e.value, at: q < 0 ? null : medianPoint(e.lp) });
   });
   return { totals, quartiers, groups: groups.map((g) => ({ code: g.code, label: g.label, zones: g.zones, areaHa: ha1(g.area) })) };
 }
@@ -137,15 +128,16 @@ export function evaluationSeed(d: EvaluationData): EvaluationSeed {
   }
   const all = Array.from({ length: d.n }, (_, i) => i);
   const city = aggregate(d, all);
-  const quartiers = quartierIds(d.quartiers).map(({ q, name }) => {
+  const quartiers = quartierIds(d.quartiers).map(({ q, name }): EvaluationQuartierRow => {
     const idx = byQ.get(q) ?? [];
     const a = aggregate(d, idx);
-    return row(q, name, 0, 0, a.units, {
+    const r = row(q, name, 0, 0, a.units, {
       dwellings: a.dwellings,
       value: a.totalValue,
-      bases: revenueBases(d, idx),
       at: q < 0 ? null : medianPoint(idx.map((i): [number, number] => [d.x[i] / 1e6, d.y[i] / 1e6])),
     });
+    // assiettes : au serveur seulement pour un petit quartier, comme ses autres nombres
+    return { ...r, bases: r.small ? null : revenueBases(d, idx) };
   });
   return { cityTotal: city.totalValue, units: city.units, dwellings: city.dwellings, bases: revenueBases(d, all), quartiers };
 }
