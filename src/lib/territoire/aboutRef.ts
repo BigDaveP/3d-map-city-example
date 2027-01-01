@@ -163,6 +163,7 @@ export const REF_LIMITS = [
   `Isolation : une branche sans vanne à moins de ${RINCAGE.valveSearchM} m n'est pas fermée ; l'étape le dit (« aucune vanne à moins de ${RINCAGE.valveSearchM} m : rinçage sans isolation »). Les vannes plus éloignées ne sont pas cherchées.`,
   "Étiquettes du rinçage : les étiquettes des vannes et du poteau peuvent se chevaucher quand la caméra est peu inclinée ou éloignée ; une étiquette qu'un empilement pousserait hors de l'écran ou élargirait trop reste à sa place.",
   "Codes au sol du Zonage : aucune règle de collision ; deux codes voisins peuvent se toucher.",
+  "Codes au sol du Zonage sous un toit plat : un code posé sous le toit d'un grand bâtiment (PIR-3057 dans la preuve) est dessiné en fantôme mais reçoit le pointeur en son milieu ; les codes derrière un mur ne le reçoivent pas.",
   "Valeur du bâtiment : 0 au rôle s'affiche « Aucun bâtiment au rôle » (terrain vacant, le plus souvent, ou valeur absente : le rôle ne les distingue pas).",
   "Logements : le rôle n'inscrit jamais 0 logement ; un nombre absent s'affiche « Non inscrit au rôle », même pour un commerce sans logement.",
   `Indice d'usage : un indice, « à vérifier » (droits acquis, usages complémentaires et exceptions ne sont pas dans les données), jamais calculé sous ${INDICE_MIN_UNITES} unités comptées (« Non calculable (moins de ${INDICE_MIN_UNITES} unités comptées) ») ; la ligne « Utilisation » y donne des nombres. Aucune liste d'unités par indice.`,

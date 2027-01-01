@@ -104,7 +104,11 @@ const DOWNTOWN_TOUR = "mer-ord-10";
 const OPT_TOUR = "mar-ord-7";
 
 const run = (part: "territoire" | "aqueduc") => !ONLY || ONLY === part;
-/** `STEPS=visite,sans-api` (mise au point) : ces preuves de l'outil seulement ; proofs.json n'est pas réécrit. */
+/**
+ * `STEPS=visite,sans-api` (mise au point) : ces preuves de l'outil seulement ; proofs.json n'est pas
+ * réécrit, sauf les preuves du lot 2b (`zonage`, `evaluation`, `rincage`) : elles y remplacent les
+ * anciennes, avec les images qu'elles viennent d'écrire, et `lot2b.reprise` dit quand et où.
+ */
 const STEPS = process.env.STEPS ? process.env.STEPS.split(",") : null;
 const step = (name: string) => !STEPS || STEPS.includes(name);
 
@@ -1974,6 +1978,16 @@ async function main() {
       const results: Record<string, unknown> = { environment: env };
       await territoire(b, ctx, results);
       if (!STEPS) writeFileSync(`${OUT}/proofs.json`, JSON.stringify(results, null, 2) + "\n"), written.push(`${OUT}/proofs.json`);
+      else if (results.lot2b) {
+        // preuves du lot 2b relancées seules : remplacées dans proofs.json, pour que le relevé et les
+        // images viennent du même lancement
+        const file = `${OUT}/proofs.json`;
+        const prev = JSON.parse(readFileSync(file, "utf8")) as { lot2b?: Record<string, unknown> };
+        const { date, browser, webgl, gpu, cpu } = env;
+        prev.lot2b = { ...prev.lot2b, ...(results.lot2b as Record<string, unknown>), reprise: { etapes: STEPS, date, browser, webgl, gpu, cpu } };
+        writeFileSync(file, JSON.stringify(prev, null, 2) + "\n");
+        written.push(`${file} (lot2b : ${STEPS.join(", ")})`);
+      }
       console.log(JSON.stringify(results, null, 2));
     }
     if (run("aqueduc") && !STEPS) {
@@ -1987,7 +2001,7 @@ async function main() {
     await ctx.close();
     await b.close();
   }
-  console.log(written.length ? `Écrit : ${written.join(", ")}` : "proofs.json non réécrit (STEPS)");
+  console.log(written.length ? `Écrit : ${written.join(", ")}` : "proofs.json non réécrit (STEPS hors du lot 2b)");
 }
 
 main().catch((e) => {

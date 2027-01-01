@@ -993,11 +993,11 @@
         "heures": "étape 6, de t0 + 30 s, 4 s à ×60",
         "echantillons": 11,
         "deplacements": 10,
-        "distancePx": 62,
+        "distancePx": 64,
         "capturesEn4s": 2,
         "fiche": [
           "Équipe de rinçage · étape 6 sur 1421 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
-          "Équipe de rinçage · étape 6 sur 1419 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"
+          "Équipe de rinçage · étape 6 sur 1418 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0"
         ]
       },
       "aT0Plus16": {
@@ -1092,9 +1092,9 @@
       },
       "enRoute": {
         "heures": "étape 6, de t0 + 30 s, 4 s à ×60",
-        "echantillons": 17,
+        "echantillons": 16,
         "deplacements": 15,
-        "distancePx": 62,
+        "distancePx": 60,
         "capturesEn4s": null,
         "fiche": [
           "Équipe de rinçage · étape 6 sur 1421 minDéplacement2 vannes à fermer · poteau 13P1184 fermé7,5 m³ (estimé) · vannes 13V4100, 13V4262Vannes et poteaux d'incendie : Ville de Trois-Rivières, Données Québec, CC-BY 4.0",
@@ -1119,6 +1119,16 @@
         "hote": "marqueur DOM"
       },
       "errors": []
+    },
+    "reprise": {
+      "etapes": [
+        "rincage"
+      ],
+      "date": "2027-01-01T00:27:50.975Z",
+      "browser": "Chromium 159.0.8154.112",
+      "webgl": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "gpu": false,
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.80GHz × 4"
     }
   },
   "visite": {

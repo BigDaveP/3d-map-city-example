@@ -24,7 +24,8 @@ import {
 } from "../src/lib/territoire/about";
 import { COMPATIBLE_TABLE, REF_CONSTANTS, REF_LIMITS } from "../src/lib/territoire/aboutRef";
 import { DATA_BUDGETS_GZIP } from "../src/lib/territoire/budgets";
-import { RINCAGE } from "../src/lib/aqueduc/rincage";
+import { flushCampaign, RINCAGE } from "../src/lib/aqueduc/rincage";
+import { getModel, getRincage } from "../src/server/aqueduc";
 import { DEMO_RATES } from "../src/lib/evaluation/aggregate";
 import { COMPATIBLE } from "../src/lib/zonage/usage";
 import { CIRCLE, EVALUATION_CAMERA } from "../src/client/territoire/modules/evaluation/state";
@@ -441,9 +442,15 @@ test("À propos (lot 2b) : table CUBF × groupe d'usage, une ligne par groupe, m
   assert.match(COMPATIBLE_TABLE.find((x) => x.group === "ZTP")!.families, /Aucune/);
 });
 
-test("À propos (lot 2b) : limites connues (couverture du rinçage, vannes à plus de 150 m, étiquettes, bâtiment à 0, indice)", () => {
+test("À propos (lot 2b) : limites connues (couverture du rinçage, vannes à plus de 150 m, étiquettes, code sous un toit plat, bâtiment à 0, indice)", () => {
   const all = REF_LIMITS.join(" ");
-  for (const w of ["18 km sur 29 km", "sans poteau d'incendie en aval", "150 m", "se chevaucher", "Aucun bâtiment au rôle", "à vérifier", "moins de 5 unités"]) assert.ok(all.includes(w), w);
+  for (const w of ["sans poteau d'incendie en aval", "150 m", "se chevaucher", "PIR-3057", "reçoit le pointeur", "Aucun bâtiment au rôle", "à vérifier", "moins de 5 unités"]) assert.ok(all.includes(w), w);
+  // couverture du Centre-ville : celle de la campagne calculée sur les données (km arrondis comme le
+  // résumé du plan), pour qu'une régénération des données ne la laisse pas fausse
+  const c = flushCampaign(getModel(), getRincage(), "centre-ville");
+  const km = (m: number) => String(Math.round(m / 1000));
+  assert.ok(c.lengthM >= 10_000 && c.lengthM - c.unflushedM >= 10_000, `${c.lengthM} m`);
+  assert.ok(all.includes(`Centre-ville rince ainsi ${km(c.lengthM - c.unflushedM)} km sur ${km(c.lengthM)} km`), `${km(c.lengthM - c.unflushedM)} km sur ${km(c.lengthM)} km`);
 });
 
 test("À propos : phrase « non officielle » mot pour mot, quatre attributions, sources avec licence et lien", () => {
