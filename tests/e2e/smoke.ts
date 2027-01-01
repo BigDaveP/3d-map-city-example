@@ -27,13 +27,18 @@
  *   secteur, panneau du plan (conflit avec le bris), tranche sur la carte, plan planifié en cours ;
  *   SHOT_RR_RUN_HIC / SHOT_RR_RUN_CLASSIC=chemin.png : rinçage en cours (fiche de l'équipe,
  *   étiquettes des vannes et du poteau, avis d'eau colorée) ;
+ *   RAPPORTS_PDF=dossier : garde les PDF de `rapportsPrint` (et les images de leurs pages) dans ce dossier ;
  *   ONLY=zonage,routes : ne lance que ces fonctions (noms séparés par des virgules).
  * Chaque page de l'application a son horloge épinglée à 12:00 de la journée de référence
  * (`pin`) : les vérifications ne dépendent pas de l'heure du lancement.
  * Sortie : une ligne OK/ÉCHEC par point de contrôle ; code de sortie 1 si un échec.
  * Les tuiles viennent d'OpenFreeMap : chargements courts, une seule vue par page.
  */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { SCENARIO_DAY } from "../../src/lib/aqueduc/scenario";
 import { moneyShort } from "../../src/lib/evaluation/aggregate";
@@ -1060,6 +1065,215 @@ async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
     JSON.stringify(whole),
   );
   await nctx.close();
+}
+
+/** Nombre de pages et `/MediaBox` de chaque page d'un PDF (Chromium : dictionnaires de page en clair). */
+function pdfPages(pdf: Buffer) {
+  const s = pdf.toString("latin1");
+  return {
+    pages: (s.match(/\/Type\s*\/Page(?![a-z])/g) ?? []).length,
+    boxes: [...s.matchAll(/\/MediaBox\s*\[([^\]]*)\]/g)].map((m) => m[1].trim().split(/\s+/).map(Number).join(" ")),
+  };
+}
+
+const POPPLER = (() => {
+  try {
+    execFileSync("pdftotext", ["-v"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+/** Texte de chaque page d'un PDF (poppler, `pdftotext`), page par page. */
+function pdfTexts(file: string, pages: number): string[] {
+  return Array.from({ length: pages }, (_, i) => execFileSync("pdftotext", ["-f", String(i + 1), "-l", String(i + 1), "-layout", file, "-"], { encoding: "utf8" }));
+}
+
+/**
+ * Pied de page à l'abri, page par page (F19), sur les images des pages (`pdftoppm`, 100 dpi, gris) et
+ * les boîtes des mots (`pdftotext -bbox`) : la ligne du pied (la dernière qui commence par « Démo »)
+ * est la seule chose dans la bande qui va de 20 pt au-dessus d'elle au bas de la page ; aucun autre
+ * mot ne descend sous son haut. Rend, par page, le défaut trouvé (vide : page saine).
+ */
+function footerClear(file: string, dir: string, pages: number): string[] {
+  const html = execFileSync("pdftotext", ["-bbox", file, "-"], { encoding: "utf8" });
+  const pageHtml = html.split(/<page /).slice(1);
+  execFileSync("pdftoppm", ["-r", "100", "-gray", file, join(dir, "page")]);
+  const images = readdirSync(dir).filter((f) => f.startsWith("page") && f.endsWith(".pgm")).sort();
+  const DPI = 100 / 72;
+  return Array.from({ length: pages }, (_, i) => {
+    const words = [...(pageHtml[i] ?? "").matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map((m) => ({
+      x0: +m[1],
+      y0: +m[2],
+      x1: +m[3],
+      y1: +m[4],
+      w: m[5],
+    }));
+    const starts = words.filter((w) => w.w === "Démo");
+    if (!starts.length) return "pied de page absent";
+    const line = starts.reduce((a, c) => (c.y0 > a.y0 ? c : a)).y0;
+    const foot = words.filter((w) => Math.abs(w.y0 - line) < 1.5);
+    const top = Math.min(...foot.map((w) => w.y0));
+    const bottom = Math.max(...foot.map((w) => w.y1));
+    const under = words.filter((w) => !foot.includes(w) && w.y1 > top);
+    if (under.length) return `mots sous le haut du pied : ${under.map((w) => w.w).join(" ")}`;
+    // image : rien de sombre entre 20 pt au-dessus du pied et le bas, hors de la ligne du pied
+    const img = readFileSync(join(dir, images[i]));
+    const head = /^P5\s+(\d+)\s+(\d+)\s+255\s/.exec(img.toString("latin1", 0, 40));
+    if (!head) return "image illisible";
+    const [W, H] = [+head[1], +head[2]];
+    const data = img.subarray(head[0].length);
+    const yA = Math.floor((top - 20) * DPI);
+    const [fA, fB] = [Math.floor((top - 1) * DPI), Math.ceil((bottom + 1) * DPI)];
+    let dark = 0;
+    let first = -1;
+    for (let y = Math.max(0, yA); y < H; y++) {
+      if (y >= fA && y <= fB) continue;
+      for (let x = 0; x < W; x++)
+        if (data[y * W + x] < 200) {
+          dark++;
+          if (first < 0) first = y;
+        }
+    }
+    return dark ? `${dark} pixels sombres dans la bande du pied (première rangée à ${(first / DPI).toFixed(1)} pt, pied ${top.toFixed(1)}–${bottom.toFixed(1)} pt)` : "";
+  });
+}
+
+/**
+ * Impression des rapports (`ONLY=rapportsPrint`), dans un mode, horloge du navigateur à 15:00 :
+ * Travaux publics vivant. Pendant la préparation de la figure, le PDF imprime « Figure en
+ * préparation… ». Figure prête, en média d'impression : barre, frise, carte, barre d'actions et
+ * boutons masqués ; l'image de la figure visible ; rangées insécables. Le PDF (`page.pdf`,
+ * `preferCSSPageSize`) : lettre (612 × 792 pt) à chaque page, au moins deux pages ; avec poppler, le
+ * pied « Démo non officielle — données ouvertes et simulations · <période> » sur chaque page, et sur
+ * l'image de chaque page rien d'autre que lui dans sa bande (F19). Puis (une fois) la Direction
+ * générale sans JavaScript : une page, avec son pied.
+ */
+async function rapportsPrint(b: Browser, mode: "hic" | "classic") {
+  const at = atHour(SCENARIO_DAY, "15:00");
+  console.log(`\n== impression des rapports (${mode}), 15:00 : Travaux publics, puis la Direction générale sans JavaScript`);
+  const keep = process.env.RAPPORTS_PDF;
+  if (keep) mkdirSync(keep, { recursive: true });
+  const dir = keep ?? mkdtempSync(join(tmpdir(), "rapports-pdf-"));
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  await ctx.clock.setFixedTime(at);
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}/carte/rapports/direction-generale?mode=${mode}`);
+  const loaded = await p
+    .waitForFunction(() => (window as any).__territoire?.map?.loaded() && (window as any).__rapports, null, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("carte chargée, rapport affiché", loaded);
+  if (!loaded) return void (await ctx.close());
+  await figureSettled(p);
+
+  // figure retenue en préparation : l'impression ne l'attend pas et imprime la phrase d'attente
+  await p.evaluate(() => (window as any).__rapports.hold(true));
+  await openReportLive(p, "travaux-publics", mode);
+  await p.waitForFunction(() => (window as any).__rapports.figure().status === "preparing" && (window as any).__territoire.map.getLayer("rp-points"), null, { timeout: 12_000 }).catch(() => {});
+  const early = await p.pdf({ preferCSSPageSize: true });
+  const earlyFile = join(dir, `preparation-${mode}.pdf`);
+  writeFileSync(earlyFile, early);
+  const earlyText = POPPLER ? pdfTexts(earlyFile, pdfPages(early).pages).join("\n") : "";
+  check(
+    "pendant la préparation : « Imprimer / PDF » actif, le PDF imprime « Figure en préparation… »",
+    (await p.locator(".rp-screen .rp-actions button:not([disabled])", { hasText: "Imprimer / PDF" }).count()) === 1 && early.subarray(0, 4).toString() === "%PDF" && (!POPPLER || earlyText.includes("Figure en préparation…")),
+    POPPLER ? "" : "texte non vérifié (poppler absent)",
+  );
+  await p.evaluate(() => (window as any).__rapports.hold(false));
+  const f = await figureSettled(p);
+  check("figure des Travaux publics prête", f.status === "ready" && f.width === 1600, `${f.status} ${f.reason ?? ""}`);
+  await p.waitForFunction(() => document.querySelectorAll('.rp-screen [data-table="secteurs-aqueduc"] tbody tr').length === 10, null, { timeout: 15_000 }).catch(() => {});
+
+  await p.emulateMedia({ media: "print" });
+  const pr = await p.evaluate(() => {
+    // pas de fonction nommée ici : tsx l'envelopperait d'un `__name` absent de la page
+    const [bar, timeline, map, actions] = [".aq-app .aq-bar", ".aq-timeline", ".aq-map", ".rp-actions"].map((sel) => [...document.querySelectorAll<HTMLElement>(sel)].map((e) => getComputedStyle(e).display));
+    const img = document.querySelector<HTMLImageElement>(".rp-screen .rp-figure-slot img");
+    const r = img?.getBoundingClientRect();
+    const foot = document.querySelector<HTMLElement>(".rp-screen .rp-print-footer");
+    return {
+      bar,
+      timeline,
+      map,
+      actions,
+      buttons: [...document.querySelectorAll<HTMLElement>(".rp-screen button")].filter((e) => e.checkVisibility()).length,
+      img: !!img?.checkVisibility() && (r?.width ?? 0) > 300 && (r?.height ?? 0) > 150,
+      tr: getComputedStyle(document.querySelector(".rp-screen .rp-table tbody tr")!).breakInside,
+      thead: getComputedStyle(document.querySelector(".rp-screen .rp-table thead")!).display,
+      footer: foot ? `${getComputedStyle(foot).display} ${getComputedStyle(foot).position}` : "",
+      footText: foot?.textContent ?? "",
+      screen: getComputedStyle(document.querySelector(".rp-screen")!).position,
+    };
+  });
+  check(
+    "média d'impression : .aq-bar, .aq-timeline, .aq-map et la barre d'actions en display none, aucun bouton visible",
+    [...pr.bar, ...pr.timeline, ...pr.map, ...pr.actions].every((d) => d === "none") && pr.bar.length > 0 && pr.timeline.length === 1 && pr.map.length === 1 && pr.buttons === 0,
+    JSON.stringify(pr),
+  );
+  check(
+    "média d'impression : image de la figure visible, rangée insécable (break-inside avoid), en-têtes répétés, pied fixe, rapport dans le flux",
+    pr.img && pr.tr === "avoid" && pr.thead === "table-header-group" && pr.footer === "block fixed" && pr.screen === "static",
+    JSON.stringify({ img: pr.img, tr: pr.tr, thead: pr.thead, footer: pr.footer, screen: pr.screen }),
+  );
+  const period = (await p.locator(".rp-screen .rp-period").innerText()).trim();
+  check("pied de page : « Démo non officielle — données ouvertes et simulations · <période> »", pr.footText === `${NON_OFFICIAL_LINE} · ${period}`, pr.footText);
+  const pdf = await p.pdf({ preferCSSPageSize: true });
+  await p.emulateMedia({ media: null });
+  const file = join(dir, `travaux-publics-${mode}.pdf`);
+  writeFileSync(file, pdf);
+  const { pages, boxes } = pdfPages(pdf);
+  check(
+    `PDF : %PDF, au moins deux pages, chaque /MediaBox [0 0 612 792] (lettre)`,
+    pdf.subarray(0, 4).toString() === "%PDF" && pages >= 2 && boxes.length >= pages && boxes.every((x) => x === "0 0 612 792"),
+    `${pages} pages, ${JSON.stringify([...new Set(boxes)])}`,
+  );
+  if (POPPLER) {
+    const texts = pdfTexts(file, pages);
+    const flat = texts.map((t) => t.replace(/\s+/g, " "));
+    const missing = flat.map((t, i) => (t.includes(`${NON_OFFICIAL_LINE} · ${period}`) ? 0 : i + 1)).filter(Boolean);
+    check("pdftotext : chaque page porte le pied « Démo non officielle — données ouvertes et simulations · <période> »", missing.length === 0, missing.length ? `pages sans pied : ${missing.join(", ")}` : `${pages} pages`);
+    const all = flat.join(" ");
+    const titles = await p.locator(".rp-screen .rp-tablesec h3").allInnerTexts();
+    const images = execFileSync("pdfimages", ["-list", file], { encoding: "utf8" }).split("\n").slice(2).filter((l) => /^\s*\d+\s+\d+\s+image\s+1600\s+900\b/.test(l)).length;
+    check(
+      "PDF : la figure en image 1600 × 900, les trois tableaux, ni « Imprimer / PDF » ni « CSV »",
+      images === 1 && titles.length === 3 && titles.every((t) => all.includes(t.trim())) && !all.includes("Imprimer / PDF") && !/\bCSV\b/.test(all),
+      `${images} image(s) 1600 × 900, tableaux ${JSON.stringify(titles)}`,
+    );
+    const clear = footerClear(file, mkdtempSync(join(dir, `tp-${mode}-`)), pages);
+    check("image de chaque page : le pied seul dans sa bande, aucun texte ni trait dessous (F19)", clear.every((x) => x === ""), clear.map((x, i) => (x ? `p. ${i + 1} : ${x}` : "")).filter(Boolean).join(" | ") || `${pages} pages saines`);
+  } else console.log("       (poppler absent : texte et images des pages non vérifiés)");
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+
+  if (mode !== "classic") {
+    if (!keep) rmSync(dir, { recursive: true, force: true });
+    return;
+  }
+  console.log("\n== impression de la Direction générale sans JavaScript");
+  const nctx = await b.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
+  const q = await nctx.newPage();
+  await q.goto(`${BASE}/carte/rapports/direction-generale`);
+  const dg = await q.pdf({ preferCSSPageSize: true });
+  const dgFile = join(dir, "direction-generale-ssr.pdf");
+  writeFileSync(dgFile, dg);
+  const d = pdfPages(dg);
+  check("sans JavaScript : Direction générale en une page lettre", dg.subarray(0, 4).toString() === "%PDF" && d.pages === 1 && d.boxes.every((x) => x === "0 0 612 792"), `${d.pages} page(s), ${JSON.stringify([...new Set(d.boxes)])}`);
+  if (POPPLER) {
+    const dgPeriod = (await q.locator(".rp-period").innerText()).trim();
+    const t = pdfTexts(dgFile, d.pages)[0].replace(/\s+/g, " ");
+    const clear = footerClear(dgFile, mkdtempSync(join(dir, "dg-")), d.pages);
+    check(
+      "sans JavaScript : pied de page et période, barre du serveur absente, pied seul dans sa bande",
+      t.includes(`${NON_OFFICIAL_LINE} · ${dgPeriod}`) && !t.includes("Vue d'ensemble") && clear.every((x) => x === ""),
+      clear.join(" | "),
+    );
+  }
+  await nctx.close();
+  if (!keep) rmSync(dir, { recursive: true, force: true });
 }
 
 /**
@@ -5062,6 +5276,8 @@ try {
   await step(rapportsLive, b, "classic");
   await step(rapportsFigure, b, "hic");
   await step(rapportsFigure, b, "classic");
+  await step(rapportsPrint, b, "hic");
+  await step(rapportsPrint, b, "classic");
   await step(routes);
   await step(bellInScene, b);
   await step(collecte, b);

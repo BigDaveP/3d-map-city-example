@@ -1,5 +1,5 @@
 /* Rapports des directions (écran) : une colonne de 880 px au plus, chiffres alignés, nature de
-   chaque chiffre en petit texte cerclé. L'impression vient avec ses propres règles. */
+   chaque chiffre en petit texte cerclé. L'impression a ses propres règles, en fin de fichier. */
 
 .rp-report a,
 .rp-index a { color: var(--tr-accent); }
@@ -92,5 +92,107 @@
 .aq-ssr .rp-card h2 { margin: 0 0 4px; font-size: var(--tr-text-lg); }
 .rp-card p { margin: 0; color: var(--tr-ink-2); }
 
-/* le pied de page ne sert qu'à l'impression */
+/* ---------------------------------------------------------------- impression (« Imprimer / PDF ») */
+/* le cadre de l'impression n'est, à l'écran, qu'une suite de blocs ; le pied de page et la place
+   qu'il se réserve ne servent qu'à l'impression */
+.rp-page,
+.rp-page > tbody,
+.rp-page > tbody > tr,
+.rp-page > tbody > tr > td { display: block; padding: 0; }
+.rp-page > tfoot,
 .rp-print-footer { display: none; }
+
+/* papier lettre ; la marge du bas tient sous le pied de page fixe */
+@page { size: letter; margin: 14mm 14mm 18mm; }
+
+@media print {
+  /* la page imprime le rapport seul : application, scène et rapport vivant rentrent dans le flux,
+     sans hauteur fixe ni défilement propre (une boîte qui défile ne se coupe pas d'une page à l'autre) */
+  html:has(.rp-report),
+  html:has(.rp-report) body { height: auto; background: #ffffff; }
+  .aq-page:has(.rp-report) { min-height: 0; }
+  .aq-app:has(.rp-report),
+  .aq-app:has(.rp-report) .aq-stage,
+  .rp-screen { position: static; inset: auto; display: block; height: auto; min-height: 0; overflow: visible; padding: 0; background: none; }
+  .rp-screen > * { max-width: none; }
+  .aq-ssr.rp-ssr { max-width: none; margin: 0; padding: 0; }
+  .rp-screen .rp-report { padding: 0; border: 0; border-radius: 0; background: none; }
+
+  /* typographie de papier, resserrée : la Direction générale tient sur une page (sans la figure
+     prise, comme le rendu serveur) ; les jetons de taille du thème suivent */
+  .rp-report { --tr-text-xs: 7pt; --tr-text-sm: 7.5pt; --tr-text-md: 8.5pt; --tr-text-lg: 10.5pt; --tr-text-xl: 13.5pt; font-size: 8.5pt; line-height: 1.25; }
+  .rp-report .rp-head h1 { margin: 0 0 2pt; font-size: var(--tr-text-xl); }
+  .rp-report .rp-sec h2 { margin: 8pt 0 2pt; font-size: var(--tr-text-lg); }
+  .rp-report .rp-sec h3 { margin: 4pt 0 1pt; font-size: var(--tr-text-md); }
+  .rp-report .rp-head { padding-bottom: 4pt; }
+  .rp-report .rp-meta,
+  .rp-report .rp-note { margin-top: 2pt; }
+  .rp-report .rp-key { padding: 1.5pt 0; }
+  .rp-report .rp-nature { padding: 0 4pt; font-size: 7pt; line-height: 10pt; }
+  .rp-report .rp-journal li { padding: 1.5pt 0; }
+  /* une alerte en deux lignes : titre et repères (gravité, heure, environnement), puis le détail */
+  .rp-report .rp-alerts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6pt; padding: 1.5pt 0 1.5pt 8pt; }
+  .rp-report .rp-alert-d { flex-basis: 100%; }
+  .rp-report .rp-figure figcaption p { margin-top: 2pt; }
+  .rp-report .rp-table th,
+  .rp-report .rp-table td { padding: 3pt 6pt; }
+  /* sources et limites en petit texte, les sources sur trois colonnes */
+  .rp-report .rp-sources,
+  .rp-report .rp-limits { font-size: 7pt; line-height: 1.2; }
+  .rp-report .rp-sources { columns: 3; column-gap: 14pt; }
+  .rp-report .rp-sources li { break-inside: avoid; }
+
+  /* ni barre, ni frise, ni carte, ni sélecteur, ni bouton : tout ce qui entoure le rapport dans la
+     scène s'efface (chargement, bandeau sans l'API compris) ; la figure reste, en image */
+  html:has(.rp-report) .aq-bar,
+  html:has(.rp-report) .aq-timeline,
+  html:has(.rp-report) .aq-map,
+  html:has(.rp-report) .tr-switcher,
+  html:has(.rp-report) button,
+  .rp-actions,
+  .aq-app:has(.rp-report) > :not(.aq-stage),
+  .aq-stage:has(> .rp-screen) > :not(.rp-screen) { display: none !important; }
+  .rp-figure img { max-width: 100%; }
+  /* figure encore en préparation (ou indisponible) : sa phrase seule, sans le cadre 16:9 vide */
+  .rp-figure-slot:not(:has(img)) { display: block; place-items: normal; aspect-ratio: auto; padding: 0; border: 0; background: none; }
+  .rp-figure-slot:not(:has(img)) > .rp-note { margin: 0; }
+  .rp-table-wrap { overflow: visible; }
+
+  /* rien de coupé en deux : rangée, chiffre clé, entrée, alerte, figure ; titres gardés avec la suite */
+  .rp-table tr,
+  .rp-key,
+  .rp-figure,
+  .rp-journal li,
+  .rp-alerts li { break-inside: avoid; }
+  .rp-table thead { display: table-header-group; }
+  .rp-report h1,
+  .rp-report h2,
+  .rp-report h3,
+  .rp-table-h { break-after: avoid; }
+  /* dans la cellule du cadre, Chromium ne tient pas « break-after: avoid » : chaque titre porte une
+     traîne invisible, insécable avec lui, rendue par une marge négative ; il ne reste en bas d'une
+     page que si la place de la traîne (le début de ce qu'il annonce) y reste aussi */
+  .rp-report .rp-sec > h2,
+  .rp-report .rp-sec > h3,
+  .rp-report .rp-table-h { break-inside: avoid; }
+  .rp-report .rp-sec > h2::after,
+  .rp-report .rp-table-h::after { content: ""; display: block; height: 40pt; margin-bottom: -40pt; }
+  .rp-report .rp-sec > h3::after { content: ""; display: block; height: 16pt; margin-bottom: -16pt; }
+  .rp-report .rp-table-h { flex-wrap: wrap; }
+  .rp-report .rp-table-h::after { flex-basis: 100%; }
+  /* codes de tournée et équipes d'un seul tenant (« mar-ord-10 », « Équipe 10 ») */
+  .rp-report [data-table="tournees-collecte"] tbody th,
+  .rp-report [data-table="tournees-collecte"] td { white-space: nowrap; }
+  .rp-report a { color: inherit; text-decoration: none; }
+
+  /* cadre : le <tfoot> du cadre se répète en bas de chaque page et y réserve 14 mm ; le pied de page
+     fixe, que Chromium répète sur chaque page, se pose dans cette place et ne couvre jamais le texte
+     (F19). La dernière page a le même pied. */
+  .rp-page { display: table; width: 100%; border-collapse: collapse; }
+  .rp-page > tbody { display: table-row-group; }
+  .rp-page > tbody > tr { display: table-row; }
+  .rp-page > tbody > tr > td { display: table-cell; }
+  .rp-page > tfoot { display: table-footer-group; }
+  .rp-page-foot { height: 14mm; padding: 0; }
+  .rp-print-footer { display: block; position: fixed; bottom: 0; left: 0; right: 0; font-size: 8pt; line-height: 10pt; color: #56647a; }
+}

@@ -92,120 +92,136 @@ export function ReportView({ report: r, ssr = false, mode = null, slots }: { rep
   const mine = r.journal.some((e) => e.by === VISITOR);
   return (
     <article className="rp-report" data-direction={r.direction}>
-      {slots?.actions && <div className="rp-actions">{slots.actions}</div>}
-      <header className="rp-head">
-        <p className="rp-recipient">Destinataire : {r.recipient}</p>
-        <h1>{r.title}</h1>
-        <p className="rp-period">{r.period.label}</p>
-        <p className="rp-meta">
-          <span>{NON_OFFICIAL_LINE}</span>
-          <span>{r.scene}</span>
-        </p>
-        {ssr && <p className="rp-note">{SSR_DECISIONS}</p>}
-      </header>
-
-      <section className="rp-sec">
-        <h2>Chiffres clés</h2>
-        <dl className="rp-keys">
-          {r.figures.map((f, i) => (
-            <div className="rp-key" key={i}>
-              <dt>{f.href ? <Link href={withMode(f.href, mode)}>{f.label}</Link> : f.label}</dt>
-              <dd>
-                <span className="rp-value">{f.value}</span> <span className="rp-nature">{f.nature}</span>
-              </dd>
-            </div>
-          ))}
-        </dl>
-        {r.notes.map((n) => (
-          <p key={n} className="rp-note">
-            {n}
-          </p>
-        ))}
-      </section>
-
-      <section className="rp-sec">
-        <h2>Décisions du jour</h2>
-        {r.journal.length ? (
-          <ol className="rp-journal">
-            {r.journal.map((e, i) => {
-              const line = (
-                <>
-                  <span className="rp-hour">{e.hour}</span> <span className="rp-op">{e.operation}</span> — <span className="rp-obj">{e.object}</span>{" "}
-                  <span className="rp-by">· {e.by}</span>
-                </>
-              );
-              return (
-                <li key={i} data-env={e.env} data-by={e.by === VISITOR ? "visiteur" : "direction"}>
-                  {e.struck ? <del>{line}</del> : line}
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <p className="rp-empty">{NO_DECISION}</p>
-        )}
-        {!mine && <p className="rp-note">{TAB_ONLY}</p>}
-      </section>
-
-      <section className="rp-sec">
-        <h2>{r.alertsTitle}</h2>
-        {r.alerts.length ? (
-          <ul className="rp-alerts">
-            {r.alerts.map((a) => (
-              <li key={a.id} data-sev={a.severity}>
-                <p className="rp-alert-t">{a.title}</p>
-                <p className="rp-alert-m">
-                  {SEVERITY[a.severity]} · {hourLabel(a.at)} · {ENVS[a.env].title}
+      {/* cadre de l'impression : une table dont le pied (<tfoot>), que Chromium répète en bas de
+          chaque page, réserve la place du pied de page fixe (F19) ; une table CSS ne le répète pas.
+          À l'écran, de simples blocs, sans rôle de tableau. */}
+      <table className="rp-page" role="presentation">
+        <tbody>
+          <tr>
+            <td>
+              {slots?.actions && <div className="rp-actions">{slots.actions}</div>}
+              <header className="rp-head">
+                <p className="rp-recipient">Destinataire : {r.recipient}</p>
+                <h1>{r.title}</h1>
+                <p className="rp-period">{r.period.label}</p>
+                <p className="rp-meta">
+                  <span>{NON_OFFICIAL_LINE}</span>
+                  <span>{r.scene}</span>
                 </p>
-                <p className="rp-alert-d">{a.detail}</p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="rp-empty">{NO_ALERT}</p>
-        )}
-      </section>
+                {ssr && <p className="rp-note">{SSR_DECISIONS}</p>}
+              </header>
 
-      <section className="rp-sec rp-figure">
-        <h2>Figure</h2>
-        <figure>
-          {/* rendu serveur : la note ; rapport vivant : son emplacement (attente, image ou échec) */}
-          <div className="rp-figure-slot">{slots?.figure ?? (ssr && <p className="rp-note">{SSR_FIGURE}</p>)}</div>
-          <figcaption>
-            <p>{slots?.figureCaption ?? r.figure.caption}</p>
-            {r.figure.legend.map((l) => (
-              <p key={l} className="rp-legend">
-                {l}
-              </p>
-            ))}
-          </figcaption>
-        </figure>
-      </section>
+              <section className="rp-sec">
+                <h2>Chiffres clés</h2>
+                <dl className="rp-keys">
+                  {r.figures.map((f, i) => (
+                    <div className="rp-key" key={i}>
+                      <dt>{f.href ? <Link href={withMode(f.href, mode)}>{f.label}</Link> : f.label}</dt>
+                      <dd>
+                        <span className="rp-value">{f.value}</span> <span className="rp-nature">{f.nature}</span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                {r.notes.map((n) => (
+                  <p key={n} className="rp-note">
+                    {n}
+                  </p>
+                ))}
+              </section>
 
-      {r.tables.length > 0 && (
-        <section className="rp-sec">
-          <h2>Tableaux</h2>
-          {r.tables.map((t) => (
-            <Table key={t.slug} t={t} csv={slots?.csv} />
-          ))}
-        </section>
-      )}
+              <section className="rp-sec">
+                <h2>Décisions du jour</h2>
+                {r.journal.length ? (
+                  <ol className="rp-journal">
+                    {r.journal.map((e, i) => {
+                      const line = (
+                        <>
+                          <span className="rp-hour">{e.hour}</span> <span className="rp-op">{e.operation}</span> — <span className="rp-obj">{e.object}</span>{" "}
+                          <span className="rp-by">· {e.by}</span>
+                        </>
+                      );
+                      return (
+                        <li key={i} data-env={e.env} data-by={e.by === VISITOR ? "visiteur" : "direction"}>
+                          {e.struck ? <del>{line}</del> : line}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                ) : (
+                  <p className="rp-empty">{NO_DECISION}</p>
+                )}
+                {!mine && <p className="rp-note">{TAB_ONLY}</p>}
+              </section>
 
-      <section className="rp-sec">
-        <h2>Sources et limites</h2>
-        <h3>Sources</h3>
-        <ul className="rp-sources">
-          {r.sources.map((s) => (
-            <li key={s}>{s}</li>
-          ))}
-        </ul>
-        <h3>Limites</h3>
-        <ul className="rp-limits">
-          {r.limits.map((l) => (
-            <li key={l}>{l}</li>
-          ))}
-        </ul>
-      </section>
+              <section className="rp-sec">
+                <h2>{r.alertsTitle}</h2>
+                {r.alerts.length ? (
+                  <ul className="rp-alerts">
+                    {r.alerts.map((a) => (
+                      <li key={a.id} data-sev={a.severity}>
+                        <p className="rp-alert-t">{a.title}</p>
+                        <p className="rp-alert-m">
+                          {SEVERITY[a.severity]} · {hourLabel(a.at)} · {ENVS[a.env].title}
+                        </p>
+                        <p className="rp-alert-d">{a.detail}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="rp-empty">{NO_ALERT}</p>
+                )}
+              </section>
+
+              <section className="rp-sec rp-figure">
+                <h2>Figure</h2>
+                <figure>
+                  {/* rendu serveur : la note ; rapport vivant : son emplacement (attente, image ou échec) */}
+                  <div className="rp-figure-slot">{slots?.figure ?? (ssr && <p className="rp-note">{SSR_FIGURE}</p>)}</div>
+                  <figcaption>
+                    <p>{slots?.figureCaption ?? r.figure.caption}</p>
+                    {r.figure.legend.map((l) => (
+                      <p key={l} className="rp-legend">
+                        {l}
+                      </p>
+                    ))}
+                  </figcaption>
+                </figure>
+              </section>
+
+              {r.tables.length > 0 && (
+                <section className="rp-sec">
+                  <h2>Tableaux</h2>
+                  {r.tables.map((t) => (
+                    <Table key={t.slug} t={t} csv={slots?.csv} />
+                  ))}
+                </section>
+              )}
+
+              <section className="rp-sec">
+                <h2>Sources et limites</h2>
+                <h3>Sources</h3>
+                <ul className="rp-sources">
+                  {r.sources.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+                <h3>Limites</h3>
+                <ul className="rp-limits">
+                  {r.limits.map((l) => (
+                    <li key={l}>{l}</li>
+                  ))}
+                </ul>
+              </section>
+            </td>
+          </tr>
+        </tbody>
+        <tfoot aria-hidden="true">
+          <tr>
+            <td className="rp-page-foot" />
+          </tr>
+        </tfoot>
+      </table>
 
       <div className="rp-print-footer" aria-hidden="true">
         {NON_OFFICIAL_LINE} · {r.period.label}
