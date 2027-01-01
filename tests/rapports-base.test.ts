@@ -5,7 +5,7 @@ import type { FlushPlan } from "../src/lib/aqueduc/rincagePlan";
 import { csvHead, csvName, csvText, type CsvTable } from "../src/lib/rapports/csv";
 import { DIRECTION_IDS, DIRECTIONS, directionOfEnv, isDirectionId, reportHref, withMode } from "../src/lib/rapports/directions";
 import { cellText, dateLong, fileStamp, NON_OFFICIAL_LINE, periodOf, reportTitle, UPDATE_AFTER_MS, updateOffer } from "../src/lib/rapports/format";
-import { journal } from "../src/lib/rapports/journal";
+import { journal, laterDecisions, laterDecisionsNote } from "../src/lib/rapports/journal";
 import { atHour, type EnvAction } from "../src/lib/territoire/day";
 import { ENV_IDS } from "../src/lib/territoire/envs";
 
@@ -205,6 +205,39 @@ test("portée : Zonage n'a aucune décision, Collecte garde seulement ses retour
     journal(T0, actions, ALL).map((e) => e.hour),
     ["9 h 00", "11 h 00", "11 h 10"],
   );
+});
+
+test("R21 : décisions du visiteur plus tard dans la journée simulée que t0, comptées à part", () => {
+  const t0 = at("10:05");
+  // aucune plus tard : pas de phrase
+  assert.equal(laterDecisions(t0, [{ at: at("09:00"), kind: "ban", zones: ["A"] }], ALL), 0);
+  assert.equal(laterDecisionsNote(0, t0), null);
+  // une : l'isolation du scénario guidé, jouée en avance sur l'horloge
+  const one: EnvAction[] = [{ at: at("14:20"), kind: "isolate" }];
+  assert.equal(laterDecisions(t0, one, ALL), 1);
+  assert.equal(
+    laterDecisionsNote(1, t0),
+    "1 décision prise plus tard dans la journée simulée n'est pas comptée à 10 h 05 : avancez l'heure dans la frise puis « Mettre à jour ».",
+  );
+  // deux, et la décision par défaut de la direction (10:00, avant t0 ou après) n'en est pas une
+  const two: EnvAction[] = [...one, { at: at("15:00"), kind: "ban", zones: ["B"] }];
+  assert.equal(laterDecisions(t0, two, ALL), 2);
+  assert.equal(laterDecisions(at("09:00"), two, ALL), 2);
+  assert.equal(
+    laterDecisionsNote(2, t0),
+    "2 décisions prises plus tard dans la journée simulée ne sont pas comptées à 10 h 05 : avancez l'heure dans la frise puis « Mettre à jour ».",
+  );
+  // une décision d'un autre jour n'est pas comptée (le lendemain, ni la veille)
+  const nextDay = atHour(D + 36 * 3_600_000, "09:00");
+  const eve = atHour(D - 3_600_000, "23:30");
+  assert.equal(laterDecisions(t0, [{ at: nextDay, kind: "isolate" }, { at: eve, kind: "ban", zones: ["A"] }], ALL), 0);
+  // hors du champ du rapport : rien à compter
+  assert.equal(laterDecisions(t0, two, ["zonage", "evaluation"]), 0);
+  assert.equal(laterDecisions(t0, two, ["aqueduc"]), 1);
+  // déjà au journal à t0 : pas « plus tard »
+  assert.equal(laterDecisions(at("14:20"), one, ALL), 0);
+  // une annulation sans rinçage à annuler ne change rien et n'est pas comptée
+  assert.equal(laterDecisions(t0, [{ at: at("11:00"), kind: "rincage-annule" }], ALL), 0);
 });
 
 // ---------------------------------------------------------------- CSV

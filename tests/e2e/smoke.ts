@@ -1067,6 +1067,60 @@ async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
   await nctx.close();
 }
 
+/**
+ * Décisions jouées en avance sur l'horloge (`ONLY=rapportsLater`, R21), en classique : l'horloge à
+ * 12:00, le scénario guidé isole le bris à son heure (après 14:00), puis « Explorer librement » rend
+ * l'horloge à 12:00. Le rapport des Travaux publics ne compte pas l'isolation et le dit ; l'heure
+ * avancée à 15:00 puis « Mettre à jour » la font entrer au journal, et la phrase s'en va. Aménagement
+ * et urbanisme (hors de son champ) ne la mentionne pas.
+ */
+async function rapportsLater(b: Browser) {
+  console.log("\n== décisions prises plus tard dans la journée simulée (scénario guidé en avance, R21)");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}${AQ}?mode=classic`);
+  await p.waitForFunction(() => (window as any).__aqueduc, null, { timeout: 45_000 });
+  await pin(p);
+  const { resumeAt } = await toIsolation(p);
+  check("scénario : vannes fermées depuis la fiche", await closeBreakValves(p, "classic"));
+  await leaveScenario(p, resumeAt);
+  const isolatedAt = await p.evaluate(() => {
+    const acts = (window as any).__territoire.store.getState().actions as { at: number; kind: string }[];
+    return acts.find((a) => a.kind === "isolate")?.at ?? null;
+  });
+  check("isolation gardée, plus tard que l'horloge rendue", isolatedAt !== null && isolatedAt > resumeAt, `isolation ${isolatedAt ? localTime(isolatedAt) : "absente"}, horloge ${localTime(resumeAt)}`);
+
+  await openReportLive(p, "travaux-publics", "classic");
+  const later = p.locator(".rp-screen .rp-later");
+  await later.waitFor({ timeout: 5_000 }).catch(() => {});
+  const sentence = (await later.count()) ? (await later.innerText()).trim() : "";
+  const t0 = await p.evaluate(() => (window as any).__rapports.state().t0 as number);
+  check(
+    "Travaux publics à l'heure rendue : « 1 décision prise plus tard dans la journée simulée n'est pas comptée à <heure> : … « Mettre à jour ». », l'isolation absente du journal",
+    sentence === `1 décision prise plus tard dans la journée simulée n'est pas comptée à ${hourLabel(t0)} : avancez l'heure dans la frise puis « Mettre à jour ».` && !(await liveJournal(p)).some((e) => e.includes("Tronçon isolé")),
+    sentence || "phrase absente",
+  );
+  check("« Imprimer / PDF » toujours là (un conseil, pas un blocage)", (await p.locator(".rp-screen .rp-actions button", { hasText: "Imprimer / PDF" }).count()) === 1);
+
+  // l'heure avancée après l'isolation, puis « Mettre à jour » : l'isolation entre au journal, la phrase s'en va
+  await setClock(p, atHour(SCENARIO_DAY, "15:00"));
+  const update = p.locator(".rp-screen .rp-actions button", { hasText: /^Mettre à jour/ });
+  await update.click({ timeout: 5_000 }).catch(() => {});
+  await p.locator(".rp-screen .rp-journal li", { hasText: "Tronçon isolé (vannes fermées)" }).waitFor({ timeout: 5_000 }).catch(() => {});
+  check(
+    "15:00, « Mettre à jour » : « Tronçon isolé (vannes fermées) » au journal, plus de phrase",
+    (await liveJournal(p)).some((e) => e.includes("Tronçon isolé (vannes fermées)") && e.includes("vous, pendant la visite")) && (await later.count()) === 0,
+    JSON.stringify(await liveJournal(p)),
+  );
+  // hors du champ du rapport : rien à signaler, même à l'heure rendue
+  await setClock(p, resumeAt);
+  await openReportLive(p, "amenagement", "classic");
+  check("Aménagement et urbanisme (hors du champ) : pas de phrase", (await p.locator(".rp-screen .rp-later").count()) === 0 && (await p.locator(".rp-screen .rp-journal, .rp-screen .rp-empty").count()) > 0);
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
 /** Nombre de pages et `/MediaBox` de chaque page d'un PDF (Chromium : dictionnaires de page en clair). */
 function pdfPages(pdf: Buffer) {
   const s = pdf.toString("latin1");
@@ -5276,6 +5330,7 @@ try {
   await step(rapportsLive, b, "classic");
   await step(rapportsFigure, b, "hic");
   await step(rapportsFigure, b, "classic");
+  await step(rapportsLater, b);
   await step(rapportsPrint, b, "hic");
   await step(rapportsPrint, b, "classic");
   await step(routes);

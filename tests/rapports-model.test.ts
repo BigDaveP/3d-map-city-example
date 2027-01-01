@@ -376,6 +376,17 @@ test("buildReport Travaux publics à 15 h : incident, secteurs, tournées avec l
   );
 });
 
+test("R21 : le rapport compte les décisions du visiteur prises plus tard que t0 dans sa journée, dans son champ", () => {
+  const actions: EnvAction[] = [{ at: at("14:20"), kind: "isolate" }];
+  const tp = buildReport(input("travaux-publics", { t0: at("12:00"), actions }));
+  assert.equal(tp.laterDecisions, 1);
+  assert.ok(!tp.journal.some((e) => e.by === "vous, pendant la visite"));
+  assert.equal(buildReport(input("direction-generale", { t0: at("12:00"), actions })).laterDecisions, 1);
+  assert.equal(buildReport(input("amenagement", { t0: at("12:00"), actions })).laterDecisions, 0);
+  assert.equal(buildReport(input("travaux-publics", { t0: at("14:30"), actions })).laterDecisions, 0);
+  assert.equal(buildReport(input("travaux-publics", { t0: at("12:00") })).laterDecisions, 0);
+});
+
 test("travauxPublics : un rinçage planifié puis annulé n'est plus « planifié » (Review Focus 2)", () => {
   const p = (start: string, end: string): FlushPlan => ({
     sectorId: "centre-ville",

@@ -5,7 +5,7 @@
  */
 import { CITY } from "../aqueduc/city";
 import type { FlushPlan } from "../aqueduc/rincagePlan";
-import { actionsUpTo, dayStartOf, hourLabel, type EnvAction, type ZoneId } from "../territoire/day";
+import { actionsUpTo, dayEndOf, dayStartOf, hourLabel, type EnvAction, type ZoneId } from "../territoire/day";
 import type { EnvId } from "../territoire/envs";
 import { banDecisions, ZONES } from "../territoire/neige";
 
@@ -105,4 +105,25 @@ export function journal(t0: number, actions: readonly EnvAction[], scope: readon
 
   // tri stable : à la même heure, la direction avant le visiteur
   return out.filter((e) => scope.includes(e.env)).sort((a, b) => a.at - b.at);
+}
+
+/**
+ * Décisions du visiteur prises plus tard que t0 dans la même journée simulée, dans le champ `scope`
+ * (R21) : un scénario guidé joué en avance sur l'horloge, qui la rend à l'heure quittée. Le journal
+ * à t0 ne les compte pas ; elles y entreraient en avançant l'heure. Comptées comme le journal de la
+ * fin de la journée les écrirait : une annulation sans rinçage à annuler n'en est pas une, la
+ * décision par défaut de la direction non plus, ni une action d'un autre jour.
+ */
+export function laterDecisions(t0: number, actions: readonly EnvAction[], scope: readonly EnvId[]): number {
+  return journal(dayEndOf(t0) - 1, actions, scope).filter((e) => e.by === VISITOR && e.at > t0).length;
+}
+
+/**
+ * Phrase des décisions plus tard dans la journée (R21), au rapport vivant ; null quand il n'y en a
+ * aucune. Un conseil, jamais un blocage.
+ */
+export function laterDecisionsNote(n: number, t0: number): string | null {
+  if (n <= 0) return null;
+  const what = n > 1 ? `${n} décisions prises plus tard dans la journée simulée ne sont pas comptées` : "1 décision prise plus tard dans la journée simulée n'est pas comptée";
+  return `${what} à ${hourLabel(t0)} : avancez l'heure dans la frise puis « Mettre à jour ».`;
 }

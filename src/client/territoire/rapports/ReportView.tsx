@@ -11,6 +11,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { withMode } from "@/lib/rapports/directions";
 import { cellText, NON_OFFICIAL_LINE } from "@/lib/rapports/format";
+import { laterDecisionsNote } from "@/lib/rapports/journal";
 import { SEVERITY } from "@/lib/rapports/labels";
 import type { Report, ReportTable } from "@/lib/rapports/model";
 import { hourLabel } from "@/lib/territoire/day";
@@ -90,6 +91,8 @@ function Table({ t, csv }: { t: ReportTable; csv?: ReportSlots["csv"] }) {
  */
 export function ReportView({ report: r, ssr = false, mode = null, slots }: { report: Report; ssr?: boolean; mode?: Mode | null; slots?: ReportSlots }) {
   const mine = r.journal.some((e) => e.by === VISITOR);
+  // décisions jouées plus tard que t0 (scénario guidé en avance sur l'horloge, R21) : rapport vivant seul
+  const later = ssr ? null : laterDecisionsNote(r.laterDecisions, r.period.end);
   return (
     <article className="rp-report" data-direction={r.direction}>
       {/* cadre de l'impression : une table dont le pied (<tfoot>), que Chromium répète en bas de
@@ -151,6 +154,7 @@ export function ReportView({ report: r, ssr = false, mode = null, slots }: { rep
                 ) : (
                   <p className="rp-empty">{NO_DECISION}</p>
                 )}
+                {later && <p className="rp-note rp-later">{later}</p>}
                 {!mine && <p className="rp-note">{TAB_ONLY}</p>}
               </section>
 

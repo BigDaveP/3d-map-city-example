@@ -35,7 +35,7 @@ import type { AqueducReportData } from "./aqueduc";
 import type { CsvTable } from "./csv";
 import { DIRECTIONS, directionOfEnv, type DirectionId } from "./directions";
 import { dec1, int, pct1, periodOf, plural, reportTitle, type Nature } from "./format";
-import { journal, type JournalEntry } from "./journal";
+import { journal, laterDecisions, type JournalEntry } from "./journal";
 import { alertLegend, alertPlaces, quartierLabels, type FigureLabel } from "./labels";
 import type { AmenagementSeed, EvaluationSeed } from "./quartiers";
 
@@ -89,6 +89,8 @@ export interface Report {
   figures: KeyFigure[];
   notes: string[];
   journal: JournalEntry[];
+  /** décisions du visiteur plus tard que t0 dans la journée, dans le champ du rapport, non comptées (R21) */
+  laterDecisions: number;
   alertsTitle: string;
   alerts: Alert[];
   figure: {
@@ -475,6 +477,7 @@ export function buildReport(input: ReportInput): Report {
     figures: part.figures,
     notes: part.notes,
     journal: journal(t0, actions, d.envs),
+    laterDecisions: laterDecisions(t0, actions, d.envs),
     alertsTitle: `Alertes ouvertes à ${hourLabel(t0)}`,
     alerts,
     figure: { ...part.figure, t0, incidentActive: incidentActive(aqueducData(input.aqueduc), t0) },
