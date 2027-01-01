@@ -1,8 +1,9 @@
 /**
  * Textes de date et de période des rapports (spec 5.2) : date longue, titre, ligne de période, offre
- * de mise à jour, horodatage des fichiers, nature des chiffres. Comme l'accueil (`home.ts`), les textes
- * ne dépendent que de chiffres (pas des noms de jours ou de mois d'Intl), lus par `localFields` de
- * day.ts : serveur et navigateur écrivent la même chose. Module pur, sans React ni navigateur.
+ * de mise à jour, horodatage des fichiers, nature des chiffres, nombres à la française. Comme
+ * l'accueil (`home.ts`), les dates ne dépendent que de chiffres (pas des noms de jours ou de mois
+ * d'Intl), lus par `localFields` de day.ts : serveur et navigateur écrivent la même chose. Module pur,
+ * sans React ni navigateur.
  */
 import { dayStartOf, hourLabel, localFields, weekdayOf } from "../territoire/day";
 
@@ -55,3 +56,18 @@ export function fileStamp(t0: number): string {
   const { y, mo, d, h, mi } = localFields(t0);
   return `${y}-${pad2(mo)}-${pad2(d)}-${pad2(h)}${pad2(mi)}`;
 }
+
+const nf0 = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat("fr-CA", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** « 4 512 » : entier à la française (espace des milliers). */
+export const int = (n: number): string => nf0.format(Math.round(n));
+
+/** « 3,2 » : un chiffre après la virgule. */
+export const dec1 = (n: number): string => nf1.format(n);
+
+/** « 14,2 % » d'une part (0..1). */
+export const pct1 = (share: number): string => `${dec1(share * 100)} %`;
+
+/** « 1 zone », « 2 zones » (0 au singulier, comme en français). */
+export const plural = (n: number, one: string, many: string): string => `${int(n)} ${n > 1 ? many : one}`;

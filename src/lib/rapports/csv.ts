@@ -9,7 +9,7 @@ import { fileStamp, hhmm } from "./format";
 export interface CsvTable {
   /** identifiant du tableau dans le nom du fichier (`secteurs-aqueduc`, `quartiers`…) */
   slug: string;
-  columns: { label: string; kind: "text" | "int" | "dec1" | "money" | "hour" }[];
+  columns: { label: string; kind: "text" | "int" | "dec1" | "dec2" | "money" | "hour" }[];
   /** une valeur par colonne ; `hour` : un instant (ms) ; null : « — » */
   rows: (string | number | null)[][];
 }
@@ -30,6 +30,8 @@ function cell(v: string | number | null | undefined, kind: CsvTable["columns"][n
       return String(Math.round(v));
     case "dec1":
       return v.toFixed(1);
+    case "dec2":
+      return v.toFixed(2);
     case "money":
       return String(Math.round(v * 100) / 100);
     case "hour":
