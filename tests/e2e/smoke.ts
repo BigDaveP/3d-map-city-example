@@ -48,6 +48,7 @@ import { NON_OFFICIAL } from "../../src/lib/territoire/about";
 import { atHour, dayStartOf, hourLabel } from "../../src/lib/territoire/day";
 import { parseCityPage } from "../../src/lib/territoire/meteo";
 import { BASEMAP_HOST, basemapOnly } from "./console";
+import { boxOverlaps, cutLines, cutText } from "./labels";
 import { figurePages, footerClear, pdfPages, pdfTexts, POPPLER } from "./pdf";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -992,6 +993,68 @@ async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
     const offLine = await hits(40);
     check("le contour du secteur (ev-sector) est dans l'image", on >= 0.2 && offLine <= 0.05, `${Math.round(on * 100)} % des points du contour, ${Math.round(offLine * 100)} % à 40 px`);
   }
+
+  // R24 : bris isolé et rinçage planifié dans le même secteur (Centre-ville) : 4 lignes, aucune
+  // coupée. HTML-in-Canvas : les surfaces posées (prise retenue) ne débordent pas (ellipse CSS) ;
+  // les deux modes : chaque ligne mesurée comme la figure l'écrit tient dans sa boîte (`cutLines`).
+  // Seul un titre trop long peut finir par « … » (limite dite dans « À propos ») : ligne NOTE
+  console.log(`\n== figure des Travaux publics (${mode}) : bris isolé et rinçage planifié au Centre-ville (R24)`);
+  await p.goto(`${BASE}${AQ}?mode=${mode}`);
+  await p.waitForFunction((m) => (window as any).__territoire?.rincage && (m === "classic" || (window as any).__hicMap?.layer), mode, { timeout: 45_000 });
+  await pin(p, at);
+  await p.getByRole("button", { name: "Lancer le scénario de bris" }).click();
+  await p.locator("[data-testid=story]").waitFor({ timeout: 5_000 }).catch(() => {});
+  await p.getByRole("button", { name: "Étape suivante", exact: true }).click();
+  await p.waitForTimeout(1800);
+  await p.evaluate(() => new Promise((r) => ((window as any).__aqueduc.map.loaded() && !(window as any).__aqueduc.map.isMoving() ? r(null) : (window as any).__aqueduc.map.once("idle", r))));
+  await closeBreakValves(p, mode);
+  const closed = await p.waitForFunction(() => (window as any).__aqueduc.store.getState().scenario.valvesClosed, null, { timeout: 12_000 }).then(() => true, () => false);
+  await p.getByRole("button", { name: "Explorer librement" }).click({ timeout: 5_000 }).catch(() => {});
+  const planned = await planFlush(p, atHour(SCENARIO_DAY, "14:50"));
+  check("bris isolé (vannes fermées) et rinçage du Centre-ville planifié à 14:50", closed && planned?.plan.sectorName === "Centre-ville", `vannes fermées : ${closed} ; ${planned ? `${planned.plan.sectorName} à ${localTime(planned.at)}` : "aucun plan"}`);
+  await pin(p, at);
+  await openReportIndex(p);
+  await p.evaluate(() => (window as any).__rapports.hold(true));
+  await openReportLive(p, "travaux-publics", mode);
+  if (mode === "hic") {
+    const posedR24 = await p
+      .waitForFunction(() => (window as any).__rapports.figure().status === "preparing" && document.querySelectorAll('[data-panel^="rp:"]').length === 10, null, { timeout: 12_000 })
+      .then(() => true)
+      .catch(() => false);
+    const dom = await p.evaluate(() => {
+      const panels = [...document.querySelectorAll<HTMLElement>('[data-panel^="rp:"]')];
+      const cv = panels.find((e) => e.dataset.panel === "rp:secteur:centre-ville");
+      return {
+        // lignes après le titre qui débordent (le titre : limite, compté à part)
+        cut: panels.flatMap((e) => [...e.children].slice(1).filter((c) => c.scrollWidth > c.clientWidth).map((c) => `${e.dataset.panel} : ${c.textContent}`)),
+        titles: panels.flatMap((e) => [...e.children].slice(0, 1).filter((c) => c.scrollWidth > c.clientWidth).map((c) => `${e.dataset.panel} : ${c.textContent}`)),
+        cv: cv ? { lines: [...cv.children].map((c) => c.textContent ?? ""), h: cv.offsetHeight, overflow: cv.scrollHeight > cv.clientHeight } : null,
+      };
+    });
+    check(
+      "surfaces posées : Centre-ville en 4 lignes dans 68 px, aucune ligne après le titre coupée (scrollWidth ≤ clientWidth)",
+      posedR24 && dom.cut.length === 0 && dom.cv?.lines.length === 4 && dom.cv.h === 68 && !dom.cv.overflow && !dom.titles.some((t) => t.startsWith("rp:secteur:centre-ville ")),
+      `${JSON.stringify(dom.cv)} ; coupées : ${JSON.stringify(dom.cut)}`,
+    );
+    if (dom.titles.length) console.log(`NOTE   titre(s) trop long(s) pour la surface, finis par « … » (limite dite dans « À propos ») : ${dom.titles.join(" ; ")}`);
+  }
+  await p.evaluate(() => (window as any).__rapports.hold(false));
+  const r24 = await figureReady(p, "Travaux publics, bris isolé et rinçage planifié", mode);
+  const cvLabel = r24.labels?.find((l) => l.key === "secteur:centre-ville");
+  check(
+    "étiquette du Centre-ville : 4 lignes, « 6 adresses touchées (simulé) » puis « rinçage planifié », boîte de 68 px",
+    cvLabel?.lines.length === 4 && cvLabel.lines[2] === "6 adresses touchées (simulé)" && cvLabel.lines[3] === "rinçage planifié" && cvLabel.box[3] === 68,
+    JSON.stringify(cvLabel),
+  );
+  const cut = await cutLines(p, r24.labels ?? []);
+  const over = boxOverlaps(r24.labels ?? []);
+  check(
+    "10 étiquettes : aucune ligne du Centre-ville ni aucune ligne après un titre ne finit par « … » (chacune mesurée dans sa boîte de 170 px)",
+    (r24.labels?.length ?? 0) === 10 && !cut.some((c) => c.line > 0 || c.key === "secteur:centre-ville"),
+    `${r24.labels?.length ?? 0} étiquettes, ${r24.missing ?? 0} absente(s), chevauchements : ${over.length ? over.join(", ") : "aucun"} ; coupées : ${JSON.stringify(cut.map(cutText))}`,
+  );
+  const titles = cut.filter((c) => c.line === 0);
+  if (titles.length) console.log(`NOTE   titre(s) trop long(s) pour la boîte, finis par « … » (limite dite dans « À propos ») : ${titles.map(cutText).join(" ; ")}`);
 
   // échecs (Review Focus 4) : délai dépassé, puis la figure suivante (F15)
   console.log(`\n== figure des rapports (${mode}) : échecs`);
