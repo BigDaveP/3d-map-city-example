@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { DATA_BUDGETS_GZIP } from "../src/lib/territoire/budgets";
 import { decodeNetwork, type RawNetwork } from "../src/lib/aqueduc/network";
 import type { RawRincage } from "../src/lib/aqueduc/rincageData";
 import { addressLabel, formatMatricule, streetLabel, titleCase, unitAt, type EvaluationData, type SearchIndex } from "../src/lib/evaluation/data";
+import { refFiles } from "../next.config";
 import { refDataUrl } from "../src/lib/territoire/refDataUrl";
 import { pointInPolygon } from "../src/lib/territoire/geo";
 import { zoneIndex, zoneRings, zonesGeoJSON, type ZonageData } from "../src/lib/zonage/data";
@@ -237,4 +239,33 @@ test("lecteurs serveur : mêmes données que les fichiers", () => {
   assert.equal(u.n, unites.n);
   assert.equal(r.addr.length, recherche.addr.length);
   assert.equal(getEvaluationData(), getEvaluationData());
+});
+
+/** Modules de src/ qu'importe `file`, transitivement (import, import type, export … from). */
+function srcClosure(file: string, seen = new Set<string>()): Set<string> {
+  if (seen.has(file)) return seen;
+  seen.add(file);
+  const text = readFileSync(file, "utf8");
+  for (const [, spec] of text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^"';]*?from\s*"([^"]+)"/g)) {
+    let base: string;
+    if (spec.startsWith("@/")) base = `src/${spec.slice(2)}`;
+    else if (spec.startsWith(".")) base = path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
+    else continue;
+    const hit = [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`].find((f) => existsSync(f));
+    assert.ok(hit, `${file} importe ${spec}, introuvable`);
+    srcClosure(hit, seen);
+  }
+  return seen;
+}
+
+test("version des données de référence : couvre chaque module de src/ qu'importe la route du rinçage", () => {
+  const route = "src/app/api/aqueduc/rincage/route.ts";
+  const closure = [...srcClosure(route)];
+  // la fermeture comprend bien le calcul (réseau, modèle, campagnes) et le lecteur serveur
+  for (const f of ["src/lib/aqueduc/city.ts", "src/lib/aqueduc/graph.ts", "src/lib/aqueduc/network.ts", "src/lib/aqueduc/sim.ts", "src/lib/aqueduc/rincage.ts", "src/lib/aqueduc/rincageData.ts", "src/server/aqueduc.ts"])
+    assert.ok(closure.includes(f), `${f} hors de la fermeture`);
+  const manquants = closure.filter((f) => !refFiles.includes(f));
+  assert.deepEqual(manquants, [], "modules de la route hors de l'empreinte REF_DATA_VERSION");
+  // et les données qu'il lit
+  for (const f of ["data/aqueduc/rincage.json", "data/aqueduc/trois-rivieres.json"]) assert.ok(refFiles.includes(f), f);
 });

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import type { NextConfig } from "next";
 
 /** Empreinte des données de la collecte, dans l'adresse de leurs requêtes (voir src/lib/collecte/dataUrl.ts). */
@@ -11,19 +11,22 @@ const collecteVersion = createHash("sha1")
 /**
  * Empreinte des données de référence (zonage, rôle, recherche, rinçage), dans l'adresse de leurs
  * requêtes (voir src/lib/territoire/refDataUrl.ts) : chaque *.json de data/zonage et data/evaluation,
- * les vannes et poteaux (data/aqueduc/rincage.json), le réseau dont ils dépendent, et le module qui
- * calcule la réponse du rinçage (src/lib/aqueduc/rincage.ts, quand il existe).
+ * les vannes et poteaux (data/aqueduc/rincage.json), le réseau dont ils dépendent, et tout le code qui
+ * calcule la réponse du rinçage : chaque module de src/lib/aqueduc, le lecteur serveur et la route
+ * (tests/reference-data.test.ts vérifie que les modules qu'importe la route y sont tous).
  */
-const refFiles = [
-  ...["data/zonage", "data/evaluation"].flatMap((d) =>
-    readdirSync(d)
-      .filter((f) => f.endsWith(".json"))
-      .sort()
-      .map((f) => `${d}/${f}`),
-  ),
+const listFiles = (d: string, ext: string) =>
+  readdirSync(d)
+    .filter((f) => f.endsWith(ext))
+    .sort()
+    .map((f) => `${d}/${f}`);
+export const refFiles = [
+  ...["data/zonage", "data/evaluation"].flatMap((d) => listFiles(d, ".json")),
   "data/aqueduc/rincage.json",
   "data/aqueduc/trois-rivieres.json",
-  ...["src/lib/aqueduc/rincage.ts"].filter((f) => existsSync(f)),
+  ...listFiles("src/lib/aqueduc", ".ts"),
+  "src/server/aqueduc.ts",
+  "src/app/api/aqueduc/rincage/route.ts",
 ];
 const refVersion = createHash("sha1")
   .update(refFiles.map((f) => `${f}\n${readFileSync(f, "utf8")}`).join("\n"))
