@@ -18,6 +18,12 @@ export const NON_OFFICIAL =
 
 export const ZONES_ATTRIBUTION = "Zones de stationnement de nuit : Ville de Trois-Rivières, Données Québec, CC-BY 4.0";
 export const BASEMAP_ATTRIBUTION = "Fond de carte : OpenFreeMap / OpenMapTiles / OpenStreetMap";
+/**
+ * Crédit du fond de carte sous l'image d'une figure de rapport (écran et impression) : l'image est
+ * prise dans le canvas, sans le contrôle d'attribution de la carte (du DOM), dont elle reprend les
+ * mentions.
+ */
+export const FIGURE_BASEMAP_CREDIT = "Fond de carte : OpenFreeMap, © OpenMapTiles, © OpenStreetMap et ses contributeurs";
 
 /** Zonage de la Ville (Zonage, résumé sans JavaScript, « À propos »). */
 export const ZONAGE_ATTRIBUTION = "Zonage : Ville de Trois-Rivières, Données Québec, CC-BY 4.0";

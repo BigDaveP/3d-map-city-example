@@ -861,6 +861,9 @@ async function figureReady(p: Page, label: string, mode: "hic" | "classic", time
   if (f.status !== "ready") return f;
   const caption = (await p.locator(".rp-screen .rp-figure figcaption p").first().innerText()).trim();
   check(`${label} : légende avec « ${suffix} », texte de l'image (alt)`, caption === f.caption && caption.includes(` ${suffix}`) && (await p.locator(".rp-screen .rp-figure-slot img").getAttribute("alt")) === caption, caption);
+  // m7 : le crédit du fond de carte, sous l'image (le contrôle d'attribution de la carte n'est pas dans l'image)
+  const credit = await p.locator(".rp-screen .rp-figure figcaption .rp-credit").allInnerTexts();
+  check(`${label} : crédit du fond de carte sous l'image (© OpenStreetMap)`, credit.length === 1 && credit[0].trim() === "Fond de carte : OpenFreeMap, © OpenMapTiles, © OpenStreetMap et ses contributeurs", JSON.stringify(credit));
   // une étiquette sans place libre n'est jamais cachée sous une autre : retirée, comptée et nommée (R14)
   const unplaced = f.unplaced ?? [];
   const n = unplaced.length;
@@ -1603,6 +1606,8 @@ async function printChecks(b: Browser, mode: "hic" | "classic", dir: string) {
       images === 1 && titles.length === 3 && titles.every((t) => all.includes(t.trim())) && !all.includes("Imprimer / PDF") && !/\bCSV\b/.test(all),
       `${images} image(s) 1600 × 900, tableaux ${JSON.stringify(titles)}`,
     );
+    // m7 : l'image n'a pas le contrôle d'attribution de la carte ; son crédit est imprimé dans sa légende
+    check("PDF : crédit du fond de carte sous la figure (OpenFreeMap, © OpenMapTiles, © OpenStreetMap)", /Fond de carte : OpenFreeMap, © OpenMapTiles, © OpenStreetMap/.test(all.replace(/\s+/g, " ")));
   }
 
   // Évaluation et finances, au corps d'impression ordinaire (m3) : le pied à l'abri sur chaque page

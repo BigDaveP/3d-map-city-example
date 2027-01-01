@@ -1,9 +1,11 @@
 /** Figure des rapports : raison d'un échec, échéance des inscriptions, boîte redessinée sur l'image (mode classique). */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { describe, it } from "node:test";
 import { fitText, drawLabels, lineMax, UI_FONT, type LabelCanvas } from "../src/client/territoire/rapports/drawLabels";
 import { figureCaption, figureOutcome, FIGURE_TIMEOUT_MS, labelDeadline } from "../src/client/territoire/rapports/figure";
 import { LABEL_W, labelHeight } from "../src/lib/rapports/labels";
+import { FIGURE_BASEMAP_CREDIT } from "../src/lib/territoire/about";
 
 describe("figureOutcome", () => {
   const ok = { webgl2: true, map: true, lost: false, elapsedMs: 9_999, dataFailed: false, timeoutMs: FIGURE_TIMEOUT_MS };
@@ -127,4 +129,36 @@ describe("drawLabels", () => {
     assert.ok(ys[3] < 2 * (tall[1] + tall[3]), String(ys[3]));
   });
   it("fitText garde une ligne qui tient", () => assert.equal(fitText("Normal", 100, (s) => s.length * 7), "Normal"));
+});
+
+describe("crédit du fond de carte de la figure", () => {
+  it("OpenFreeMap, OpenMapTiles et © OpenStreetMap, comme le contrôle d'attribution de la carte vivante", () => {
+    assert.match(FIGURE_BASEMAP_CREDIT, /^Fond de carte : OpenFreeMap.*© OpenMapTiles.*© OpenStreetMap/);
+  });
+  it("sous l'image prise (légende : écran et impression), jamais sans image", () => {
+    const render = (slots: string) =>
+      execFileSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          "--input-type=module",
+          "-e",
+          `
+          import { createElement } from "react";
+          import { renderToStaticMarkup } from "react-dom/server";
+          import { ReportView } from "./src/client/territoire/rapports/ReportView.tsx";
+          import { buildReport } from "./src/lib/rapports/model.ts";
+          import { DEMO_RATES } from "./src/lib/evaluation/aggregate.ts";
+          const report = buildReport({ direction: "direction-generale", t0: Date.UTC(2026, 10, 24, 13), actions: [], forecast: null, resume: null, aqueduc: null, seed: { zonePoints: { A: [-72.6, 46.3], B: [-72.55, 46.35], C: [-72.5, 46.4] }, amenagement: null, evaluation: null }, rates: DEMO_RATES, sector: null, mode: "classic" });
+          process.stdout.write(renderToStaticMarkup(createElement(ReportView, { report, slots: ${slots} })));
+        `,
+        ],
+        { encoding: "utf8" },
+      );
+    const credit = `<p class="rp-credit">${FIGURE_BASEMAP_CREDIT}</p>`;
+    const ready = render(`{ figure: "image", figureCaption: "légende", figureCredit: ${JSON.stringify(FIGURE_BASEMAP_CREDIT)} }`);
+    assert.ok(/<figcaption>.*<\/figcaption>/s.test(ready) && ready.match(/<figcaption>.*<\/figcaption>/s)![0].includes(credit), ready);
+    assert.ok(!render("{}").includes("rp-credit"));
+  });
 });

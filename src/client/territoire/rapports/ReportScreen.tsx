@@ -23,6 +23,7 @@ import { useStore } from "zustand";
 import { csvHead, csvName, csvText } from "@/lib/rapports/csv";
 import { reportTitle, updateOffer } from "@/lib/rapports/format";
 import { buildReport, type Report, type ReportTable } from "@/lib/rapports/model";
+import { FIGURE_BASEMAP_CREDIT } from "@/lib/territoire/about";
 import { ENVS } from "@/lib/territoire/envs";
 import { download } from "../../aqueduc/video";
 import type { SceneCtx } from "../modules/types";
@@ -119,6 +120,7 @@ function LiveReport({ report, mode, ctx, mapError }: { report: Report; mode: Mod
           ),
           figure: <FigureSlot state={figure} />,
           figureCaption: figure.status === "ready" ? figure.caption : undefined,
+          figureCredit: figure.status === "ready" ? FIGURE_BASEMAP_CREDIT : undefined,
           csv: (t) => (
             <button type="button" className="aq-btn rp-csv" aria-label={`Télécharger « ${t.title} » en CSV`} onClick={() => downloadCsv(report, t)}>
               CSV

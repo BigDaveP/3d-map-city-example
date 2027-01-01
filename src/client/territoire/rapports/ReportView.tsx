@@ -25,6 +25,8 @@ export interface ReportSlots {
   figure?: ReactNode;
   /** légende de la figure prise (avec la façon dont ses inscriptions sont arrivées sur l'image) ; à défaut, celle du rapport */
   figureCaption?: string;
+  /** crédit du fond de carte, sous l'image prise (l'image n'a pas le contrôle d'attribution de la carte) */
+  figureCredit?: string;
   /** bouton CSV d'un tableau */
   csv?: (t: ReportTable) => ReactNode;
 }
@@ -188,6 +190,7 @@ export function ReportView({ report: r, ssr = false, mode = null, slots }: { rep
                         {l}
                       </p>
                     ))}
+                    {slots?.figureCredit && <p className="rp-credit">{slots.figureCredit}</p>}
                   </figcaption>
                 </figure>
               </section>

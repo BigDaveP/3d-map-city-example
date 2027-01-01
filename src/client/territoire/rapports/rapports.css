@@ -53,6 +53,8 @@
 .rp-flabel b,
 .rp-flabel span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rp-figure figcaption p { margin: 8px 0 0; }
+/* crédit du fond de carte, sous l'image prise (l'image n'a pas le contrôle d'attribution de la carte) */
+.rp-figure figcaption .rp-credit { font-size: var(--tr-text-xs); }
 
 /* tableaux */
 .rp-table-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
