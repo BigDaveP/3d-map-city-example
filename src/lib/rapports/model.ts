@@ -222,7 +222,7 @@ export function travauxPublics(i: ReportInput, _alerts: readonly Alert[], source
   const aqueducFigure: KeyFigure = !aq
     ? { label: brk, value: missing, nature: "simulé" }
     : active
-      ? { label: brk, value: `${int(aq.impact.lowPressureAddresses)} adresses en basse pression, ${int(aq.impact.withoutWaterAddresses)} sans eau`, nature: "simulé" }
+      ? { label: brk, value: `${plural(aq.impact.lowPressureAddresses, "adresse", "adresses")} en basse pression, ${int(aq.impact.withoutWaterAddresses)} sans eau`, nature: "simulé" }
       : aq.incident?.restoredAt // un bris qui n'est plus en cours est réparé
         ? { label: brk, value: `Bris réparé, eau rétablie à ${hourLabel(aq.incident.restoredAt)}`, nature: "simulé" }
         : { label: brk, value: "Aucun bris en cours", nature: "simulé" };
@@ -271,7 +271,7 @@ export function travauxPublics(i: ReportInput, _alerts: readonly Alert[], source
     const s = aq?.sectors.find((x) => x.id === seed.id);
     if (!aq || !s) return { key: `secteur:${seed.id}`, at: seed.at, lines: [seed.name], rank };
     const extra = [
-      ...(active && aq.incident?.sectorId === seed.id ? [`${int(touched)} adresses touchées (simulé)`] : []),
+      ...(active && aq.incident?.sectorId === seed.id ? [`${plural(touched, "adresse touchée", "adresses touchées")} (simulé)`] : []),
       ...(planned?.plan.sectorId === seed.id ? ["rinçage planifié"] : []),
     ];
     // une ligne chacune (R24) : 2 à 4 lignes, aucune ne réunit les deux

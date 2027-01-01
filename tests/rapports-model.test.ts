@@ -449,6 +449,20 @@ test("R24 : bris et rinçage planifié dans le même secteur : 4 lignes, chacune
   assert.equal(aq.incident?.sectorId, "centre-ville");
 });
 
+test("« 0 adresse », « 1 adresse » : le singulier en français (chiffre clé du bris)", () => {
+  // 16:00, bris non isolé : le secteur est coupé, 0 adresse en basse pression
+  const t0 = at("16:00");
+  const aq = aqueducReport(getModel(), t0, null, getCampaignLengths());
+  assert.equal(aq.impact.lowPressureAddresses, 0);
+  const tp = buildReport(input("travaux-publics", { t0, aqueduc: aq }));
+  assert.equal(tp.figures[0].value, `0 adresse en basse pression, ${int(aq.impact.withoutWaterAddresses)} sans eau`);
+  assert.doesNotMatch(JSON.stringify(tp), /\b[01] adresses\b/u);
+  // 15:00, avant l'isolement : plusieurs adresses en basse pression, 0 sans eau
+  const aq15 = aqueducReport(getModel(), at("15:00"), null, getCampaignLengths());
+  const tp15 = buildReport(input("travaux-publics", { t0: at("15:00"), aqueduc: aq15 }));
+  assert.equal(tp15.figures[0].value, `${int(aq15.impact.lowPressureAddresses)} adresses en basse pression, 0 sans eau`);
+});
+
 test("Direction générale : 7 chiffres clés, natures des environnements, légende des alertes sans lieu", () => {
   const t0 = at("15:00");
   const dg = buildReport(input("direction-generale", { t0, resume: resume(), mode: "classic" }));
