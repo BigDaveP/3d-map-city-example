@@ -559,6 +559,7 @@ async function rapportsLive(b: Browser, mode: "hic" | "classic") {
       !!sector && sector.units >= 5 && value.includes(moneyShort(sector.total)) && value.includes(`revenu ${moneyShort(sector.revenue)}`) && caption.includes(", secteur tracé"),
       `${JSON.stringify(sector)} « ${value.replace(/\n/g, " ")} »`,
     );
+    await reportNatures(p, "Évaluation et finances, secteur tracé");
   }
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
@@ -600,8 +601,8 @@ const DIRECTION_TITLES: Record<string, string> = {
   "evaluation-finances": "Évaluation et finances",
 };
 
-/** Ouvre un rapport sans rechargement : « Rapports » dans la barre, puis sa carte dans l'index. */
-async function openReportLive(p: Page, direction: string, mode: "hic" | "classic") {
+/** Ouvre un rapport sans rechargement : « Rapports » dans la barre, puis sa carte dans l'index (`mode` : le ?mode de l'URL, null sans). */
+async function openReportLive(p: Page, direction: string, mode: "hic" | "classic" | null) {
   await openReportIndex(p);
   // une caméra reconnaissable (vue inclinée, tournée, avec marges), qu'une figure doit rendre telle quelle
   await p.evaluate(() => {
@@ -612,7 +613,7 @@ async function openReportLive(p: Page, direction: string, mode: "hic" | "classic
     w.__cam0 = { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
   });
   await p.locator(".rp-screen .rp-card a", { hasText: DIRECTION_TITLES[direction] }).click({ timeout: 10_000 }).catch(() => {});
-  await p.waitForURL(`**/carte/rapports/${direction}?mode=${mode}`, { timeout: 10_000 }).catch(() => {});
+  await p.waitForURL(`**/carte/rapports/${direction}${mode ? `?mode=${mode}` : ""}`, { timeout: 10_000 }).catch(() => {});
   await p.waitForFunction((d) => (window as any).__rapports?.state().direction === d && document.querySelector(".rp-screen h1"), direction, { timeout: 10_000 }).catch(() => {});
 }
 
@@ -854,7 +855,8 @@ async function figureReady(p: Page, label: string, mode: "hic" | "classic", time
  * et les alertes de la Collecte) ; 12 étiquettes pour l'Aménagement et l'Évaluation ; un secteur tracé
  * dans l'Évaluation, dessiné dans la figure. Puis les échecs (Review Focus 4, F15) : délai dépassé,
  * contexte perdu puis rendu ; et en classique, données de l'environnement en panne et navigateur sans
- * WebGL 2. Après chaque échec, le reste du rapport est là et la figure suivante se prend.
+ * WebGL 2. Après chaque échec, le reste du rapport est là et la figure suivante se prend. Les
+ * étiquettes par quartier ne nomment jamais « Hors quartier » ni un quartier de moins de 5 unités.
  */
 async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
   const at = atHour(SCENARIO_DAY, "15:00");
@@ -920,12 +922,14 @@ async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
   await openReportLive(p, "amenagement", mode);
   const au = await figureReady(p, "Aménagement et urbanisme", mode);
   check("Aménagement et urbanisme : 12 étiquettes", (au.labels?.length ?? 0) === 12, String(au.labels?.length));
+  await quartierLabels(p, au, "Aménagement et urbanisme");
   // après une figure, sans rechargement : « Ouvrir Zonage », et le hit testing de la scène vivante
   await p.locator(".rp-screen .rp-actions a", { hasText: /^Ouvrir Zonage$/ }).click({ timeout: 10_000 }).catch(() => {});
   await liveHitTest(p, mode);
   await openReportLive(p, "evaluation-finances", mode);
   const ef = await figureReady(p, "Évaluation et finances", mode);
   check("Évaluation et finances : 12 étiquettes", (ef.labels?.length ?? 0) === 12, String(ef.labels?.length));
+  await quartierLabels(p, ef, "Évaluation et finances");
 
   // un secteur tracé dans l'Évaluation (Task 4) : dessiné dans la figure
   await p.goto(`${BASE}/carte/evaluation?mode=${mode}`);
@@ -1117,6 +1121,209 @@ async function rapportsLater(b: Browser) {
   await setClock(p, resumeAt);
   await openReportLive(p, "amenagement", "classic");
   check("Aménagement et urbanisme (hors du champ) : pas de phrase", (await p.locator(".rp-screen .rp-later").count()) === 0 && (await p.locator(".rp-screen .rp-journal, .rp-screen .rp-empty").count()) > 0);
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
+/** Les six natures d'un chiffre (spec 2) : chaque chiffre clé en porte une, chaque colonne de chiffres la dit. */
+const NATURES = ["réel", "estimé", "simulé", "taux de démo", "taux saisis", "indice"];
+/** Colonnes d'étiquettes, sans chiffre : pas de nature (« Décidée par » est un texte, F18). */
+const LABEL_COLUMNS = ["Quartier", "Secteur", "Zone", "Tournée", "Équipe", "Groupe", "Décidée par"];
+/** En-tête de colonne terminé par sa nature : « (simulé) », ou avec l'unité, « (réel, ha) ». */
+const NATURE_HEADER = new RegExp(`\\((${NATURES.join("|")})(, [^()]+)?\\)$`);
+
+/**
+ * Natures du rapport vivant affiché : chaque `.rp-key` a une seule `.rp-nature`, l'un des six mots ;
+ * chaque en-tête de tableau finit par sa nature, sauf les colonnes d'étiquettes.
+ */
+async function reportNatures(p: Page, label: string) {
+  const r = await p.evaluate(() => ({
+    keys: [...document.querySelectorAll(".rp-screen .rp-key")].map((k) => ({ label: k.querySelector("dt")?.textContent ?? "", natures: [...k.querySelectorAll(".rp-nature")].map((n) => n.textContent ?? "") })),
+    heads: [...document.querySelectorAll(".rp-screen .rp-table thead th")].map((th) => th.textContent ?? ""),
+    tables: document.querySelectorAll(".rp-screen .rp-table").length,
+  }));
+  const keys = r.keys.filter((k) => k.natures.length !== 1 || !NATURES.includes(k.natures[0]));
+  const heads = r.heads.filter((h) => !LABEL_COLUMNS.includes(h) && !NATURE_HEADER.test(h));
+  check(
+    `${label} : chaque chiffre clé dit sa nature (un mot parmi ${NATURES.map((n) => `« ${n} »`).join(", ")})`,
+    r.keys.length > 0 && keys.length === 0,
+    keys.length ? JSON.stringify(keys) : `${r.keys.length} chiffres : ${[...new Set(r.keys.map((k) => k.natures[0]))].join(", ")}`,
+  );
+  check(
+    `${label} : chaque colonne de chiffres de ses tableaux finit par sa nature, « (nature) » ou « (nature, unité) », sauf les étiquettes (${LABEL_COLUMNS.join(", ")})`,
+    r.heads.length >= 3 * r.tables && heads.length === 0,
+    heads.length ? JSON.stringify(heads) : `${r.heads.length} en-têtes, ${r.tables} tableau(x)`,
+  );
+}
+
+/** Rangées du tableau des quartiers du rapport vivant : nom et cellule « Unités (réel) ». */
+const quartierRows = (p: Page) =>
+  p.evaluate(() => {
+    // sélecteurs posés sur le document : le cadre d'impression (table .rp-page) a son propre tbody
+    const q = '.rp-screen [data-table="quartiers"]';
+    const heads = [...document.querySelectorAll(`${q} thead th`)].map((x) => x.textContent ?? "");
+    const u = heads.indexOf("Unités (réel)");
+    const rows = [...document.querySelectorAll(`${q} tbody tr`)].map((tr) => [tr.children[0]?.textContent ?? "", tr.children[u]?.textContent ?? ""] as [string, string]);
+    return { heads, rows };
+  });
+
+/**
+ * Confidentialité des quartiers (spec 5.6) : une rangée par quartier (29 et « Hors quartier » en
+ * dernier), jamais une unité ; ni propriétaire, ni matricule, ni adresse, ni indice d'usage en
+ * colonne ; « Unités » vaut 5 ou plus, sinon « moins de 5 ».
+ */
+async function quartierPrivacy(p: Page, label: string) {
+  const { heads, rows } = await quartierRows(p);
+  const all = await p.locator(".rp-screen .rp-table thead th").allInnerTexts();
+  const small = (v: string) => v === "moins de 5";
+  const bad = rows.filter(([, v]) => !small(v) && !(Number(v.replace(/\s/g, "")) >= 5));
+  check(
+    `${label} : 30 rangées de quartier (« Hors quartier » en dernier), aucune unité listée ; ni propriétaire, matricule, adresse ni indice en colonne ; « Unités » de 5 ou plus, sinon « moins de 5 »`,
+    heads.includes("Unités (réel)") && rows.length === 30 && rows.at(-1)![0].startsWith("Hors quartier") && bad.length === 0 && !all.some((h) => /propriétaire|matricule|adresse|indice/i.test(h)),
+    `${rows.length} rangées, ${rows.filter(([, v]) => small(v)).length} « moins de 5 », hors règle : ${JSON.stringify(bad)}`,
+  );
+}
+
+/** Étiquettes d'une figure par quartier : chacune nomme un quartier du tableau, jamais « Hors quartier » ni un quartier de moins de 5 unités. */
+async function quartierLabels(p: Page, f: FigureProbe, label: string) {
+  const { rows } = await quartierRows(p);
+  const labels = f.labels ?? [];
+  const bad = labels.filter((l) => {
+    const row = rows.find(([name]) => name === l.lines[0]);
+    return !row || row[0].startsWith("Hors quartier") || row[1] === "moins de 5";
+  });
+  check(`${label} : chaque étiquette nomme un quartier du tableau de 5 unités ou plus, jamais « Hors quartier »`, labels.length > 0 && bad.length === 0, bad.map((l) => l.lines[0]).join(", ") || `${labels.length} étiquettes`);
+}
+
+/**
+ * Natures et confidentialité (`ONLY=rapportsNature`), en classique, horloge du navigateur à 15:00
+ * (bris en cours) : les quatre rapports vivants l'un après l'autre, sans rechargement ; les natures
+ * de chaque chiffre clé et de chaque colonne, puis les quartiers de l'Aménagement et de l'Évaluation.
+ */
+async function rapportsNature(b: Browser) {
+  console.log("\n== natures des chiffres et confidentialité des quartiers, quatre rapports vivants (classique), 15:00");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  await ctx.clock.setFixedTime(atHour(SCENARIO_DAY, "15:00"));
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}/carte/rapports/direction-generale?mode=classic`);
+  const loaded = await p
+    .waitForFunction(() => (window as any).__territoire?.map && (window as any).__rapports && document.querySelector(".rp-screen .rp-key"), null, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("rapport de la Direction générale affiché", loaded);
+  if (!loaded) return void (await ctx.close());
+  for (const d of DIRECTION_IDS) {
+    if (d !== "direction-generale") await openReportLive(p, d, "classic");
+    // Travaux publics : les chiffres des secteurs arrivent de la route de l'aqueduc
+    if (d === "travaux-publics") await p.waitForFunction(() => document.querySelectorAll('.rp-screen [data-table="secteurs-aqueduc"] tbody tr').length === 10, null, { timeout: 15_000 }).catch(() => {});
+    await reportNatures(p, DIRECTION_TITLES[d]);
+    if (d === "amenagement" || d === "evaluation-finances") await quartierPrivacy(p, DIRECTION_TITLES[d]);
+  }
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+}
+
+/** Chiffre clé du rapport vivant dont le titre commence par `prefix` : titre, valeur, nature. */
+const keyFigure = (p: Page, prefix: string) =>
+  p.evaluate((pre) => {
+    const k = [...document.querySelectorAll(".rp-screen .rp-key")].find((e) => (e.querySelector("dt")?.textContent ?? "").startsWith(pre));
+    return k ? { label: k.querySelector("dt")?.textContent ?? "", value: k.querySelector(".rp-value")?.textContent ?? "", nature: k.querySelector(".rp-nature")?.textContent ?? "" } : null;
+  }, prefix);
+
+/** Lignes des étiquettes de la figure qui disent « rinçage planifié », par clé. */
+const flushLabels = (f: FigureProbe) => (f.labels ?? []).filter((l) => l.lines.some((x) => x.split(" · ").includes("rinçage planifié"))).map((l) => l.key);
+
+/**
+ * Rinçage planifié puis annulé (`ONLY=rapportsRincage`, Review Focus 2, R17), dans un mode :
+ * planifié à 11:00 dans l'Aqueduc (Centre-ville), annulé à 11:30. Au rapport des Travaux publics :
+ * le plan barré et « Rinçage annulé — Centre-ville » au journal, le chiffre clé « Aucun rinçage
+ * planifié (celui de Centre-ville a été annulé à 11 h 30) », aucune étiquette « rinçage planifié ».
+ * Replanifié à 12:00 (« Ouvrir Aqueduc », sans rechargement) : étapes, km rincés et m³ (estimé),
+ * l'étiquette du Centre-ville dit « rinçage planifié ». L'heure ramenée à 11:45 puis « Mettre à
+ * jour » : le second plan sort du rapport, la figure est reprise sans « rinçage planifié ».
+ */
+async function rapportsRincage(b: Browser, mode: "hic" | "classic") {
+  console.log(`\n== rinçage planifié à 11:00, annulé à 11:30, replanifié à 12:00 : rapport des Travaux publics (${mode})`);
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}${AQ}?mode=${mode}`);
+  await p.waitForFunction((m) => (window as any).__territoire?.rincage && (m === "classic" || (window as any).__hicMap?.layer), mode, { timeout: 45_000 });
+  const first = await planFlush(p, atHour(SCENARIO_DAY, "11:00"));
+  await setClock(p, atHour(SCENARIO_DAY, "11:30"));
+  await p.getByRole("button", { name: "Annuler le rinçage" }).click({ timeout: 5_000 }).catch(() => {});
+  await p.waitForTimeout(300);
+  const acts = await p.evaluate(() => ((window as any).__territoire.store.getState().actions as { at: number; kind: string }[]).map((a) => ({ at: a.at, kind: a.kind })));
+  const cancelAt = acts.find((a) => a.kind === "rincage-annule")?.at ?? 0;
+  check(
+    "Aqueduc : rinçage du Centre-ville planifié à 11:00, annulé à 11:30",
+    first?.sectorName === "Centre-ville" && acts.map((a) => a.kind).join(" ") === "rincage rincage-annule" && localTime(acts[0].at) === "11:00" && localTime(cancelAt) === "11:30",
+    JSON.stringify(acts.map((a) => `${a.kind}@${localTime(a.at)}`)),
+  );
+
+  await openReportLive(p, "travaux-publics", mode);
+  await p.locator(".rp-screen .rp-journal li", { hasText: "Rinçage annulé" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  const cancelled = `Aucun rinçage planifié (celui de Centre-ville a été annulé à ${hourLabel(cancelAt)})`;
+  const journalOf = async () => ({ entries: await liveJournal(p), struck: await p.locator(".rp-screen .rp-journal li del").allInnerTexts() });
+  const j1 = await journalOf();
+  check(
+    "journal : le plan de 11 h 00 barré (del), puis « Rinçage annulé — Centre-ville » à 11 h 30, par le visiteur",
+    j1.struck.length === 1 && j1.struck[0].startsWith("11 h 00 Rinçage planifié — Centre-ville, journée ") && j1.entries.some((e) => e === `${hourLabel(cancelAt)} Rinçage annulé — Centre-ville · vous, pendant la visite`),
+    JSON.stringify(j1),
+  );
+  const k1 = await keyFigure(p, "Rinçage");
+  check(`chiffre clé « Rinçage » : « ${cancelled} » (simulé)`, k1?.label === "Rinçage" && k1.value === cancelled && k1.nature === "simulé", JSON.stringify(k1));
+  const f1 = await figureReady(p, "Travaux publics, rinçage annulé", mode);
+  check(
+    "figure : 10 étiquettes de secteur, celle du Centre-ville comprise, aucune ne dit « rinçage planifié » (R17)",
+    (f1.labels?.length ?? 0) === 10 && !!f1.labels?.some((l) => l.key === "secteur:centre-ville") && flushLabels(f1).length === 0,
+    JSON.stringify(f1.labels?.find((l) => l.key === "secteur:centre-ville")?.lines),
+  );
+
+  // replanifié à 12:00, dans l'Aqueduc rouvert par la barre d'actions du rapport
+  await p.locator(".rp-screen .rp-actions a", { hasText: /^Ouvrir Aqueduc$/ }).click({ timeout: 10_000 }).catch(() => {});
+  await p.waitForFunction(() => (window as any).__territoire?.rincage && (window as any).__aqueduc && !document.querySelector(".rp-screen"), null, { timeout: 30_000 }).catch(() => {});
+  const second = await planFlush(p, atHour(SCENARIO_DAY, "12:00"));
+  check("Aqueduc rouvert : rinçage du Centre-ville replanifié à 12:00", second?.sectorName === "Centre-ville", second ? `${second.sectorName}, départ ${localTime(second.start)}` : "aucun plan");
+  await openReportLive(p, "travaux-publics", mode);
+  await p.waitForFunction(() => [...document.querySelectorAll(".rp-screen .rp-key dt")].some((e) => e.textContent === "Rinçage planifié · Centre-ville"), null, { timeout: 15_000 }).catch(() => {});
+  const j2 = await journalOf();
+  check(
+    "journal : le premier plan barré, son annulation, puis le plan de 12 h 00, non barré",
+    j2.struck.length === 1 && j2.entries.some((e) => e.startsWith(`${hourLabel(cancelAt)} Rinçage annulé — Centre-ville`)) && j2.entries.some((e) => e.startsWith("12 h 00 Rinçage planifié — Centre-ville, journée ")) && !j2.struck[0].startsWith("12 h 00"),
+    JSON.stringify(j2),
+  );
+  const k2 = await keyFigure(p, "Rinçage");
+  check(
+    "chiffre clé « Rinçage planifié · Centre-ville » : étapes, « km rincés sur … km du secteur », m³ (estimé)",
+    k2?.label === "Rinçage planifié · Centre-ville" && /^\d+ étapes?, [\d,]+ km rincés sur [\d,]+ km du secteur, [\d\s]+ m³$/.test(k2.value) && k2.nature === "estimé",
+    JSON.stringify(k2),
+  );
+  await reportNatures(p, "Travaux publics, rinçage planifié");
+  const f2 = await figureReady(p, "Travaux publics, rinçage replanifié", mode);
+  check("figure : l'étiquette du Centre-ville, et elle seule, dit « rinçage planifié »", JSON.stringify(flushLabels(f2)) === '["secteur:centre-ville"]', JSON.stringify(f2.labels?.find((l) => l.key === "secteur:centre-ville")?.lines));
+
+  // l'heure ramenée à 11:45, « Mettre à jour » : le plan de 12:00 sort du rapport et de sa figure (Review Focus 3)
+  await setClock(p, atHour(SCENARIO_DAY, "11:45"));
+  const update = p.locator(".rp-screen .rp-actions button", { hasText: /^Mettre à jour/ });
+  await update.click({ timeout: 5_000 }).catch(() => {});
+  await p
+    .waitForFunction(() => {
+      const f = (window as any).__rapports?.figure();
+      return (window as any).__rapports?.state().title?.endsWith("à 11 h 45") && f?.status === "ready" && f.caption?.includes("à 11 h 45");
+    }, null, { timeout: 15_000 })
+    .catch(() => {});
+  const j3 = await journalOf();
+  const k3 = await keyFigure(p, "Rinçage");
+  const later = await p.locator(".rp-screen .rp-later").innerText().catch(() => "");
+  check(
+    "11:45, « Mettre à jour » : plus de plan de 12 h 00 au journal (« 1 décision prise plus tard… »), chiffre clé de l'annulation",
+    !j3.entries.some((e) => e.startsWith("12 h 00")) && j3.struck.length === 1 && later.startsWith("1 décision prise plus tard dans la journée simulée") && k3?.value === cancelled,
+    JSON.stringify({ j3, k3, later }),
+  );
+  const f3 = await figureReady(p, "Travaux publics à 11 h 45, figure reprise", mode);
+  check("figure reprise à 11 h 45 : aucune étiquette « rinçage planifié »", f3.status === "ready" && !!f3.caption?.includes("à 11 h 45") && flushLabels(f3).length === 0, f3.caption);
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
 }
@@ -1478,6 +1685,11 @@ async function routes() {
   check("/api/collecte/resume → 200, résumé des 15 jeux de secteurs", resume.status === 200 && body?.daySets?.length === 15, `${resume.status} ${body?.daySets?.length}`);
 }
 
+/**
+ * 390 px, avec ou sans JavaScript : la vue de l'aqueduc sans défilement horizontal ; puis le rapport
+ * des Travaux publics, qui défile jusqu'à ses limites sans déborder, ses tableaux défilant dans leur
+ * `.rp-table-wrap`.
+ */
 async function narrow(b: Browser, js: boolean) {
   console.log(`\n== 390 px ${js ? "avec" : "sans"} JavaScript`);
   const ctx = await b.newContext({ javaScriptEnabled: js, viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
@@ -1496,8 +1708,45 @@ async function narrow(b: Browser, js: boolean) {
     await p.evaluate(() => (window as any).__aqueduc.store.setState({ selection: { kind: "segment", id: "13C1949" } }));
     await p.waitForTimeout(600);
     await attributionClear(p, "390 px, fiche ouverte");
-    check("aucune erreur console", errors.length === 0, errors.join(" | "));
   }
+
+  // le rapport des Travaux publics à 390 px : vivant (par « Rapports » dans la barre, sans rechargement)
+  // ou rendu par le serveur ; il défile, la page ne déborde pas, les tableaux défilent dans leur cadre
+  if (js) {
+    await p.evaluate(() => (window as any).__aqueduc.store.setState({ selection: null }));
+    const bar = p.locator(".aq-app .aq-bar").getByRole("link", { name: "Rapports", exact: true });
+    if (await bar.isVisible()) await openReportLive(p, "travaux-publics", null);
+    else await p.goto(`${BASE}/carte/rapports/travaux-publics`);
+    await p.waitForFunction(() => document.querySelectorAll('.rp-screen [data-table="secteurs-aqueduc"] tbody tr').length === 10, null, { timeout: 20_000 }).catch(() => {});
+  } else await p.goto(`${BASE}/carte/rapports/travaux-publics`);
+  const root = js ? ".rp-screen " : "";
+  const r = await p.evaluate((root) => {
+    const last = document.querySelector<HTMLElement>(`${root}.rp-limits`);
+    if (!last) return null;
+    const below = last.getBoundingClientRect().top >= innerHeight;
+    last.scrollIntoView({ block: "end" });
+    const q = last.getBoundingClientRect();
+    const wraps = [...document.querySelectorAll<HTMLElement>(`${root}.rp-table-wrap`)].map((w) => {
+      const overflow = getComputedStyle(w).overflowX;
+      w.scrollLeft = 60;
+      const moved = w.scrollLeft;
+      w.scrollLeft = 0;
+      const b = w.getBoundingClientRect();
+      return { overflow, wide: w.scrollWidth > w.clientWidth + 1, moved, left: Math.round(b.left), right: Math.round(b.right) };
+    });
+    return { below, reached: q.top >= 0 && q.top < innerHeight, sw: document.documentElement.scrollWidth, vw: innerWidth, wraps };
+  }, root);
+  check(
+    `rapport des Travaux publics à 390 px (${js ? "vivant" : "serveur"}) : il défile jusqu'aux limites, sans défilement horizontal de la page (scrollWidth = 390)`,
+    !!r && r.below && r.reached && r.sw === 390,
+    JSON.stringify(r && { below: r.below, reached: r.reached, sw: r.sw }),
+  );
+  check(
+    `rapport à 390 px (${js ? "vivant" : "serveur"}) : chaque tableau dans la fenêtre, dans un .rp-table-wrap qui défile (overflow-x auto) ; les tableaux larges y défilent`,
+    !!r && r.wraps.length === 3 && r.wraps.every((w) => w.overflow === "auto" && w.left >= 0 && w.right <= 390 && (!w.wide || w.moved > 0)) && r.wraps.some((w) => w.wide),
+    JSON.stringify(r?.wraps),
+  );
+  if (js) check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
 }
 
@@ -1581,6 +1830,8 @@ async function sceneState(p: Page) {
  * recharger la page, garde la même carte et le même canvas, et démonte l'aqueduc sans fuite ; le
  * retour remonte ses couches et ses surfaces. Les cinq environnements sont actifs : Zonage →
  * Évaluation → Aqueduc au sélecteur ne laisse aucune couche zn-* ou ev-*, ni surface d'un autre.
+ * Puis rapport → Zonage → rapport → Évaluation (« Ouvrir … » après chaque figure) : ni couche rp-
+ * ni surface rp:, et les surfaces du module reviennent.
  */
 async function envSwitch(b: Browser) {
   console.log(`\n== ${AQ}?mode=hic → Déneigement → Aqueduc → Zonage → Évaluation → Aqueduc (sélecteur, scène persistante)`);
@@ -1766,6 +2017,59 @@ async function envSwitch(b: Browser) {
     "retour à l'Aqueduc (après Zonage → Évaluation) : aucune couche ni source zn-* ou ev-*, aucune surface ni marqueur d'un autre environnement, pilotages retirés ; l'aqueduc revenu (surfaces sector:* présentes)",
     aq.url && aq.mounted && aq.st.pipes && aq.st.sameMap && aq.st.noReload && sectorsBack && rest.sectors > 0 && rest.layers.length === 0 && rest.sources.length === 0 && rest.foreign.length === 0 && rest.markers === 0 && rest.apis.length === 0,
     JSON.stringify({ ...rest, sectorsBack }),
+  );
+
+  // rapport → Zonage → rapport → Évaluation, par « Ouvrir … » de la barre d'actions : après chaque
+  // figure, ni couche rp- ni surface de figure (rp:) ; les surfaces du module reviennent (codes au
+  // sol zn:* du Zonage, valeur ev-value:* de l'unité du lieu gardé)
+  const leftovers = () =>
+    p.evaluate(() => {
+      const w = window as any;
+      const L = w.__hicMap?.layer;
+      const keys = [...(L ? L.panels.keys() : []), ...[...document.querySelectorAll<HTMLElement>("[data-panel]")].map((e) => e.dataset.panel ?? "")] as string[];
+      return {
+        rp: (w.__territoire.map.getStyle().layers as { id: string }[]).map((l) => l.id).filter((id) => /^(rp|aq|zn|ev)-/.test(id)),
+        surfaces: [...new Set(keys.filter((k) => k.startsWith("rp:")))],
+        screens: document.querySelectorAll(".rp-screen").length,
+        keys: [...new Set(keys)],
+      };
+    });
+  const viaReport = async (direction: string, open: RegExp, ready: (arg: string) => unknown, arg: string) => {
+    await openReportLive(p, direction, "hic");
+    const f = await figureSettled(p);
+    await p.locator(".rp-screen .rp-actions a", { hasText: open }).click({ timeout: 10_000 }).catch(() => {});
+    const mounted = await p.waitForFunction(ready, arg, { timeout: 45_000 }).then(() => true).catch(() => false);
+    return { f, mounted, left: await leftovers() };
+  };
+  const toZn = await viaReport(
+    "amenagement",
+    /^Ouvrir Zonage$/,
+    (zone) => {
+      const w = window as any;
+      const L = w.__hicMap?.layer;
+      const keys: string[] = L ? [...L.panels.keys()] : [];
+      return !document.querySelector(".rp-screen") && w.__territoire.zonage?.selected() === zone && !!document.querySelector(".zn-pin") && keys.some((k) => k.startsWith("zn:") && L.panels.get(k)?.tex);
+    },
+    place?.zone ?? "",
+  );
+  check(
+    "rapport de l'Aménagement (figure prise) → « Ouvrir Zonage » : aucune couche rp-, aq-, ev-, aucune surface rp: ; la zone du lieu gardé sélectionnée (épingle), des codes au sol zn:* capturés",
+    toZn.f.status === "ready" && toZn.mounted && toZn.left.screens === 0 && toZn.left.rp.every((id) => id.startsWith("zn-")) && toZn.left.surfaces.length === 0 && toZn.left.keys.some((k) => k.startsWith("zn:")),
+    JSON.stringify({ figure: toZn.f.status, mounted: toZn.mounted, layers: toZn.left.rp.filter((id) => !id.startsWith("zn-")), surfaces: toZn.left.surfaces, zn: toZn.left.keys.filter((k) => k.startsWith("zn:")).length }),
+  );
+  const toEv = await viaReport(
+    "evaluation-finances",
+    /^Ouvrir Évaluation foncière$/,
+    (mat) => {
+      const w = window as any;
+      return !document.querySelector(".rp-screen") && w.__territoire.evaluation?.selected() === mat && w.__territoire.map.getLayer("ev-units") && !!w.__hicMap?.layer?.panels.get(`ev-value:${mat}`)?.tex;
+    },
+    place?.mat ?? "",
+  );
+  check(
+    "rapport de l'Évaluation et finances (figure prise) → « Ouvrir Évaluation foncière » : aucune couche rp-, zn-, aq-, aucune surface rp: ni zn: ; la valeur ev-value:* de l'unité du lieu gardé capturée",
+    toEv.f.status === "ready" && toEv.mounted && toEv.left.screens === 0 && toEv.left.rp.every((id) => id.startsWith("ev-")) && toEv.left.surfaces.length === 0 && !toEv.left.keys.some((k) => k.startsWith("zn:")) && toEv.left.keys.includes(`ev-value:${place?.mat}`),
+    JSON.stringify({ figure: toEv.f.status, mounted: toEv.mounted, layers: toEv.left.rp.filter((id) => !id.startsWith("ev-")), surfaces: toEv.left.surfaces, keys: toEv.left.keys }),
   );
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
@@ -2305,7 +2609,8 @@ async function appBar(b: Browser) {
 /**
  * Visiteur sans l'API (Chromium lancé sans CanvasDrawElement) : mode classique, bandeau, vidéo
  * seulement si le fichier répond 200 (publié : public/territoire/visite-hic.webm ; absence simulée par un 404),
- * explication « Comment l'activer », fermeture retenue pour la session.
+ * explication « Comment l'activer », fermeture retenue pour la session ; un rapport y prend sa
+ * figure, inscriptions redessinées sur l'image.
  */
 async function withoutApi() {
   console.log(`\n== ${AQ} sans l'API HTML-in-Canvas`);
@@ -2401,6 +2706,10 @@ async function withoutApi() {
     const fb = await p.evaluate(() => { const s = (window as any).__aqueduc.territoire.getState(); return { mode: s.mode, fallback: s.fallback }; });
     check("?mode=hic sans l'API : repli classique expliqué", fb.mode === "classic" && /API HTML-in-Canvas absente/.test(fb.fallback), fb.fallback);
     check("bouton « HTML-in-Canvas » désactivé", await p.getByRole("button", { name: "HTML-in-Canvas", exact: true }).isDisabled());
+    // un rapport sans l'API : sa figure est prise, inscriptions redessinées sur l'image (suffixe classique)
+    await openReportLive(p, "travaux-publics", "hic");
+    await figureReady(p, "sans l'API (?mode=hic), Travaux publics", "classic");
+    check("aucune erreur console (sans l'API, rapport)", errors.length === 0, errors.join(" | "));
     await ctx.close();
 
     // 4) mobile : aucun défilement horizontal avec le bandeau
@@ -2750,6 +3059,12 @@ async function legendVisible(p: Page) {
   });
 }
 
+/**
+ * Déneigement (`ONLY=deneigement`), dans un mode : décision de l'interdiction, feux, fiche de zone,
+ * nuit de la veille (R10) et décision de nuit (R11), puis à 16:00 une décision tardive ; le rapport
+ * des Travaux publics reprend les décisions de la journée dans les mots du métier (« zone B »,
+ * « zones A, B et C », « Aucune interdiction de stationner cette nuit »), à partir de minuit.
+ */
 async function deneigement(b: Browser, mode: "hic" | "classic") {
   const DN = `/carte/deneigement?mode=${mode}`;
   console.log(`\n== ${DN} : décision de l'interdiction, feux, fiche de zone`);
@@ -2935,6 +3250,16 @@ async function deneigement(b: Browser, mode: "hic" | "classic") {
     (await snowPlans(p)) === "A:en-vigueur B:en-vigueur C:en-vigueur" && (c030b.allume ?? 0) > 0 && Object.keys(c030b).length === 1 && (await p.locator(".dn-decided").innerText()).includes("Décidée par vous à 0 h 30"),
     `${await snowPlans(p)} · C ${JSON.stringify(c030b)} · ${await p.locator(".dn-decided").innerText()}`,
   );
+  // le rapport des Travaux publics à 0 h 30 : la journée simulée repart de minuit ; la décision de
+  // 0 h 30 y est (zones A, B et C), celle de 8 h 00 la veille non
+  await openReportLive(p, "travaux-publics", mode);
+  await p.locator(".rp-screen .rp-journal li").first().waitFor({ timeout: 10_000 }).catch(() => {});
+  const night0030 = await liveJournal(p);
+  check(
+    "rapport à 0 h 30 le lendemain : « Interdiction de stationner la nuit décrétée — zones A, B et C » par le visiteur à 0 h 30, seule ; rien de la veille",
+    JSON.stringify(night0030) === JSON.stringify(["0 h 30 Interdiction de stationner la nuit décrétée — zones A, B et C · vous, pendant la visite"]) && (await p.locator(".rp-screen .rp-period").innerText()).endsWith("de 0 h 00 à 0 h 30"),
+    JSON.stringify(night0030),
+  );
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
 
@@ -2979,6 +3304,26 @@ async function deneigement(b: Browser, mode: "hic" | "classic") {
   check("16:00, une fois décidée : plus de mise en garde tardive", !/tardive/i.test(await p2.locator(".dn-decide").innerText()));
   const page16 = (await p2.locator("body").innerText()) + (await bellText(p2));
   check("16:00 : aucun « Trop tard » dans la page ni dans la cloche", !/trop tard/i.test(page16));
+  // puis rien de coché : « Décider : aucune interdiction » ; le rapport des Travaux publics reprend les trois décisions du jour
+  await box2("B").uncheck();
+  await p2.getByRole("button", { name: "Décider : aucune interdiction" }).click({ timeout: 5_000 }).catch(() => {});
+  await p2.waitForTimeout(300);
+  check("16:00, « Décider : aucune interdiction » : plus d'interdiction ce soir", (await snowPlans(p2)) === "A:aucune B:aucune C:aucune", await snowPlans(p2));
+  await openReportLive(p2, "travaux-publics", mode);
+  await p2.locator(".rp-screen .rp-journal li", { hasText: "Aucune interdiction" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  const day16 = await liveJournal(p2);
+  check(
+    "rapport des Travaux publics à 16 h 00 : la décision de 10 h 00 de la direction (zones A, B et C), puis « zone B » et « Aucune interdiction de stationner cette nuit — zones A, B et C » par le visiteur",
+    JSON.stringify(day16) ===
+      JSON.stringify([
+        "10 h 00 Interdiction de stationner la nuit décrétée — zones A, B et C · direction (simulé)",
+        "16 h 00 Interdiction de stationner la nuit décrétée — zone B · vous, pendant la visite",
+        "16 h 00 Aucune interdiction de stationner cette nuit — zones A, B et C · vous, pendant la visite",
+      ]),
+    JSON.stringify(day16),
+  );
+  const ban16 = await keyFigure(p2, "Stationnement de nuit");
+  check("chiffre clé « Stationnement de nuit » : « Aucune interdiction en vigueur ni programmée » (simulé)", ban16?.value === "Aucune interdiction en vigueur ni programmée" && ban16.nature === "simulé", JSON.stringify(ban16));
   check("aucune erreur console (16:00)", errors2.length === 0, errors2.join(" | "));
   await ctx2.close();
 }
@@ -2986,8 +3331,23 @@ async function deneigement(b: Browser, mode: "hic" | "classic") {
 /**
  * Ruling P2 : `/api/territoire/meteo` répond 500 ; le panneau du déneigement affiche « Météo
  * indisponible » et garde la neige simulée, sans plantage ; l'API revenue (réponse de la fiche
- * réelle versionnée), « Réessayer » rétablit la prévision.
+ * réelle versionnée), « Réessayer » rétablit la prévision. Le rapport des Travaux publics s'affiche
+ * entier pendant la panne, précipitations « simulé » (12 cm), puis « réel » (8 cm) une fois l'API revenue.
  */
+/** Rapport des Travaux publics ouvert sans rechargement : son chiffre « Précipitations » et ce qui est affiché. */
+async function rainReport(p: Page) {
+  await openReportLive(p, "travaux-publics", "classic");
+  await p.waitForFunction(() => document.querySelectorAll('.rp-screen [data-table="secteurs-aqueduc"] tbody tr').length === 10, null, { timeout: 15_000 }).catch(() => {});
+  const key = await keyFigure(p, "Précipitations");
+  const whole = await p.evaluate(() => ({
+    keys: document.querySelectorAll(".rp-screen .rp-key").length,
+    tables: document.querySelectorAll(".rp-screen .rp-table").length,
+    sources: document.querySelectorAll(".rp-screen .rp-sources li").length,
+    print: [...document.querySelectorAll<HTMLButtonElement>(".rp-screen .rp-actions button")].some((x) => x.textContent === "Imprimer / PDF" && !x.disabled),
+  }));
+  return { key, whole };
+}
+
 async function meteoDown(b: Browser) {
   console.log("\n== /api/territoire/meteo → 500 : panneau du déneigement");
   const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
@@ -3017,6 +3377,15 @@ async function meteoDown(b: Browser) {
   }
   await setClock(p, atHour(SCENARIO_DAY, "08:00"));
   await p.waitForTimeout(300);
+  // le rapport des Travaux publics pendant la panne : entier, précipitations simulées (jamais bloqué)
+  const rain = await rainReport(p);
+  check(
+    "500, rapport des Travaux publics : « Neige attendue d'ici la nuit : 12 cm » (simulé), rapport entier (chiffres, tableaux, sources), « Imprimer / PDF » actif",
+    rain.key?.value === "Neige attendue d'ici la nuit : 12 cm" && rain.key.nature === "simulé" && rain.whole.keys === 5 && rain.whole.tables === 3 && rain.whole.sources > 0 && rain.whole.print,
+    JSON.stringify(rain),
+  );
+  await p.locator(".rp-screen .rp-actions a", { hasText: /^Ouvrir Déneigement$/ }).click({ timeout: 10_000 }).catch(() => {});
+  await p.waitForFunction(() => (window as any).__territoire?.snow && !document.querySelector(".rp-screen") && document.querySelector(".dn-weather"), null, { timeout: 30_000 }).catch(() => {});
   // l'API revient : la fiche réelle versionnée, avec 8 cm de neige pour la nuit
   const fixture = parseCityPage(JSON.parse(await readFile(new URL("../fixtures/eccc-citypage-snow.json", import.meta.url), "utf8")))!;
   fixture.periods = fixture.periods.map((x, i) => (i === 1 ? { ...x, snowCm: 8 } : { ...x, snowCm: null }));
@@ -3026,6 +3395,8 @@ async function meteoDown(b: Browser) {
   const back = await p.locator(".dn-src", { hasText: "Environnement Canada" }).waitFor({ timeout: 10_000 }).then(() => true).catch(() => false);
   const w2 = await p.locator(".dn-weather").innerText().catch(() => "");
   check("API revenue, « Réessayer » : source « Environnement Canada », 8 cm, plus de « Météo indisponible »", back && /8\s*cm/.test(w2) && !w2.includes("Météo indisponible"), w2.replace(/\n/g, " | "));
+  const real = await rainReport(p);
+  check("API revenue, rapport des Travaux publics : « Neige attendue d'ici la nuit : 8 cm » (réel)", real.key?.value === "Neige attendue d'ici la nuit : 8 cm" && real.key.nature === "réel", JSON.stringify(real.key));
   check("aucune exception (500 attendus en console seulement)", errors.length === 0 && calls >= 1, `${calls} appel(s) en panne · ${errors.join(" | ")}`);
   await ctx.close();
 }
@@ -4954,6 +5325,42 @@ async function placeAcrossEnvs(b: Browser) {
 }
 
 /**
+ * Ouvre « Planifier un rinçage » dans l'Aqueduc (s'il n'est pas déjà ouvert) et choisit le
+ * Centre-ville et sa journée qui rince 13C1949, la conduite du bris ; rend le formulaire et cette journée.
+ */
+async function flushForm(p: Page) {
+  const toggle = p.getByRole("button", { name: "Planifier un rinçage" });
+  await toggle.waitFor({ timeout: 30_000 }).catch(() => {});
+  if ((await toggle.getAttribute("aria-expanded").catch(() => null)) !== "true") await toggle.click();
+  const form = p.getByTestId("flush-form");
+  await form.waitFor({ timeout: 30_000 });
+  const tranche = await p.evaluate(async () => {
+    const w = window as any;
+    const body = await (await fetch("/api/aqueduc/rincage")).json();
+    const c = body.campaigns.find((x: any) => x.sectorId === "centre-ville");
+    const seg = w.__aqueduc.net.segById.get("13C1949");
+    const k = c.steps.findIndex((s: any) => s.segs.includes(seg));
+    return c.tranches.findIndex(([f, t]: [number, number]) => k >= f && k < t);
+  });
+  await form.getByLabel("Secteur", { exact: true }).selectOption("centre-ville");
+  await form.getByLabel("Journée", { exact: true }).selectOption(String(tranche));
+  await p.waitForTimeout(300);
+  return { form, tranche };
+}
+
+/**
+ * Planifie dans l'Aqueduc, l'horloge épinglée à `at`, la journée du Centre-ville qui rince 13C1949,
+ * au départ proposé ; rend le plan de l'action `rincage` posée (null sans plan).
+ */
+async function planFlush(p: Page, at: number) {
+  await pin(p, at);
+  const { form } = await flushForm(p);
+  await form.getByRole("button", { name: "Planifier", exact: true }).click();
+  await p.getByTestId("flush-planned").waitFor({ timeout: 5_000 }).catch(() => {});
+  return p.evaluate(() => (window as any).__territoire.store.getState().actions.findLast((a: any) => a.kind === "rincage")?.plan ?? null);
+}
+
+/**
  * Rinçage de secteur (`ONLY=rincagePlan`), dans un mode, horloge épinglée à 13:20 : départ proposé à
  * 14:00 ; Centre-ville, journée qui rince 13C1949 : note de conflit avec le bris et « Partir à
  * 18 h 45 », note de saison (24 novembre), « Planifier » jamais désactivé ; la tranche sur la carte
@@ -4974,24 +5381,10 @@ async function rincagePlan(b: Browser, mode: "hic" | "classic") {
   const rc = (f: string) => p.evaluate((k) => (window as any).__territoire.rincage[k](), f);
   const kinds = () => p.evaluate(() => ((window as any).__territoire.store.getState().actions as { kind: string }[]).map((a) => a.kind));
 
-  await p.getByRole("button", { name: "Planifier un rinçage" }).click();
-  const form = p.getByTestId("flush-form");
-  await form.waitFor({ timeout: 30_000 });
+  // la journée de la campagne du Centre-ville qui rince la conduite du bris
+  const { form, tranche } = await flushForm(p);
   const time = form.locator('input[type="time"]');
   check("13:20 : départ proposé à 14:00", (await time.inputValue()) === "14:00", await time.inputValue());
-
-  // la journée de la campagne du Centre-ville qui rince la conduite du bris
-  const tranche = await p.evaluate(async () => {
-    const w = window as any;
-    const body = await (await fetch("/api/aqueduc/rincage")).json();
-    const c = body.campaigns.find((x: any) => x.sectorId === "centre-ville");
-    const seg = w.__aqueduc.net.segById.get("13C1949");
-    const k = c.steps.findIndex((s: any) => s.segs.includes(seg));
-    return c.tranches.findIndex(([f, t]: [number, number]) => k >= f && k < t);
-  });
-  await form.getByLabel("Secteur", { exact: true }).selectOption("centre-ville");
-  await form.getByLabel("Journée", { exact: true }).selectOption(String(tranche));
-  await p.waitForTimeout(300);
   const conflict = form.locator('.aq-flush-notes li[data-kind="conflict"]');
   const propose = form.getByRole("button", { name: "Partir à 18 h 45" });
   const planBtn = form.getByRole("button", { name: "Planifier", exact: true });
@@ -5147,26 +5540,10 @@ async function rincageRun(b: Browser, mode: "hic" | "classic") {
   const errors = collectErrors(p);
   await p.goto(`${BASE}${url}`);
   await p.waitForFunction(() => (window as any).__territoire?.rincage, null, { timeout: 45_000 });
-  await pin(p, atHour(SCENARIO_DAY, "13:20"));
   const rc = (f: string) => p.evaluate((k) => (window as any).__territoire.rincage[k](), f);
 
-  // planifier la journée qui rince 13C1949, départ proposé (14:00)
-  await p.getByRole("button", { name: "Planifier un rinçage" }).click();
-  const form = p.getByTestId("flush-form");
-  await form.waitFor({ timeout: 30_000 });
-  const tranche = await p.evaluate(async () => {
-    const w = window as any;
-    const body = await (await fetch("/api/aqueduc/rincage")).json();
-    const c = body.campaigns.find((x: any) => x.sectorId === "centre-ville");
-    const seg = w.__aqueduc.net.segById.get("13C1949");
-    const k = c.steps.findIndex((s: any) => s.segs.includes(seg));
-    return c.tranches.findIndex(([f, t]: [number, number]) => k >= f && k < t);
-  });
-  await form.getByLabel("Journée", { exact: true }).selectOption(String(tranche));
-  await p.waitForTimeout(300);
-  await form.getByRole("button", { name: "Planifier", exact: true }).click();
-  await p.getByTestId("flush-planned").waitFor({ timeout: 5_000 }).catch(() => {});
-  const plan = await p.evaluate(() => (window as any).__territoire.store.getState().actions.findLast((a: any) => a.kind === "rincage")?.plan ?? null);
+  // planifier à 13:20 la journée qui rince 13C1949, départ proposé (14:00)
+  const plan = await planFlush(p, atHour(SCENARIO_DAY, "13:20"));
   check("plan posé à 13:20 : départ à 14:00", !!plan && localTime(plan.start) === "14:00", plan ? localTime(plan.start) : "aucun plan");
   if (!plan) return void (await ctx.close());
   const s0 = plan.steps[0];
@@ -5434,6 +5811,9 @@ try {
   await step(rapportsFigure, b, "hic");
   await step(rapportsFigure, b, "classic");
   await step(rapportsLater, b);
+  await step(rapportsRincage, b, "hic");
+  await step(rapportsRincage, b, "classic");
+  await step(rapportsNature, b);
   await step(rapportsPrint, b, "hic");
   await step(rapportsPrint, b, "classic");
   await step(routes);
