@@ -253,7 +253,9 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
         capturedAt.set(p.key, performance.now());
         uploads++;
         n++;
-        if (verified < VERIFY_FIRST || uploads % VERIFY_EVERY === 0) {
+        // contexte WebGL perdu : readPixels rend des zéros quoi qu'il arrive ; ne rien en conclure (pas
+        // de repli en classique pour autant), la vérification reprend aux captures suivantes
+        if (!gl.isContextLost() && (verified < VERIFY_FIRST || uploads % VERIFY_EVERY === 0)) {
           verified++;
           const fb = gl.createFramebuffer();
           gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
