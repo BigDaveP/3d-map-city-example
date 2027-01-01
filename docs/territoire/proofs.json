@@ -1315,5 +1315,752 @@
     "bandeau": "Votre navigateur n'active pas HTML-in-Canvas : vous voyez la version classique.\n\nVoir la version HTML-in-Canvas en vidéo\nComment l'activer",
     "boutonVideo": 1,
     "errors": []
+  },
+  "lot3": {
+    "deviceScaleFactor": 2,
+    "heure": "15:00",
+    "scene": "bris isolé à l'étape « Isolation » du scénario, rinçage du Centre-ville planifié à 14:50",
+    "hic": {
+      "heure": "mardi 24 nov. 2026, 15 h 00",
+      "decisions": [
+        "isolate à 14 h 23",
+        "rincage à 14 h 50"
+      ],
+      "vannesFermees": true,
+      "direction_generale": {
+        "file": "docs/territoire/rapport-direction-generale-hic.png",
+        "titre": "Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00",
+        "periode": "Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00",
+        "meta": "Démo non officielle — données ouvertes et simulations · Scène : HTML-in-Canvas",
+        "chiffres": [
+          {
+            "label": "Alertes ouvertes",
+            "valeur": "0 critique · 3 à surveiller · 2 info",
+            "nature": "simulé"
+          },
+          {
+            "label": "Décisions prises pendant la visite",
+            "valeur": "2",
+            "nature": "simulé"
+          },
+          {
+            "label": "Aqueduc",
+            "valeur": "1 bris isolé · réparation en cours (simulé)",
+            "nature": "simulé"
+          },
+          {
+            "label": "Déneigement",
+            "valeur": "Interdiction ce soir dès 23 h · 3 zones (direction, simulé)",
+            "nature": "simulé"
+          },
+          {
+            "label": "Collecte",
+            "valeur": "1 camion en tournée · 1 en retard (simulé)",
+            "nature": "simulé"
+          },
+          {
+            "label": "Zonage",
+            "valeur": "1 665 zones · 25 groupes d'usage (en vigueur)",
+            "nature": "réel"
+          },
+          {
+            "label": "Évaluation foncière",
+            "valeur": "Valeur foncière totale 23,6 G$ · 52 147 unités (rôle 2026)",
+            "nature": "réel"
+          }
+        ],
+        "journal": [
+          "10 h 00 Interdiction de stationner la nuit décrétée — zones A, B et C · direction (simulé)",
+          "14 h 23 Tronçon isolé (vannes fermées) — conduite 13C1949 · vous, pendant la visite",
+          "14 h 50 Rinçage planifié — Centre-ville, journée 1 sur 9, de 15 h 00 à 20 h 52 · vous, pendant la visite"
+        ],
+        "alertes": 5,
+        "legende": [
+          "Sans lieu sur la carte : Tournée mar-ord-3 en retard de 45 min ; 19 bacs oubliés signalés dans 11 tournées (simulé)"
+        ],
+        "limites": [
+          "Aqueduc, Déneigement et Collecte sont simulés ; le Zonage et le rôle d'évaluation sont réels.",
+          "Seules les alertes qui ont un lieu connu sont placées sur la figure ; les autres sont dites dans sa légende."
+        ],
+        "figure": {
+          "statut": "ready",
+          "taille": "1600 × 900",
+          "legende": "Alertes ouvertes situées sur le territoire, à 15 h 00 — inscriptions rendues dans la scène",
+          "etiquettes": 3,
+          "absentes": 0,
+          "bandes": {
+            "boites": 3,
+            "conformes": 3,
+            "defauts": []
+          },
+          "surfacesHic": {
+            "surfaces": 3,
+            "capturesParSurface": [
+              1
+            ]
+          }
+        },
+        "pdf": {
+          "pdfinfo": "Page size:       612 x 792 pts (letter)",
+          "pages": 2,
+          "piedParPage": [
+            true,
+            true
+          ],
+          "bandeDuPied": [
+            "seul dans sa bande",
+            "seul dans sa bande"
+          ],
+          "figureEnPage": [
+            2
+          ],
+          "page1": "Destinataire : Direction générale Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00 Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 Démo non officielle — données ouvertes et simulations Scène : HTML-in-Canvas Chiffres clés Alertes ouvertes 0 critique · 3 à surveiller · 2 info simulé Décisions prises pendant la visite 2 simulé Aqueduc 1 bris isolé · réparation en cours (simulé) simulé Déneigement Interdiction ce soir dès 23 h · 3 zones (direction, simulé) simulé Collecte 1 camion en tournée · 1 en retard (simulé) simulé Zonage 1 665 zones · 25 groupes d'usage (en v"
+        },
+        "csv": []
+      },
+      "travaux_publics": {
+        "file": "docs/territoire/rapport-travaux-publics-hic.png",
+        "titre": "Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00",
+        "periode": "Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00",
+        "meta": "Démo non officielle — données ouvertes et simulations · Scène : HTML-in-Canvas",
+        "chiffres": [
+          {
+            "label": "Adresses touchées par le bris",
+            "valeur": "0 adresses en basse pression, 6 sans eau",
+            "nature": "simulé"
+          },
+          {
+            "label": "Rinçage planifié · Centre-ville",
+            "valeur": "14 étapes, 18,1 km rincés sur 29,0 km du secteur, 502 m³",
+            "nature": "estimé"
+          },
+          {
+            "label": "Stationnement de nuit",
+            "valeur": "Interdiction ce soir dès 23 h dans 3 zones",
+            "nature": "simulé"
+          },
+          {
+            "label": "Précipitations",
+            "valeur": "Neige attendue d'ici la nuit : 12 cm",
+            "nature": "simulé"
+          },
+          {
+            "label": "Collecte",
+            "valeur": "1 tournée en retard ; 19 bacs oubliés ouverts, 0 retour planifié",
+            "nature": "simulé"
+          }
+        ],
+        "journal": [
+          "10 h 00 Interdiction de stationner la nuit décrétée — zones A, B et C · direction (simulé)",
+          "14 h 23 Tronçon isolé (vannes fermées) — conduite 13C1949 · vous, pendant la visite",
+          "14 h 50 Rinçage planifié — Centre-ville, journée 1 sur 9, de 15 h 00 à 20 h 52 · vous, pendant la visite"
+        ],
+        "alertes": 5,
+        "legende": [],
+        "limites": [
+          "Capteurs, débits, bris et rinçage sont simulés ; le tracé des conduites, les vannes et les poteaux d'incendie sont réels.",
+          "Les tournées viennent du résumé statique de la Collecte : heures de fin seulement, ni kilomètres ni CO₂ du jour.",
+          "La neige est celle de la prévision d'Environnement Canada quand elle en annonce assez, sinon 12 cm simulés."
+        ],
+        "figure": {
+          "statut": "ready",
+          "taille": "1600 × 900",
+          "legende": "Réseau d'aqueduc et ses 10 secteurs (état simulé), à 15 h 00 — inscriptions rendues dans la scène",
+          "etiquettes": 10,
+          "absentes": 0,
+          "bandes": {
+            "boites": 10,
+            "conformes": 10,
+            "defauts": []
+          },
+          "surfacesHic": {
+            "surfaces": 10,
+            "capturesParSurface": [
+              1
+            ]
+          }
+        },
+        "pdf": {
+          "file": "docs/territoire/rapport-travaux-publics.pdf",
+          "page1": "Destinataire : Travaux publics Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00 Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 Démo non officielle — données ouvertes et simulations Scène : HTML-in-Canvas Chiffres clés Adresses touchées par le bris 0 adresses en basse pression, 6 sans eau simulé Rinçage planifié · Centre-ville 14 étapes, 18,1 km rincés sur 29,0 km du secteur, 502 m³ estimé Stationnement de nuit Interdiction ce soir dès 23 h dans 3 zones simulé Précipitations Neige attendue d'ici la nuit : 12 cm simulé Collecte 1 tournée en retard ; 19 bacs oublié",
+          "pdfinfo": "Page size:       612 x 792 pts (letter)",
+          "pages": 3,
+          "piedParPage": [
+            true,
+            true,
+            true
+          ],
+          "bandeDuPied": [
+            "seul dans sa bande",
+            "seul dans sa bande",
+            "seul dans sa bande"
+          ],
+          "figureEnPage": [
+            2
+          ]
+        },
+        "csv": [
+          {
+            "tableau": "secteurs-aqueduc",
+            "fichier": "rapport-travaux-publics-2026-11-24-1500-secteurs-aqueduc.csv",
+            "premiereLigne": "# Rapport Travaux publics — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 12,
+            "crlf": true,
+            "bom": true,
+            "file": "docs/territoire/rapport-travaux-publics-secteurs-aqueduc.csv"
+          },
+          {
+            "tableau": "zones-stationnement",
+            "fichier": "rapport-travaux-publics-2026-11-24-1500-zones-stationnement.csv",
+            "premiereLigne": "# Rapport Travaux publics — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 5,
+            "crlf": true,
+            "bom": true
+          },
+          {
+            "tableau": "tournees-collecte",
+            "fichier": "rapport-travaux-publics-2026-11-24-1500-tournees-collecte.csv",
+            "premiereLigne": "# Rapport Travaux publics — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 17,
+            "crlf": true,
+            "bom": true
+          }
+        ]
+      },
+      "amenagement": {
+        "file": "docs/territoire/rapport-amenagement-hic.png",
+        "titre": "Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00",
+        "periode": "Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00",
+        "meta": "Démo non officielle — données ouvertes et simulations · Scène : HTML-in-Canvas",
+        "chiffres": [
+          {
+            "label": "Zones en vigueur",
+            "valeur": "1 665 zones · 25 groupes d'usage",
+            "nature": "réel"
+          },
+          {
+            "label": "Construit au rôle",
+            "valeur": "52 124 unités · 77 268 logements",
+            "nature": "réel"
+          },
+          {
+            "label": "Zones dont l'indice d'usage est calculable",
+            "valeur": "893 sur 1 665, à vérifier",
+            "nature": "indice"
+          }
+        ],
+        "journal": [],
+        "alertes": 0,
+        "legende": [],
+        "limites": [
+          "Indice, à vérifier : droits acquis, usages complémentaires et exceptions ne sont pas dans les données.",
+          "Les quartiers regroupent les zones par leur point d'étiquette : leurs totaux diffèrent un peu de ceux de l'Évaluation.",
+          "Les usages permis et les normes sont dans la grille de spécifications du règlement de zonage, qui fait foi."
+        ],
+        "figure": {
+          "statut": "ready",
+          "taille": "1600 × 900",
+          "legende": "Zones par groupe d'usage ; les 12 quartiers qui comptent le plus de zones — inscriptions rendues dans la scène",
+          "etiquettes": 12,
+          "absentes": 0,
+          "bandes": {
+            "boites": 12,
+            "conformes": 12,
+            "defauts": []
+          },
+          "surfacesHic": {
+            "surfaces": 12,
+            "capturesParSurface": [
+              1
+            ]
+          }
+        },
+        "pdf": {
+          "pdfinfo": "Page size:       612 x 792 pts (letter)",
+          "pages": 3,
+          "piedParPage": [
+            true,
+            true,
+            true
+          ],
+          "bandeDuPied": [
+            "seul dans sa bande",
+            "seul dans sa bande",
+            "seul dans sa bande"
+          ],
+          "figureEnPage": [
+            1
+          ],
+          "page1": "Destinataire : Aménagement et urbanisme Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00 Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 Démo non officielle — données ouvertes et simulations Scène : HTML-in-Canvas Chiffres clés Zones en vigueur 1 665 zones · 25 groupes d'usage réel Construit au rôle 52 124 unités · 77 268 logements réel Zones dont l'indice d'usage est calculable 893 sur 1 665, à vérifier indice Le Zonage se consulte ; aucune opération. Décisions du jour Aucune décision aujourd'hui. Les décisions ne sont gardées que dans cet onglet : recharger la "
+        },
+        "csv": [
+          {
+            "tableau": "quartiers",
+            "fichier": "rapport-amenagement-2026-11-24-1500-quartiers.csv",
+            "premiereLigne": "# Rapport Aménagement et urbanisme — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 32,
+            "crlf": true,
+            "bom": true
+          },
+          {
+            "tableau": "groupes-usage",
+            "fichier": "rapport-amenagement-2026-11-24-1500-groupes-usage.csv",
+            "premiereLigne": "# Rapport Aménagement et urbanisme — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 27,
+            "crlf": true,
+            "bom": true
+          }
+        ]
+      },
+      "evaluation_finances": {
+        "file": "docs/territoire/rapport-evaluation-finances-hic.png",
+        "titre": "Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00",
+        "periode": "Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00",
+        "meta": "Démo non officielle — données ouvertes et simulations · Scène : HTML-in-Canvas",
+        "chiffres": [
+          {
+            "label": "Valeur foncière totale",
+            "valeur": "23,6 G$",
+            "nature": "réel"
+          },
+          {
+            "label": "Unités d'évaluation",
+            "valeur": "52 147 unités · 77 268 logements",
+            "nature": "réel"
+          },
+          {
+            "label": "Revenu foncier estimé",
+            "valeur": "292,9 M$ par an",
+            "nature": "taux de démo"
+          }
+        ],
+        "journal": [],
+        "alertes": 0,
+        "legende": [],
+        "limites": [
+          "Le revenu est estimé aux taux de démo, sans catégories ni exemptions.",
+          "Aucune unité n'est listée ; un quartier de moins de 5 unités n'est pas détaillé.",
+          "Chaque unité compte dans le quartier de son point ; une unité hors de tout quartier compte dans « Hors quartier »."
+        ],
+        "figure": {
+          "statut": "ready",
+          "taille": "1600 × 900",
+          "legende": "Unités d'évaluation par valeur totale ; les 12 quartiers les plus valorisés — inscriptions rendues dans la scène",
+          "etiquettes": 12,
+          "absentes": 0,
+          "bandes": {
+            "boites": 12,
+            "conformes": 12,
+            "defauts": []
+          },
+          "surfacesHic": {
+            "surfaces": 12,
+            "capturesParSurface": [
+              1
+            ]
+          }
+        },
+        "pdf": {
+          "pdfinfo": "Page size:       612 x 792 pts (letter)",
+          "pages": 3,
+          "piedParPage": [
+            true,
+            true,
+            true
+          ],
+          "bandeDuPied": [
+            "seul dans sa bande",
+            "seul dans sa bande",
+            "seul dans sa bande"
+          ],
+          "figureEnPage": [
+            1
+          ],
+          "page1": "Destinataire : Évaluation et finances Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00 Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 Démo non officielle — données ouvertes et simulations Scène : HTML-in-Canvas Chiffres clés Valeur foncière totale 23,6 G$ réel Unités d'évaluation 52 147 unités · 77 268 logements réel Revenu foncier estimé 292,9 M$ par an taux de démo Décisions du jour Aucune décision aujourd'hui. Les décisions ne sont gardées que dans cet onglet : recharger la page les efface. Alertes ouvertes à 15 h 00 Aucune alerte ouverte. Figure Unités d'éva"
+        },
+        "csv": [
+          {
+            "tableau": "quartiers",
+            "fichier": "rapport-evaluation-finances-2026-11-24-1500-quartiers.csv",
+            "premiereLigne": "# Rapport Évaluation et finances — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 32,
+            "crlf": true,
+            "bom": true
+          }
+        ]
+      },
+      "state": {
+        "mode": "hic",
+        "api": "active",
+        "fallback": "",
+        "env": null
+      },
+      "errors": []
+    },
+    "classic": {
+      "heure": "mardi 24 nov. 2026, 15 h 00",
+      "decisions": [
+        "isolate à 14 h 23",
+        "rincage à 14 h 50"
+      ],
+      "vannesFermees": true,
+      "direction_generale": {
+        "file": "docs/territoire/rapport-direction-generale-classic.png",
+        "titre": "Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00",
+        "periode": "Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00",
+        "meta": "Démo non officielle — données ouvertes et simulations · Scène : classique",
+        "chiffres": [
+          {
+            "label": "Alertes ouvertes",
+            "valeur": "0 critique · 3 à surveiller · 2 info",
+            "nature": "simulé"
+          },
+          {
+            "label": "Décisions prises pendant la visite",
+            "valeur": "2",
+            "nature": "simulé"
+          },
+          {
+            "label": "Aqueduc",
+            "valeur": "1 bris isolé · réparation en cours (simulé)",
+            "nature": "simulé"
+          },
+          {
+            "label": "Déneigement",
+            "valeur": "Interdiction ce soir dès 23 h · 3 zones (direction, simulé)",
+            "nature": "simulé"
+          },
+          {
+            "label": "Collecte",
+            "valeur": "1 camion en tournée · 1 en retard (simulé)",
+            "nature": "simulé"
+          },
+          {
+            "label": "Zonage",
+            "valeur": "1 665 zones · 25 groupes d'usage (en vigueur)",
+            "nature": "réel"
+          },
+          {
+            "label": "Évaluation foncière",
+            "valeur": "Valeur foncière totale 23,6 G$ · 52 147 unités (rôle 2026)",
+            "nature": "réel"
+          }
+        ],
+        "journal": [
+          "10 h 00 Interdiction de stationner la nuit décrétée — zones A, B et C · direction (simulé)",
+          "14 h 23 Tronçon isolé (vannes fermées) — conduite 13C1949 · vous, pendant la visite",
+          "14 h 50 Rinçage planifié — Centre-ville, journée 1 sur 9, de 15 h 00 à 20 h 52 · vous, pendant la visite"
+        ],
+        "alertes": 5,
+        "legende": [
+          "Sans lieu sur la carte : Tournée mar-ord-3 en retard de 45 min ; 19 bacs oubliés signalés dans 11 tournées (simulé)"
+        ],
+        "limites": [
+          "Aqueduc, Déneigement et Collecte sont simulés ; le Zonage et le rôle d'évaluation sont réels.",
+          "Seules les alertes qui ont un lieu connu sont placées sur la figure ; les autres sont dites dans sa légende."
+        ],
+        "figure": {
+          "statut": "ready",
+          "taille": "1600 × 900",
+          "legende": "Alertes ouvertes situées sur le territoire, à 15 h 00 — inscriptions redessinées sur l'image",
+          "etiquettes": 3,
+          "absentes": 0,
+          "bandes": {
+            "boites": 3,
+            "conformes": 3,
+            "defauts": []
+          },
+          "surfacesHic": null
+        },
+        "pdf": {
+          "pdfinfo": "Page size:       612 x 792 pts (letter)",
+          "pages": 2,
+          "piedParPage": [
+            true,
+            true
+          ],
+          "bandeDuPied": [
+            "seul dans sa bande",
+            "seul dans sa bande"
+          ],
+          "figureEnPage": [
+            2
+          ],
+          "page1": "Destinataire : Direction générale Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00 Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 Démo non officielle — données ouvertes et simulations Scène : classique Chiffres clés Alertes ouvertes 0 critique · 3 à surveiller · 2 info simulé Décisions prises pendant la visite 2 simulé Aqueduc 1 bris isolé · réparation en cours (simulé) simulé Déneigement Interdiction ce soir dès 23 h · 3 zones (direction, simulé) simulé Collecte 1 camion en tournée · 1 en retard (simulé) simulé Zonage 1 665 zones · 25 groupes d'usage (en vigueu"
+        },
+        "csv": []
+      },
+      "travaux_publics": {
+        "file": "docs/territoire/rapport-travaux-publics-classic.png",
+        "titre": "Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00",
+        "periode": "Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00",
+        "meta": "Démo non officielle — données ouvertes et simulations · Scène : classique",
+        "chiffres": [
+          {
+            "label": "Adresses touchées par le bris",
+            "valeur": "0 adresses en basse pression, 6 sans eau",
+            "nature": "simulé"
+          },
+          {
+            "label": "Rinçage planifié · Centre-ville",
+            "valeur": "14 étapes, 18,1 km rincés sur 29,0 km du secteur, 502 m³",
+            "nature": "estimé"
+          },
+          {
+            "label": "Stationnement de nuit",
+            "valeur": "Interdiction ce soir dès 23 h dans 3 zones",
+            "nature": "simulé"
+          },
+          {
+            "label": "Précipitations",
+            "valeur": "Neige attendue d'ici la nuit : 12 cm",
+            "nature": "simulé"
+          },
+          {
+            "label": "Collecte",
+            "valeur": "1 tournée en retard ; 19 bacs oubliés ouverts, 0 retour planifié",
+            "nature": "simulé"
+          }
+        ],
+        "journal": [
+          "10 h 00 Interdiction de stationner la nuit décrétée — zones A, B et C · direction (simulé)",
+          "14 h 23 Tronçon isolé (vannes fermées) — conduite 13C1949 · vous, pendant la visite",
+          "14 h 50 Rinçage planifié — Centre-ville, journée 1 sur 9, de 15 h 00 à 20 h 52 · vous, pendant la visite"
+        ],
+        "alertes": 5,
+        "legende": [],
+        "limites": [
+          "Capteurs, débits, bris et rinçage sont simulés ; le tracé des conduites, les vannes et les poteaux d'incendie sont réels.",
+          "Les tournées viennent du résumé statique de la Collecte : heures de fin seulement, ni kilomètres ni CO₂ du jour.",
+          "La neige est celle de la prévision d'Environnement Canada quand elle en annonce assez, sinon 12 cm simulés."
+        ],
+        "figure": {
+          "statut": "ready",
+          "taille": "1600 × 900",
+          "legende": "Réseau d'aqueduc et ses 10 secteurs (état simulé), à 15 h 00 — inscriptions redessinées sur l'image",
+          "etiquettes": 10,
+          "absentes": 0,
+          "bandes": {
+            "boites": 10,
+            "conformes": 10,
+            "defauts": []
+          },
+          "surfacesHic": null
+        },
+        "pdf": {
+          "pdfinfo": "Page size:       612 x 792 pts (letter)",
+          "pages": 3,
+          "piedParPage": [
+            true,
+            true,
+            true
+          ],
+          "bandeDuPied": [
+            "seul dans sa bande",
+            "seul dans sa bande",
+            "seul dans sa bande"
+          ],
+          "figureEnPage": [
+            2
+          ],
+          "page1": "Destinataire : Travaux publics Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00 Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 Démo non officielle — données ouvertes et simulations Scène : classique Chiffres clés Adresses touchées par le bris 0 adresses en basse pression, 6 sans eau simulé Rinçage planifié · Centre-ville 14 étapes, 18,1 km rincés sur 29,0 km du secteur, 502 m³ estimé Stationnement de nuit Interdiction ce soir dès 23 h dans 3 zones simulé Précipitations Neige attendue d'ici la nuit : 12 cm simulé Collecte 1 tournée en retard ; 19 bacs oubliés ouv"
+        },
+        "csv": [
+          {
+            "tableau": "secteurs-aqueduc",
+            "fichier": "rapport-travaux-publics-2026-11-24-1500-secteurs-aqueduc.csv",
+            "premiereLigne": "# Rapport Travaux publics — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 12,
+            "crlf": true,
+            "bom": true
+          },
+          {
+            "tableau": "zones-stationnement",
+            "fichier": "rapport-travaux-publics-2026-11-24-1500-zones-stationnement.csv",
+            "premiereLigne": "# Rapport Travaux publics — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 5,
+            "crlf": true,
+            "bom": true
+          },
+          {
+            "tableau": "tournees-collecte",
+            "fichier": "rapport-travaux-publics-2026-11-24-1500-tournees-collecte.csv",
+            "premiereLigne": "# Rapport Travaux publics — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 17,
+            "crlf": true,
+            "bom": true
+          }
+        ]
+      },
+      "amenagement": {
+        "file": "docs/territoire/rapport-amenagement-classic.png",
+        "titre": "Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00",
+        "periode": "Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00",
+        "meta": "Démo non officielle — données ouvertes et simulations · Scène : classique",
+        "chiffres": [
+          {
+            "label": "Zones en vigueur",
+            "valeur": "1 665 zones · 25 groupes d'usage",
+            "nature": "réel"
+          },
+          {
+            "label": "Construit au rôle",
+            "valeur": "52 124 unités · 77 268 logements",
+            "nature": "réel"
+          },
+          {
+            "label": "Zones dont l'indice d'usage est calculable",
+            "valeur": "893 sur 1 665, à vérifier",
+            "nature": "indice"
+          }
+        ],
+        "journal": [],
+        "alertes": 0,
+        "legende": [],
+        "limites": [
+          "Indice, à vérifier : droits acquis, usages complémentaires et exceptions ne sont pas dans les données.",
+          "Les quartiers regroupent les zones par leur point d'étiquette : leurs totaux diffèrent un peu de ceux de l'Évaluation.",
+          "Les usages permis et les normes sont dans la grille de spécifications du règlement de zonage, qui fait foi."
+        ],
+        "figure": {
+          "statut": "ready",
+          "taille": "1600 × 900",
+          "legende": "Zones par groupe d'usage ; les 12 quartiers qui comptent le plus de zones — inscriptions redessinées sur l'image",
+          "etiquettes": 12,
+          "absentes": 0,
+          "bandes": {
+            "boites": 12,
+            "conformes": 12,
+            "defauts": []
+          },
+          "surfacesHic": null
+        },
+        "pdf": {
+          "pdfinfo": "Page size:       612 x 792 pts (letter)",
+          "pages": 3,
+          "piedParPage": [
+            true,
+            true,
+            true
+          ],
+          "bandeDuPied": [
+            "seul dans sa bande",
+            "seul dans sa bande",
+            "seul dans sa bande"
+          ],
+          "figureEnPage": [
+            1
+          ],
+          "page1": "Destinataire : Aménagement et urbanisme Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00 Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 Démo non officielle — données ouvertes et simulations Scène : classique Chiffres clés Zones en vigueur 1 665 zones · 25 groupes d'usage réel Construit au rôle 52 124 unités · 77 268 logements réel Zones dont l'indice d'usage est calculable 893 sur 1 665, à vérifier indice Le Zonage se consulte ; aucune opération. Décisions du jour Aucune décision aujourd'hui. Les décisions ne sont gardées que dans cet onglet : recharger la page "
+        },
+        "csv": [
+          {
+            "tableau": "quartiers",
+            "fichier": "rapport-amenagement-2026-11-24-1500-quartiers.csv",
+            "premiereLigne": "# Rapport Aménagement et urbanisme — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 32,
+            "crlf": true,
+            "bom": true
+          },
+          {
+            "tableau": "groupes-usage",
+            "fichier": "rapport-amenagement-2026-11-24-1500-groupes-usage.csv",
+            "premiereLigne": "# Rapport Aménagement et urbanisme — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 27,
+            "crlf": true,
+            "bom": true
+          }
+        ]
+      },
+      "evaluation_finances": {
+        "file": "docs/territoire/rapport-evaluation-finances-classic.png",
+        "titre": "Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00",
+        "periode": "Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00",
+        "meta": "Démo non officielle — données ouvertes et simulations · Scène : classique",
+        "chiffres": [
+          {
+            "label": "Valeur foncière totale",
+            "valeur": "23,6 G$",
+            "nature": "réel"
+          },
+          {
+            "label": "Unités d'évaluation",
+            "valeur": "52 147 unités · 77 268 logements",
+            "nature": "réel"
+          },
+          {
+            "label": "Revenu foncier estimé",
+            "valeur": "292,9 M$ par an",
+            "nature": "taux de démo"
+          }
+        ],
+        "journal": [],
+        "alertes": 0,
+        "legende": [],
+        "limites": [
+          "Le revenu est estimé aux taux de démo, sans catégories ni exemptions.",
+          "Aucune unité n'est listée ; un quartier de moins de 5 unités n'est pas détaillé.",
+          "Chaque unité compte dans le quartier de son point ; une unité hors de tout quartier compte dans « Hors quartier »."
+        ],
+        "figure": {
+          "statut": "ready",
+          "taille": "1600 × 900",
+          "legende": "Unités d'évaluation par valeur totale ; les 12 quartiers les plus valorisés — inscriptions redessinées sur l'image",
+          "etiquettes": 12,
+          "absentes": 0,
+          "bandes": {
+            "boites": 12,
+            "conformes": 12,
+            "defauts": []
+          },
+          "surfacesHic": null
+        },
+        "pdf": {
+          "pdfinfo": "Page size:       612 x 792 pts (letter)",
+          "pages": 3,
+          "piedParPage": [
+            true,
+            true,
+            true
+          ],
+          "bandeDuPied": [
+            "seul dans sa bande",
+            "seul dans sa bande",
+            "seul dans sa bande"
+          ],
+          "figureEnPage": [
+            1
+          ],
+          "page1": "Destinataire : Évaluation et finances Bilan de la journée simulée du mardi 24 novembre 2026, à 15 h 00 Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 Démo non officielle — données ouvertes et simulations Scène : classique Chiffres clés Valeur foncière totale 23,6 G$ réel Unités d'évaluation 52 147 unités · 77 268 logements réel Revenu foncier estimé 292,9 M$ par an taux de démo Décisions du jour Aucune décision aujourd'hui. Les décisions ne sont gardées que dans cet onglet : recharger la page les efface. Alertes ouvertes à 15 h 00 Aucune alerte ouverte. Figure Unités d'évaluati"
+        },
+        "csv": [
+          {
+            "tableau": "quartiers",
+            "fichier": "rapport-evaluation-finances-2026-11-24-1500-quartiers.csv",
+            "premiereLigne": "# Rapport Évaluation et finances — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — Démo non officielle — données ouvertes et simulations",
+            "lignes": 32,
+            "crlf": true,
+            "bom": true
+          }
+        ]
+      },
+      "state": {
+        "mode": "classic",
+        "api": "détectée",
+        "fallback": "",
+        "env": null
+      },
+      "errors": []
+    },
+    "reprise": {
+      "etapes": [
+        "lot3"
+      ],
+      "date": "2027-01-01T17:32:25.182Z",
+      "browser": "Chromium 159.0.8154.112",
+      "webgl": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "gpu": false,
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.60GHz × 4"
+    }
   }
 }

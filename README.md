@@ -34,6 +34,8 @@ Déneigement → Collecte → Zonage → Évaluation → rinçage) :
 | `/carte/collecte` | Vue 3D de l'environnement Collecte |
 | `/carte/zonage` | Vue 3D de l'environnement Zonage |
 | `/carte/evaluation` | Vue de l'environnement Évaluation foncière |
+| `/carte/rapports` | Rapports des directions : index, une carte par direction |
+| `/carte/rapports/direction-generale`, `/travaux-publics`, `/amenagement`, `/evaluation-finances` | Rapport d'une direction, par-dessus la scène (lisible sans JavaScript) ; tout autre nom : 404 |
 | `/a-propos` | Démo non officielle, sources et licences, réel et simulé, constantes de démo, limites connues, crédits |
 | `/bench` | Banc de mesures classique vs HTML-in-Canvas (lien discret depuis « À propos ») |
 
@@ -58,6 +60,31 @@ empreinte (`?v=`) ; la météo, la série et le flux de l'aqueduc restent dynami
 | **Évaluation foncière** | 2b | Colorer les 52 147 unités du rôle (valeur au m² de terrain, valeur totale, année) ; ouvrir la fiche d'une unité, sa valeur posée sur elle dans la scène ; dessiner un secteur ou un cercle autour du centre : unités, valeur, recettes estimées | Rôle d'évaluation foncière 2026 (MAMH), caviardé ; quartiers de la Ville | Rien : les recettes sont estimées aux taux de démo, sans catégories ni exemptions |
 
 ![Collecte à 10 h : les camions sur les vraies rues, chacun suivi par sa fiche HTML dans la scène](docs/territoire/collecte-1000-hic.png)
+
+## Rapports des directions
+
+« Rapports » dans la barre ouvre quatre rapports imprimables, un par direction, calculés dans
+l'onglet à partir de la journée simulée et des décisions du visiteur : **Direction générale**
+(synthèse d'une page de la ville entière), **Travaux publics** (Aqueduc, Déneigement, Collecte),
+**Aménagement et urbanisme** (Zonage) et **Évaluation et finances** (Évaluation foncière). Chacun
+couvre la journée de minuit à l'heure simulée de son ouverture (figée ; « Mettre à jour » dès 15 min
+d'écart) et donne ses chiffres clés, les décisions du jour, les alertes ouvertes, une **figure prise
+dans la scène 3D** (inscriptions rendues dans la scène en HTML-in-Canvas, redessinées sur l'image en
+classique), des tableaux avec un bouton « CSV », ses sources et ses limites. « Imprimer / PDF » sort
+du papier lettre, avec le pied « Démo non officielle — données ouvertes et simulations » et la période
+sur chaque page. La synthèse d'une page de la Direction générale est sa première page imprimée ;
+avec une figure prise, la figure commence la page 2 (sans JavaScript, pas de figure : une seule page).
+Chaque chiffre dit sa nature (« réel », « estimé », « simulé », « taux de démo » ou « taux saisis »,
+« indice ») ; un quartier de moins de 5 unités n'est pas détaillé ; rien n'est conservé ni envoyé.
+Détails, constantes et limites : « À propos », section « Rapports ».
+
+![Rapport des Travaux publics à 15 h, bris isolé et rinçage planifié : la figure prise dans la scène, ses 10 secteurs inscrits en HTML-in-Canvas](docs/territoire/rapport-travaux-publics-hic.png)
+
+Preuves : les quatre rapports dans les deux modes (`docs/territoire/rapport-*-{hic,classic}.png`), le
+[PDF des Travaux publics](docs/territoire/rapport-travaux-publics.pdf) (page 1 :
+[PNG](docs/territoire/rapport-travaux-publics-p1.png)) et un
+[CSV d'exemple](docs/territoire/rapport-travaux-publics-secteurs-aqueduc.csv) ; relevé dans la section
+`lot3` de `docs/territoire/proofs.json`.
 
 **Horloge commune.** Toute la ville suit une horloge simulée, en heure de Trois-Rivières. Elle part
 de la date et de l'heure réelles, et chaque jour rejoue la même journée scénarisée : prévision de
@@ -105,7 +132,7 @@ en vidéo » (la vidéo de la visite) et « Comment l'activer ».
 | Rôle d'évaluation foncière du Québec, géoréférencé 2026 | Ministère des Affaires municipales et de l'Habitation | CC-BY 4.0 | Les 52 147 unités de Trois-Rivières (Évaluation ; ce qui est construit dans chaque zone). Rôle caviardé : aucun propriétaire, et la licence interdit la réidentification | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/roles-d-evaluation-fonciere-du-quebec), archive de 573 Mo : [data/evaluation/SOURCE.md](data/evaluation/SOURCE.md) |
 | Vannes de réseau | Ville de Trois-Rivières | CC-BY 4.0 | Vannes fermées par le rinçage (Aqueduc). Le scénario du bris garde ses vannes simulées | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/vanne-reseau-v3r) : [data/aqueduc/SOURCE.md](data/aqueduc/SOURCE.md) |
 | Poteaux d'incendie | Ville de Trois-Rivières | CC-BY 4.0 | Poteaux ouverts par le rinçage (Aqueduc) | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/poteaux-incendie-v3r) : [data/aqueduc/SOURCE.md](data/aqueduc/SOURCE.md) |
-| Quartiers (nom populaire) | Ville de Trois-Rivières | CC-BY 4.0 | Quartier de chaque unité du rôle (recherche, fiche) | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/quartier-nom-populaire-v3r) : [data/zonage/SOURCE.md](data/zonage/SOURCE.md) |
+| Quartiers (nom populaire) | Ville de Trois-Rivières | CC-BY 4.0 | Quartier de chaque unité du rôle (recherche, fiche) ; tableaux et figures par quartier des rapports | [Données Québec](https://www.donneesquebec.ca/recherche/dataset/quartier-nom-populaire-v3r) : [data/zonage/SOURCE.md](data/zonage/SOURCE.md) |
 | Fond de carte (style « liberty ») | OpenFreeMap, OpenMapTiles, contributeurs OpenStreetMap | ODbL (données OSM) | Rues, bâtiments 3D, noms de lieux | [openfreemap.org](https://openfreemap.org) |
 
 L'attribution est affichée partout où les données apparaissent : contrôle d'attribution de la
@@ -172,7 +199,7 @@ npx next start -p 3300
 | `npm run collecte:data` | Télécharge AQréseau et le RQA (80 Mo et 1 Go, gardés hors du dépôt dans `COLLECTE_CACHE`), puis réécrit `data/collecte/` : rues et bacs estimés (`rues.json`), zone de nuit de chaque rue, secteurs, parcours, historique (`tournees.json`), résumé lu par les alertes (`resume.json`) et `SOURCE.md`. Une étape seule : `npm run collecte:data -- tournees` (étapes `rues`, `zones`, `secteurs`, `tournees`). Inutile pour lancer la démo. Les navigateurs gardent ces fichiers un jour, sous une adresse marquée de leur empreinte (`?v=`, calculée au démarrage par `next.config.ts`) : après une régénération, relancez `next dev` (ou refaites `npm run build`) pour en obtenir une nouvelle. |
 | `npm run reference:data` | Prépare les données du lot 2b, par étapes : `zonage` (zones simplifiées, `data/zonage/zones.json`), `evaluation` (unités du rôle 2026 de Trois-Rivières et index de la recherche, `data/evaluation/`), `rincage` (vannes, poteaux et adresses du RQA par conduite, `data/aqueduc/rincage.json`), `agregats` (ce qui est construit dans chaque zone et son indice d'usage, `data/zonage/construit.json`) ; chacune réécrit son `SOURCE.md`. Une partie : `npm run reference:data -- zonage evaluation` (dans l'ordre donné). Les sources sont téléchargées une fois dans `COLLECTE_CACHE`, hors du dépôt : le rôle géoréférencé du Québec est une archive de **573 Mo** (GeoPackage de 2,8 Go), le RQA 1 Go. Comme pour la Collecte, relancez `next dev` ou refaites `npm run build` après une régénération : l'empreinte `?v=` change. Inutile pour lancer la démo. |
 | `npm run thumbs:territoire` | Régénère les cinq vignettes de l'accueil (`public/territoire/mini-*.webp`), vraies captures de la scène à une densité de 2 (Zonage : codes au sol en HTML-in-Canvas ; Évaluation : unités colorées). `ONLY=zonage,evaluation` pour certaines seulement. |
-| `npm run proofs:territoire` | Régénère les preuves : `docs/territoire/` (accueil, Aqueduc, Déneigement à 23 h 30, fiche de zone, passage d'un environnement à l'autre, Collecte : camions et fiches, fiche masquée par un immeuble, optimiseur, course fantôme, bacs oubliés, carte des lenteurs ; lot 2b à une densité de 2 : codes de zone masqués par un bâtiment, comparaison de deux zones, valeur d'une unité, secteur dessiné, rinçage planifié, équipe de rinçage ; sans l'API, images de la vidéo, `proofs.json`), la vidéo de la visite `public/territoire/visite-hic.webm`, et les preuves détaillées de l'Aqueduc dans `docs/aqueduc/`. Environ 15 min (10 min pour `ONLY=territoire`) ; demande `ffmpeg` et `ffprobe`. `ONLY=territoire` ou `ONLY=aqueduc` pour une seule série ; `STEPS=zonage,evaluation,rincage,visite…` pour quelques preuves : `proofs.json` n'est pas réécrit, sauf les preuves du lot 2b relancées (`zonage`, `evaluation`, `rincage`), qui y remplacent les anciennes avec leurs images. `proofs:aqueduc` en est l'alias. |
+| `npm run proofs:territoire` | Régénère les preuves : `docs/territoire/` (accueil, Aqueduc, Déneigement à 23 h 30, fiche de zone, passage d'un environnement à l'autre, Collecte : camions et fiches, fiche masquée par un immeuble, optimiseur, course fantôme, bacs oubliés, carte des lenteurs ; lot 2b à une densité de 2 : codes de zone masqués par un bâtiment, comparaison de deux zones, valeur d'une unité, secteur dessiné, rinçage planifié, équipe de rinçage ; lot 3 à une densité de 2 : les quatre rapports dans les deux modes, le PDF des Travaux publics et sa page 1, un CSV ; sans l'API, images de la vidéo, `proofs.json`), la vidéo de la visite `public/territoire/visite-hic.webm`, et les preuves détaillées de l'Aqueduc dans `docs/aqueduc/`. Environ 15 min (10 min pour `ONLY=territoire`) ; demande `ffmpeg` et `ffprobe`, et poppler (`pdfinfo`, `pdftotext`, `pdftoppm`, `pdfimages`) pour les PDF des rapports. `ONLY=territoire` ou `ONLY=aqueduc` pour une seule série ; `STEPS=zonage,evaluation,rincage,lot3,visite…` pour quelques preuves : `proofs.json` n'est pas réécrit, sauf les preuves des lots 2b (`zonage`, `evaluation`, `rincage`) et 3 (`lot3`, environ 3 min) relancées, qui y remplacent les anciennes avec leurs images (sections `lot2b` et `lot3`, chacune avec sa `reprise`) ; les autres sections restent telles quelles. `proofs:aqueduc` en est l'alias. |
 | `npm run bench:aqueduc` | Banc classique vs HTML-in-Canvas de l'environnement Aqueduc (20, 60, 120 étiquettes ; rotation, caméra immobile, scénario ; vue souterraine). Écrit `bench/results/aqueduc.csv` et `aqueduc-meta.json`, affichés sur `/bench`. Environ 12 min. Variables : `REPEAT`, `TAGS`, `MODES`, `SCALE`, `UNDERGROUND=0`. |
 | `npm run bench:aqueduc -- --quick` | Essai rapide du banc (une configuration par mode, phases courtes, environ 40 s) ; écrit dans le dossier temporaire du système, jamais dans `bench/results/`. |
 
@@ -197,15 +224,19 @@ rechargement, Déneigement (décision, feux, fiche, nuit), panne de la météo, 
 souterraine, scénario, Collecte (camions et fiches mobiles, fiche de tournée, optimiseur en worker,
 relecture et course fantôme, bacs oubliés et retours, carte des lenteurs, neige de la nuit), Zonage
 (codes au sol, fiche, comparaison, recherche), Évaluation (fiche d'une unité, secteur dessiné, cercle
-au clavier), rinçage (plan, conflit avec le bris, équipe en route), 390 px, bandeau sans l'API, repli,
-`/bench` :
+au clavier), rinçage (plan, conflit avec le bris, équipe en route), rapports des directions (sans
+JavaScript, arrivée directe, rapport vivant, figure prise dans la scène, impression, CSV), 390 px,
+bandeau sans l'API, repli, `/bench` :
 
 ```bash
 BASE_URL=http://localhost:3300 npx tsx tests/e2e/smoke.ts
 ```
 
 `ONLY` limite le parcours à certaines de ses fonctions, par leur nom dans `tests/e2e/smoke.ts`
-(par exemple `ONLY=zonage,evaluation` ou `ONLY=rincagePlan,rincageRun,aboutPage`).
+(par exemple `ONLY=zonage,evaluation` ou `ONLY=rincagePlan,rincageRun,aboutPage`). Les rapports :
+`rapportsSsr`, `rapportsDirect`, `rapportsLive`, `rapportsFigure`, `rapportsPrint`, `rapportsLater`,
+`rapportsRincage`, `rapportsNature`. `rapportsPrint` demande poppler (`pdftotext`, `pdftoppm`,
+`pdfimages`) : son absence y est un échec ; `RAPPORTS_PDF=dossier` garde ses PDF.
 
 Un test unitaire, « advance : la vitesse compte… » (`tests/collecte-replay.test.ts`), dépend de
 l'horloge réelle : il peut échouer sur une machine très chargée ; il passe quand on le relance seul.
@@ -268,7 +299,14 @@ HTTPS pour la météo (sinon « Météo indisponible »). Seule variable, facult
   `src/app/api/aqueduc/*` (réseau, série, flux SSE des capteurs), `src/app/api/territoire/*`
   (zones et feux, météo), `src/app/api/collecte/*` (rues, tournées, résumé), `src/app/api/zonage/*`
   (zones, ce qui y est construit), `src/app/api/evaluation/*` (unités, recherche) et
-  `/api/aqueduc/rincage` (campagnes, vannes et poteaux) ; ces API de données sont statiques.
+  `/api/aqueduc/rincage` (campagnes, vannes et poteaux) ; ces API de données sont statiques. Les
+  rapports (`src/app/carte/rapports/`) sont rendus par le serveur sans décision, puis refaits par la
+  scène avec celles du visiteur ; leur seule API, `/api/rapports/aqueduc` (chiffres des secteurs à
+  une heure donnée), est dynamique, sans cache.
+- **Rapports** (`src/lib/rapports/`, `src/client/territoire/rapports/`) : modules purs pour les
+  chiffres, le journal, les étiquettes et le CSV ; la figure est prise dans la carte persistante
+  (couches de l'environnement seules, lecture du canvas pendant un `render`), puis la carte est rendue
+  telle quelle.
 - **Environnements** (`src/client/territoire/modules/`) : chaque module apporte son cadrage, ses
   couches, ses surfaces HTML-in-Canvas, son panneau, sa fiche et son attribution ; il est monté à
   l'arrivée et démonté sans fuite au départ. Horloge, actions du visiteur et alertes sont communes

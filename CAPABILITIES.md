@@ -20,10 +20,11 @@ Preuves régénérables par `npm run proofs:territoire` : [`docs/territoire/`](d
 pour l'outil, [`docs/aqueduc/`](docs/aqueduc/) pour le détail de l'Aqueduc, chacun avec son
 `proofs.json`. Celles de l'outil (`docs/territoire/`) ont été reprises le 31 décembre 2026 avec le
 lot 2b (Zonage, Évaluation, rinçage), et celles du rinçage le 1er janvier 2027 (images et relevé du
-même lancement, `lot2b.reprise`) ; celles du détail de l'Aqueduc datent du 25 novembre 2026.
+même lancement, `lot2b.reprise`) ; celles des rapports des directions (lot 3) le 1er janvier 2027
+(section `lot3`, relancée seule, `lot3.reprise`) ; celles du détail de l'Aqueduc datent du 25 novembre 2026.
 Toutes **sans GPU** (WebGL logiciel SwiftShader, Chromium 159.0.8154.112 pour l'outil, 1440 × 860),
 horloge épinglée sur la journée scénarisée (ou son lendemain, pour la Collecte au centre-ville et la
-fin de la visite). Les preuves du lot 2b sont prises à une densité de 2 (2880 × 1720) ; les autres
+fin de la visite). Les preuves des lots 2b et 3 sont prises à une densité de 2 (2880 × 1720) ; les autres
 gardent la densité de 1 de leur première prise.
 
 ## En bref
@@ -42,6 +43,9 @@ gardent la densité de 1 de leur première prise.
   Zonage et à l'Évaluation, change les surfaces montées dans le même canvas, sans recharger la carte.
 - **Écrire sur la ville elle-même.** Les codes de zone sont posés au sol entre les bâtiments, la
   valeur d'une unité au-dessus d'elle, le bilan d'un secteur dans le secteur dessiné.
+- **Tirer un document de la scène.** La figure d'un rapport de direction est prise dans la carte 3D
+  elle-même, ses inscriptions HTML rendues dans la scène ; en classique, les mêmes boîtes sont
+  redessinées sur l'image.
 
 ## Matrice : la plateforme
 
@@ -152,6 +156,45 @@ rinçage, et le contrôle de chevauchement compare des conduites.
   dessiné en fantôme mais reçoit le pointeur en son milieu : le rendu et le test du pointeur ne
   tranchent pas toujours de la même façon sous un toit. Les codes derrière un mur (RES-3063,
   RES-3106) ne le reçoivent pas.
+
+## Matrice : Rapports des directions
+
+Quatre rapports imprimables (« Rapports » dans la barre), calculés dans l'onglet de minuit à l'heure
+simulée de leur ouverture. Preuves à 15 h 00 de la journée de référence, après l'isolation du bris
+(14 h 23, étape « Isolation » du scénario) et un rinçage du Centre-ville planifié à 14 h 50, à une
+densité de 2 et **sans GPU** (SwiftShader) ; section `lot3` de `proofs.json`. Chaque capture montre le
+rapport par-dessus la scène, défilé jusqu'à sa figure. Chaque PDF est lu par poppler : format
+`pdfinfo` « 612 x 792 pts (letter) », le pied « Démo non officielle — données ouvertes et simulations
+· <période> » sur chaque page (`pdftotext`), et sur l'image de chaque page, rien d'autre que lui dans
+sa bande (un pied posé sur du texte s'extrairait quand même : d'où l'image). Dans chaque figure, la
+bande #1f3a5f et l'intérieur blanc de chaque boîte sont relevés aux places disposées, dans les deux
+modes.
+
+| Rapport | Sans JavaScript | Vivant (par-dessus la scène) | Figure HTML-in-Canvas | Figure classique | Impression | CSV |
+|---|---|---|---|---|---|---|
+| **Direction générale** | Oui, sans décision ni figure, une page (smoke `rapportsSsr`, `rapportsPrint`) | 7 chiffres clés, 3 décisions (10 h 00 direction, 14 h 23 et 14 h 50 vous), 5 alertes | [capture](docs/territoire/rapport-direction-generale-hic.png) · 1600 × 900, 3 étiquettes (réparation, rinçage, avis d'eau colorée), une capture par surface ; légende « Sans lieu sur la carte : » avec les 2 alertes de la Collecte | [capture](docs/territoire/rapport-direction-generale-classic.png) · mêmes 3 boîtes, aux mêmes places, redessinées | 2 pages lettre : la synthèse d'une page en page 1 (en-tête, chiffres clés, décisions, alertes), la figure en page 2 (R23) ; pied seul dans sa bande sur les 2 | Aucun tableau |
+| **Travaux publics** | Oui (smoke `rapportsSsr`) | 5 chiffres clés (bris : 6 adresses sans eau ; rinçage : 14 étapes, 18,1 km sur 29,0 km, 502 m³, estimé), 3 décisions | [capture](docs/territoire/rapport-travaux-publics-hic.png) · 10 secteurs, 10 surfaces, une capture chacune | [capture](docs/territoire/rapport-travaux-publics-classic.png) · 10 boîtes redessinées | [PDF](docs/territoire/rapport-travaux-publics.pdf) · [page 1](docs/territoire/rapport-travaux-publics-p1.png) : 3 pages, figure en page 2, pied seul dans sa bande sur les 3 | 3 tableaux ; [secteurs de l'aqueduc](docs/territoire/rapport-travaux-publics-secteurs-aqueduc.csv) (12 lignes), zones de stationnement (5), tournées (17) ; BOM, CRLF, première ligne « # Rapport Travaux publics — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — … » |
+| **Aménagement et urbanisme** | Oui (smoke `rapportsSsr`) | 3 chiffres clés (réel, indice), aucune décision (le Zonage se consulte) | [capture](docs/territoire/rapport-amenagement-hic.png) · 12 quartiers, 12 surfaces | [capture](docs/territoire/rapport-amenagement-classic.png) · 12 boîtes redessinées | 3 pages, figure en page 1, pied seul dans sa bande | quartiers (32 lignes : 29 quartiers, « Hors quartier »), groupes d'usage (27) |
+| **Évaluation et finances** | Oui (smoke `rapportsSsr`) | 3 chiffres clés (23,6 G$ réel ; revenu 292,9 M$, taux de démo) | [capture](docs/territoire/rapport-evaluation-finances-hic.png) · 12 quartiers, 12 surfaces | [capture](docs/territoire/rapport-evaluation-finances-classic.png) · 12 boîtes redessinées | 3 pages, figure en page 1, pied seul dans sa bande | quartiers (32 lignes) |
+
+Ce qu'apporte HTML-in-Canvas ici : les inscriptions de la figure sont de vraies surfaces HTML, posées au
+sol dans la scène et capturées avec elle (« — inscriptions rendues dans la scène ») ; le mode classique
+n'a pas de surfaces dans le canvas, il redessine les mêmes boîtes sur l'image (« — inscriptions
+redessinées sur l'image »). Le contenu des rapports est le même dans les deux modes.
+
+**Limites connues des rapports.**
+
+- La règle des 5 unités (« moins de 5 ») n'est pas exercée par les vraies données : aucun quartier
+  n'a moins de 5 unités (18 au moins pour l'Aménagement, 29 pour l'Évaluation et finances) ; elle
+  est vérifiée par des tests unitaires.
+- Une boîte d'étiquette garde au plus 3 lignes de 170 px ; une ligne trop longue finit par « … ».
+  Dans la figure des Travaux publics, la troisième ligne du Centre-ville réunit les adresses touchées
+  par le bris et « rinçage planifié » : sa fin est coupée (« 6 adresses touchées (simul… »). Le
+  chiffre clé du rinçage et le journal le disent en entier.
+- La Direction générale imprime sur deux pages quand sa figure est prise : la synthèse d'une page est
+  la première ; sans JavaScript, pas de figure, une seule page.
+- Les figures sont prises sans GPU dans ces preuves (SwiftShader) ; une machine plus lente peut
+  atteindre le délai de 10 s, et le rapport dit alors « Figure indisponible : délai de 10 s dépassé ».
 
 ## Ce qui n'est pas propre à HTML-in-Canvas
 
