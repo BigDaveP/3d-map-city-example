@@ -79,14 +79,16 @@ export const MODE_SUFFIX: Record<Mode, string> = {
 };
 
 /**
- * Légende de la figure prise : celle du rapport, le mode, puis les inscriptions absentes de l'image :
- * pas prêtes à temps (HTML-in-Canvas, R14), puis sans place libre (`unplaced`, leurs titres).
+ * Légende de la figure prise : celle du rapport, le mode (seulement s'il reste des inscriptions sur
+ * l'image : `onImage`), puis les inscriptions absentes de l'image : pas prêtes à temps
+ * (HTML-in-Canvas, R14), puis sans place libre (`unplaced`, leurs titres).
  */
-export function figureCaption(base: string, mode: Mode, missing: number, unplaced: readonly string[] = []): string {
+export function figureCaption(base: string, mode: Mode, missing: number, unplaced: readonly string[] = [], onImage?: number): string {
+  const how = onImage === 0 ? "" : ` ${MODE_SUFFIX[mode]}`;
   const note = missing > 0 ? ` ; ${missing} ${missing > 1 ? "inscriptions pas prêtes à temps : absentes" : "inscription pas prête à temps : absente"} de l'image` : "";
   const n = unplaced.length;
   const off = n > 0 ? ` ; ${n} ${n > 1 ? "inscriptions non placées" : "inscription non placée"} : ${unplaced.join(", ")}` : "";
-  return `${base} ${MODE_SUFFIX[mode]}${note}${off}`;
+  return `${base}${how}${note}${off}`;
 }
 
 export interface FigureLabelOut {
@@ -506,7 +508,7 @@ async function capture(r: Run, ctx: SceneCtx | null, spec: Report["figure"], mod
     const blob = await until(r, new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png")));
     if (!blob) throw new FigureError(FIGURE_REASONS.lost);
     if (run !== r) return;
-    const state: Ready = { status: "ready", url: URL.createObjectURL(blob), caption: figureCaption(spec.caption, mode, missing, unplaced), labels: kept, missing, unplaced, hic: hicRecord };
+    const state: Ready = { status: "ready", url: URL.createObjectURL(blob), caption: figureCaption(spec.caption, mode, missing, unplaced, kept.length), labels: kept, missing, unplaced, hic: hicRecord };
     run = null;
     cleanup(r);
     cached = { key: r.key, state };

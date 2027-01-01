@@ -168,6 +168,8 @@ export function directionGenerale(i: ReportInput, alerts: readonly Alert[], sour
     (e): KeyFigure => ({ label: e.title, value: e.status.text, nature: ENV_NATURE[e.id], href: `/carte/rapports/${directionOfEnv(e.id)}` }),
   );
   const places = alertPlaces(alerts, i.t0, i.actions, source, i.seed.zonePoints);
+  // alertes placées sur la figure (une interdiction en vigueur y a une étiquette par zone)
+  const placedCount = new Set(places.placed.map((l) => l.key.split(":")[0])).size;
   return {
     figures: [
       { label: "Alertes ouvertes", value: [severityCount("critique", s.critique), severityCount("attention", s.attention), severityCount("info", s.info)].join(" · "), nature: "simulé" },
@@ -177,7 +179,7 @@ export function directionGenerale(i: ReportInput, alerts: readonly Alert[], sour
     notes: [],
     figure: {
       kind: "ville",
-      caption: `Alertes ouvertes situées sur le territoire, à ${hourLabel(i.t0)}`,
+      caption: `${placedCount ? plural(placedCount, "alerte ouverte située", "alertes ouvertes situées") : "Aucune alerte ouverte située"} sur le territoire, à ${hourLabel(i.t0)}`,
       labels: places.placed,
       legend: alertLegend(places.unplaced, places.overflow),
       sector: false,

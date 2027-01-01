@@ -384,6 +384,14 @@ async function rapportsDirect(b: Browser) {
     JSON.stringify(open),
   );
   check("barre : « Rapports » page courante, fil « Rapports · Direction générale »", (await p.locator('.aq-app .aq-bar a[aria-current="page"]', { hasText: /^Rapports$/ }).count()) === 1 && (await p.locator(".aq-app .tr-crumb").innerText()).includes("Rapports · Direction générale"));
+  // aucune alerte située à 08:00 : la légende le dit, sans suffixe du mode (aucune inscription sur l'image)
+  const f0 = await figureSettled(p);
+  const cap0 = (await p.locator(".rp-screen .rp-figure figcaption p").first().innerText()).trim();
+  check(
+    "08:00, aucune alerte située : figure sans inscription, légende « Aucune alerte ouverte située sur le territoire, à 8 h 00 » sans suffixe du mode",
+    f0.status === "ready" && (f0.labels?.length ?? -1) === 0 && f0.caption === cap0 && cap0 === "Aucune alerte ouverte située sur le territoire, à 8 h 00",
+    `${f0.status}${f0.reason ? ` (${f0.reason})` : ""} : ${cap0}`,
+  );
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
 
@@ -1169,7 +1177,7 @@ async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
   }));
   check(
     "sans WebGL 2 : « Figure indisponible : WebGL 2 indisponible dans ce navigateur », le rapport entier, un seul (F12)",
-    none.status === "failed" && whole.slot === "Figure indisponible : WebGL 2 indisponible dans ce navigateur" && !whole.ssr && whole.screens === 1 && whole.keys === 7 && whole.sources > 0 && whole.caption.startsWith("Alertes ouvertes situées sur le territoire"),
+    none.status === "failed" && whole.slot === "Figure indisponible : WebGL 2 indisponible dans ce navigateur" && !whole.ssr && whole.screens === 1 && whole.keys === 7 && whole.sources > 0 && /^(Aucune alerte ouverte située|\d+ alertes? ouvertes? situées?) sur le territoire, à /.test(whole.caption),
     JSON.stringify(whole),
   );
   await nctx.close();

@@ -538,7 +538,14 @@ test("Direction générale : 7 chiffres clés, natures des environnements, lége
   );
   assert.deepEqual(dg.tables, []);
   assert.equal(dg.figure.kind, "ville");
-  assert.equal(dg.figure.caption, "Alertes ouvertes situées sur le territoire, à 15 h 00");
+  // la légende compte les alertes placées (une interdiction en vigueur a une étiquette par zone)
+  const placedAlerts = new Set(dg.figure.labels.map((l) => l.key.split(":")[0])).size;
+  assert.ok(placedAlerts >= 1);
+  assert.equal(dg.figure.caption, `${placedAlerts} ${placedAlerts > 1 ? "alertes ouvertes situées" : "alerte ouverte située"} sur le territoire, à 15 h 00`);
+  // aucune alerte située (08:00) : la légende le dit, sans prétendre à des inscriptions
+  const early = buildReport(input("direction-generale", { t0: at("08:00") }));
+  assert.deepEqual(early.figure.labels, []);
+  assert.equal(early.figure.caption, "Aucune alerte ouverte située sur le territoire, à 8 h 00");
   assert.ok(dg.figure.labels.some((l) => l.key.startsWith("aqueduc-bris")));
   assert.match(dg.figure.legend[0], /^Sans lieu sur la carte : .*(Tournée|bacs)/u);
   assert.equal(dg.alerts.length, allAlerts(t0, [], SIM, resume()).length);

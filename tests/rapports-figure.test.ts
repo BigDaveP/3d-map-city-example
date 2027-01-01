@@ -32,7 +32,7 @@ describe("labelDeadline", () => {
 });
 
 describe("figureCaption", () => {
-  const base = "Alertes ouvertes situées sur le territoire, à 15 h 00";
+  const base = "3 alertes ouvertes situées sur le territoire, à 15 h 00";
   it("suffixe du mode", () => {
     assert.equal(figureCaption(base, "hic", 0), `${base} — inscriptions rendues dans la scène`);
     assert.equal(figureCaption(base, "classic", 0), `${base} — inscriptions redessinées sur l'image`);
@@ -48,6 +48,12 @@ describe("figureCaption", () => {
       `${base} — inscriptions rendues dans la scène ; 1 inscription pas prête à temps : absente de l'image ; 2 inscriptions non placées : Centre-ville, Zone B`,
     );
     assert.equal(figureCaption(base, "hic", 0, []), `${base} — inscriptions rendues dans la scène`);
+  });
+  it("aucune inscription sur l'image : pas de suffixe du mode", () => {
+    const none = "Aucune alerte ouverte située sur le territoire, à 8 h 00";
+    assert.equal(figureCaption(none, "hic", 0, [], 0), none);
+    assert.equal(figureCaption(none, "classic", 0, [], 0), none);
+    assert.equal(figureCaption(base, "hic", 2, [], 0), `${base} ; 2 inscriptions pas prêtes à temps : absentes de l'image`);
   });
 });
 
