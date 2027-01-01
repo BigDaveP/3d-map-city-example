@@ -354,6 +354,11 @@ test("buildReport, premier passage à 08:00 sans rien (Review Focus 1) : chaque 
   assert.equal(tp.figure.labels.length, 10);
   assert.equal(buildReport(input("travaux-publics", { aqueduc: "chargement" })).figures[0].value, "Données de l'aqueduc en chargement");
   assert.equal(buildReport(input("travaux-publics", { aqueduc: "erreur" })).tables[0].empty, "Données de l'aqueduc indisponibles");
+  // m8 : la figure attend les chiffres de l'aqueduc (aucune prise jetée) ; une erreur ne la fait pas attendre
+  assert.equal(buildReport(input("travaux-publics", { aqueduc: "chargement" })).figure.waiting, true);
+  assert.equal(buildReport(input("travaux-publics", { aqueduc: "erreur" })).figure.waiting, false);
+  assert.equal(tp.figure.waiting, false);
+  for (const d of DIRECTION_IDS) assert.equal(buildReport(input(d)).figure.waiting, false, d);
 });
 
 test("buildReport : l'Aménagement et l'Évaluation créditent les quartiers (CC-BY 4.0) qu'ils affichent ; les autres non", () => {

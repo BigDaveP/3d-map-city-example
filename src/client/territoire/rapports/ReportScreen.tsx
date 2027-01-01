@@ -7,14 +7,15 @@
  * CSV par tableau et l'emplacement de la figure. Sur `/carte/rapports`, l'index des quatre rapports.
  *
  * La figure se prend dans la carte (`figure.ts`) : demandée dès que le rapport s'affiche, elle attend
- * la carte prête (`ctx`) ou son échec connu (`mapError`) sous le délai de 10 s. Attendre le chargement
+ * la carte prête (`ctx`) ou son échec connu (`mapError`), et ses données (chiffres de l'aqueduc),
+ * sous le délai de 10 s. Attendre le chargement
  * de la carte, à l'arrivée directe, n'est pas un échec. L'emplacement de la figure reçoit l'attente,
  * l'image ou « Figure indisponible : <raison> » ; la légende dit comment les inscriptions y sont
  * arrivées. En HTML-in-Canvas, les inscriptions en cours de capture sont rendues ici (`FigureLabels`).
  *
  * Pilotage : `window.__rapports = { state(), figure(), setTimeoutMs(ms), hold(on) }` : direction
  * ouverte (ou « index »), heure et titre du rapport ; état de la figure, avec la taille de l'image
- * affichée ; délai des figures suivantes (vérification du délai dépassé) ; prises retenues à l'étape
+ * affichée et le nombre de prises commencées depuis le chargement de la page ; délai des figures suivantes (vérification du délai dépassé) ; prises retenues à l'étape
  * 6, tout posé (vérifications de l'attente et de l'abandon).
  */
 import Link from "next/link";
@@ -30,7 +31,7 @@ import { useEvaluation } from "../modules/evaluation/state";
 import type { SceneCtx } from "../modules/types";
 import { urlMode, type Mode } from "../store";
 import { useSimNow, useTerritoire } from "../useTerritoire";
-import { abortFigure, figureKey, figureStore, holdFigure, requestFigure, setFigureTimeoutMs, type FigureState } from "./figure";
+import { abortFigure, figureCaptures, figureKey, figureStore, holdFigure, requestFigure, setFigureTimeoutMs, type FigureState } from "./figure";
 import { FigureLabels } from "./FigureLabels";
 import { ReportIndexView } from "./ReportIndexView";
 import { refreshReport, reportStore } from "./reportStore";
@@ -65,12 +66,13 @@ function UpdateButton({ t0 }: { t0: number }) {
 
 /**
  * Figure du rapport `r` : demandée à l'affichage, puis à chaque changement de sa clé (heure, mode,
- * étiquettes, secteur) ou de la carte ; tant que la carte démarre, la demande attend (F11).
+ * étiquettes, secteur) ou de la carte ; tant que la carte démarre (F11), ou que les données de la
+ * figure arrivent (chiffres de l'aqueduc, m8), la demande attend sous le délai, sans prise.
  */
 function useFigure(r: Report, ctx: SceneCtx | null, mapError: string | null): FigureState {
   const mode: Mode = useTerritoire((s) => (s.fallback ? "classic" : s.mode));
   const key = figureKey(r.direction, r.figure, mode);
-  const starting = !ctx && !mapError;
+  const starting = (!ctx && !mapError) || r.figure.waiting;
   // la spécification suit la clé : la lire au moment de la demande suffit
   const spec = r.figure;
   useEffect(() => requestFigure(ctx, spec, mode, key, starting), [ctx, starting, key]);
@@ -153,7 +155,7 @@ export default function ReportScreen({ ctx, mapError }: { ctx: SceneCtx | null; 
       },
       figure() {
         const img = document.querySelector<HTMLImageElement>(".rp-screen .rp-figure-slot img");
-        return { ...figureStore.getState().state, width: img?.naturalWidth || undefined, height: img?.naturalHeight || undefined };
+        return { ...figureStore.getState().state, width: img?.naturalWidth || undefined, height: img?.naturalHeight || undefined, captures: figureCaptures() };
       },
       setTimeoutMs: setFigureTimeoutMs,
       hold: holdFigure,

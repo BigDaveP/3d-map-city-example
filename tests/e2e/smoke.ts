@@ -1372,10 +1372,31 @@ async function rapportsNature(b: Browser) {
     .catch(() => false);
   check("rapport de la Direction générale affiché", loaded);
   if (!loaded) return void (await ctx.close());
+  const AQ_ROUTE = (u: URL) => u.pathname === "/api/rapports/aqueduc";
+  let before = 0;
   for (const d of DIRECTION_IDS) {
+    if (d === "travaux-publics") {
+      // m8 : réponse de l'aqueduc retardée de 1,5 s ; la figure l'attend, sans prise jetée
+      await figureSettled(p);
+      before = await p.evaluate(() => (window as any).__rapports.figure().captures as number);
+      await p.route(AQ_ROUTE, async (route) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.continue();
+      });
+    }
     if (d !== "direction-generale") await openReportLive(p, d, "classic");
     // Travaux publics : les chiffres des secteurs arrivent de la route de l'aqueduc
-    if (d === "travaux-publics") await p.waitForFunction(() => document.querySelectorAll('.rp-screen [data-table="secteurs-aqueduc"] tbody tr').length === 10, null, { timeout: 15_000 }).catch(() => {});
+    if (d === "travaux-publics") {
+      await p.waitForFunction(() => document.querySelectorAll('.rp-screen [data-table="secteurs-aqueduc"] tbody tr').length === 10, null, { timeout: 15_000 }).catch(() => {});
+      const f = await figureSettled(p, 15_000);
+      const taken = (await p.evaluate(() => (window as any).__rapports.figure().captures as number)) - before;
+      check(
+        "Travaux publics, chiffres de l'aqueduc retardés de 1,5 s : une seule prise de la figure, faite avec eux (nom et état de chaque secteur)",
+        f.status === "ready" && taken === 1 && (f.labels?.length ?? 0) === 10 && f.labels!.every((l) => l.lines.length >= 2),
+        `${f.status}${f.reason ? ` (${f.reason})` : ""}, ${taken} prise(s), lignes ${JSON.stringify(f.labels?.map((l) => l.lines.length))}`,
+      );
+      await p.unroute(AQ_ROUTE);
+    }
     await reportNatures(p, DIRECTION_TITLES[d]);
     if (d === "amenagement" || d === "evaluation-finances") await quartierPrivacy(p, DIRECTION_TITLES[d]);
   }

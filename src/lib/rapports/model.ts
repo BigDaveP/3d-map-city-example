@@ -105,6 +105,8 @@ export interface Report {
     t0: number;
     /** bris en cours à t0 : le fond de l'Aqueduc marque le tronçon */
     incidentActive: boolean;
+    /** données de la figure en chargement (chiffres de l'aqueduc) : la figure attend, sans prise jetée */
+    waiting: boolean;
   };
   tables: ReportTable[];
   sources: string[];
@@ -117,7 +119,7 @@ export interface Report {
  * Ce qu'un rapport ajoute au tronc commun ; `sources` : les jeux que seul ce rapport affiche, en plus
  * de ceux de ses environnements (les quartiers de l'Aménagement et de l'Évaluation).
  */
-type Part = Pick<Report, "figures" | "notes" | "tables" | "limits"> & { figure: Omit<Report["figure"], "t0" | "incidentActive">; sources?: readonly string[] };
+type Part = Pick<Report, "figures" | "notes" | "tables" | "limits"> & { figure: Omit<Report["figure"], "t0" | "incidentActive" | "waiting">; sources?: readonly string[] };
 
 const MIN = 60_000;
 const SMALL = "moins de 5";
@@ -488,7 +490,7 @@ export function buildReport(input: ReportInput): Report {
     laterDecisions: laterDecisions(t0, actions, d.envs),
     alertsTitle: `Alertes ouvertes à ${hourLabel(t0)}`,
     alerts,
-    figure: { ...part.figure, t0, incidentActive: incidentActive(aqueducData(input.aqueduc), t0) },
+    figure: { ...part.figure, t0, incidentActive: incidentActive(aqueducData(input.aqueduc), t0), waiting: input.aqueduc === "chargement" },
     tables: part.tables,
     sources: [NON_OFFICIAL, ...new Set([...d.envs.flatMap((e) => ENV_SOURCES[e]), ...(part.sources ?? [])]), BASEMAP_ATTRIBUTION],
     limits: part.limits,

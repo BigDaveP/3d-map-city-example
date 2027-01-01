@@ -160,6 +160,11 @@ interface Run {
 
 let run: Run | null = null;
 let runs = 0;
+/** prises commencées (étape 1) depuis le chargement de la page : pilotage (aucune prise jetée, m8) */
+let captures = 0;
+
+/** Pilotage : nombre de prises commencées depuis le chargement de la page. */
+export const figureCaptures = () => captures;
 /** pilotage (vérifications) : la prise attend ici, inscriptions posées, tant que `hold` est tenu */
 let hold: { promise: Promise<void>; release: () => void } | null = null;
 
@@ -222,8 +227,8 @@ export function abortFigure(key?: string) {
 
 /**
  * Demande la figure `key` de `spec` dans le mode `mode`. `starting` : la carte démarre encore (ni
- * `ctx` ni échec connu) ; la demande attend, sous le délai de 10 s, qu'on la refasse avec sa carte.
- * Sans `ctx` et sans `starting`, la carte n'a pas démarré (étape 1).
+ * `ctx` ni échec connu), ou les données de la figure arrivent ; la demande attend, sous le délai de
+ * 10 s, qu'on la refasse prête. Sans `ctx` et sans `starting`, la carte n'a pas démarré (étape 1).
  */
 export function requestFigure(ctx: SceneCtx | null, spec: Report["figure"], mode: Mode, key: string, starting = false) {
   if (cached?.key === key) {
@@ -336,6 +341,7 @@ function rpData(map: MlMap, points: [number, number][], boxes: LabelBox[], leade
 }
 
 async function capture(r: Run, ctx: SceneCtx | null, spec: Report["figure"], mode: Mode) {
+  captures++;
   try {
     // 1. pas de carte : la raison du démarrage manqué
     if (!ctx) throw new FigureError(hasWebgl2() ? FIGURE_REASONS.map : FIGURE_REASONS.webgl2);
