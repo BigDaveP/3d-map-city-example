@@ -213,21 +213,21 @@ test("layoutLabels : 12 points sur un pixel restent dans l'image, séparés ou s
   const out = layoutLabels(points, heights, [800, 450]);
   assert.equal(out.length, 12);
   out.forEach(({ box, leader, overlap }, i) => {
-    assert.equal(box[2], 170);
+    assert.equal(box[2], 184);
     assert.equal(box[3], heights[i]);
     assert.ok(box[0] >= 8 && box[1] >= 8 && box[0] + box[2] <= 792 && box[1] + box[3] <= 442, `boîte ${i} dans l'image`);
     assert.equal(leader, !contains(box, points[i]));
     for (let j = 0; j < i; j++) assert.ok(apart(box, out[j].box) || overlap, `${i} et ${j}`);
   });
   // la première prend la place au-dessus du point, sans trait
-  assert.deepEqual(out[0].box, [315, 225 - heights[0], 170, heights[0]]);
+  assert.deepEqual(out[0].box, [308, 225 - heights[0], 184, heights[0]]);
   assert.equal(out[0].leader, false);
   assert.ok(out.some((o) => o.leader));
 });
 
 test("layoutLabels : un point isolé a sa boîte au-dessus de lui, sans trait ; le calcul est déterministe", () => {
   const [one] = layoutLabels([[300, 200]], [40], [800, 450]);
-  assert.deepEqual(one, { box: [215, 160, 170, 40], leader: false, overlap: false });
+  assert.deepEqual(one, { box: [208, 160, 184, 40], leader: false, overlap: false });
   const pts: [number, number][] = [
     [100, 100],
     [110, 105],

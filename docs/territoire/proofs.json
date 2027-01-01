@@ -1589,9 +1589,7 @@
               1
             ]
           },
-          "lignesCoupees": [
-            "q:28 : Vieilles-Forges / Saint-Jean"
-          ],
+          "lignesCoupees": [],
           "chevauchements": []
         },
         "pdf": {
@@ -1678,9 +1676,7 @@
               1
             ]
           },
-          "lignesCoupees": [
-            "q:28 : Vieilles-Forges / Saint-Jean"
-          ],
+          "lignesCoupees": [],
           "chevauchements": []
         },
         "pdf": {
@@ -1972,9 +1968,7 @@
             "defauts": []
           },
           "surfacesHic": null,
-          "lignesCoupees": [
-            "q:28 : Vieilles-Forges / Saint-Jean"
-          ],
+          "lignesCoupees": [],
           "chevauchements": []
         },
         "pdf": {
@@ -2056,9 +2050,7 @@
             "defauts": []
           },
           "surfacesHic": null,
-          "lignesCoupees": [
-            "q:28 : Vieilles-Forges / Saint-Jean"
-          ],
+          "lignesCoupees": [],
           "chevauchements": []
         },
         "pdf": {
@@ -2102,7 +2094,7 @@
       "etapes": [
         "lot3"
       ],
-      "date": "2027-01-01T18:44:34.407Z",
+      "date": "2027-01-01T18:50:55.913Z",
       "browser": "Chromium 159.0.8154.112",
       "webgl": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
       "gpu": false,

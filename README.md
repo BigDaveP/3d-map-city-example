@@ -76,7 +76,9 @@ sur chaque page. La synthèse d'une page de la Direction générale est sa premi
 avec une figure prise, la figure commence la page 2 (sans JavaScript, pas de figure : une seule page).
 Chaque chiffre dit sa nature (« réel », « estimé », « simulé », « taux de démo » ou « taux saisis »,
 « indice ») ; un quartier de moins de 5 unités n'est pas détaillé ; rien n'est conservé ni envoyé.
-Détails, constantes et limites : « À propos », section « Rapports ».
+Dans la figure, les étiquettes (boîtes de 184 px) gardent leurs lignes entières ; seul un titre trop long
+(« Notre-Dame-des-Sept-Allégresses », un long titre d'alerte) finit par « … », donné en entier dans
+les tableaux et la liste des alertes. Détails, constantes et limites : « À propos », section « Rapports ».
 
 ![Rapport des Travaux publics à 15 h, bris isolé et rinçage planifié : la figure prise dans la scène, ses 10 secteurs inscrits en HTML-in-Canvas](docs/territoire/rapport-travaux-publics-hic.png)
 

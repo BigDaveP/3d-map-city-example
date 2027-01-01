@@ -43,7 +43,7 @@ import { SCENARIO_DAY } from "../../src/lib/aqueduc/scenario";
 import { moneyShort } from "../../src/lib/evaluation/aggregate";
 import { DIRECTION_IDS } from "../../src/lib/rapports/directions";
 import { NON_OFFICIAL_LINE } from "../../src/lib/rapports/format";
-import { CITY_BOUNDS } from "../../src/lib/rapports/labels";
+import { CITY_BOUNDS, LABEL_W } from "../../src/lib/rapports/labels";
 import { NON_OFFICIAL } from "../../src/lib/territoire/about";
 import { atHour, dayStartOf, hourLabel } from "../../src/lib/territoire/day";
 import { parseCityPage } from "../../src/lib/territoire/meteo";
@@ -862,6 +862,13 @@ async function figureReady(p: Page, label: string, mode: "hic" | "classic", time
   const px = await imagePixels(p, f.url!, pts);
   const bad = labels.filter((_, i) => !near(px[2 * i], "#1f3a5f", 30) || !near(px[2 * i + 1], "#ffffff", 20)).map((l, i) => `${l.key} ${JSON.stringify(px[2 * i])} ${JSON.stringify(px[2 * i + 1])}`);
   check(`${label} : ${labels.length} boîte(s) dans l'image, bande #1f3a5f et intérieur blanc aux positions projetées`, labels.length > 0 && bad.length === 0, bad.join(" | ") || `${labels.length} boîtes`);
+  // R25 : aucune ligne après le titre (état, chiffres, nature) ne finit par « … », mesurée comme la
+  // figure l'écrit ; un titre trop long le peut (limite dite dans « À propos ») : ligne NOTE
+  const cut = await cutLines(p, labels);
+  const inner = cut.filter((c) => c.line > 0);
+  check(`${label} : aucune ligne après un titre coupée (boîtes de ${LABEL_W} px)`, inner.length === 0, inner.map(cutText).join(" ; ") || `${labels.reduce((n, l) => n + l.lines.length - 1, 0)} lignes entières`);
+  const titles = cut.filter((c) => c.line === 0);
+  if (titles.length) console.log(`NOTE   ${label} : titre(s) trop long(s) pour la boîte, finis par « … » (limite dite dans « À propos ») : ${titles.map(cutText).join(" ; ")}`);
   if (mode === "hic") {
     const hic = f.hic ?? [];
     const off = labels.filter((l) => {
@@ -1049,12 +1056,10 @@ async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
   const cut = await cutLines(p, r24.labels ?? []);
   const over = boxOverlaps(r24.labels ?? []);
   check(
-    "10 étiquettes : aucune ligne du Centre-ville ni aucune ligne après un titre ne finit par « … » (chacune mesurée dans sa boîte de 170 px)",
-    (r24.labels?.length ?? 0) === 10 && !cut.some((c) => c.line > 0 || c.key === "secteur:centre-ville"),
+    `10 étiquettes : aucune ligne du Centre-ville ne finit par « … » (chacune mesurée dans sa boîte de ${LABEL_W} px)`,
+    (r24.labels?.length ?? 0) === 10 && !cut.some((c) => c.key === "secteur:centre-ville"),
     `${r24.labels?.length ?? 0} étiquettes, ${r24.missing ?? 0} absente(s), chevauchements : ${over.length ? over.join(", ") : "aucun"} ; coupées : ${JSON.stringify(cut.map(cutText))}`,
   );
-  const titles = cut.filter((c) => c.line === 0);
-  if (titles.length) console.log(`NOTE   titre(s) trop long(s) pour la boîte, finis par « … » (limite dite dans « À propos ») : ${titles.map(cutText).join(" ; ")}`);
 
   // échecs (Review Focus 4) : délai dépassé, puis la figure suivante (F15)
   console.log(`\n== figure des rapports (${mode}) : échecs`);

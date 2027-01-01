@@ -1,7 +1,7 @@
 /**
  * Inscriptions d'une figure de rapport redessinées sur l'image (mode classique, spec 5.4) : la même
  * boîte que `.rp-flabel` (rapports.css), que le mode HTML-in-Canvas pose dans la scène. Boîte blanche
- * de 170 px, bord de 1 px `#c9d2de`, coins de 4 px, bande de 4 px `#1f3a5f` à gauche ; première ligne
+ * de 184 px (`LABEL_W`), bord de 1 px `#c9d2de`, coins de 4 px, bande de 4 px `#1f3a5f` à gauche ; première ligne
  * en gras de 12 px, les autres en 11 px, sur 14 px de haut ; une ligne trop longue finit par « … ».
  * Les mesures sont en px CSS de l'image (800 × 450) et dessinées à `scale` (2 : 1600 × 900). Sans
  * dépendance au navigateur : le contexte est passé, et se simule sous Node.

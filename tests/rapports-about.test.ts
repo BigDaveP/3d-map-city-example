@@ -72,7 +72,7 @@ test("constantes épinglées du plan : chacune a sa ligne, avec les lieux des al
   assert.match(find(/Délai/), /^10 s/);
   assert.match(find(/Échéance/), /4 s.*9 s/);
   for (const r of FIGURE_FAILURES) assert.ok(find(/Raisons/).includes(r), r);
-  assert.match(find(/^Étiquettes de la figure$/), /12 au plus.*170 px.*12 \+ 14 px par ligne \(2 à 4 lignes.*#c9d2de.*#1f3a5f/);
+  assert.match(find(/^Étiquettes de la figure$/), /12 au plus.*184 px.*12 \+ 14 px par ligne \(2 à 4 lignes.*#c9d2de.*#1f3a5f/);
   assert.doesNotMatch(find(/^Étiquettes de la figure$/), /2 ou 3 lignes/);
   // R24 : les adresses touchées et « rinçage planifié », chacun sur sa ligne
   assert.match(find(/^Étiquettes des autres figures$/), /chacun sur sa ligne.*adresses touchées.*rinçage planifié/);
@@ -91,8 +91,10 @@ test("limites (R24) : plus de troisième ligne coupée au secteur du bris ; les 
   assert.equal(labels.length, 1);
   assert.doesNotMatch(labels[0], /troisième ligne|la fin est coupée|au plus 3 lignes/);
   assert.match(labels[0], /finit par « … »/);
-  assert.match(labels[0], /Notre-Dame-des-Sept-Allégresses.*Vieilles-Forges \/ Saint-Jean/);
-  assert.match(labels[0], /31 adresses touchées \(simulé\)/);
+  assert.match(labels[0], /Notre-Dame-des-Sept-Allégresses.*Direction générale/);
+  // R25 : seuls des titres restent coupés ; la ligne des adresses touchées tient
+  assert.doesNotMatch(labels[0], /dépasse|Vieilles-Forges/);
+  assert.match(labels[0], /184 px.*titre.*autres lignes.*tiennent toutes, « 31 adresses touchées \(simulé\) » compris/);
 });
 
 test("limites : les plus petits quartiers réels, dits dans la limite, sont ceux des graines du serveur", async () => {

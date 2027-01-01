@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { fitText, drawLabels, lineMax, UI_FONT, type LabelCanvas } from "../src/client/territoire/rapports/drawLabels";
 import { figureCaption, figureOutcome, FIGURE_TIMEOUT_MS, labelDeadline } from "../src/client/territoire/rapports/figure";
-import { labelHeight } from "../src/lib/rapports/labels";
+import { LABEL_W, labelHeight } from "../src/lib/rapports/labels";
 
 describe("figureOutcome", () => {
   const ok = { webgl2: true, map: true, lost: false, elapsedMs: 9_999, dataFailed: false, timeoutMs: FIGURE_TIMEOUT_MS };
@@ -59,7 +59,7 @@ function recorder() {
 }
 
 describe("drawLabels", () => {
-  const box: [number, number, number, number] = [100, 50, 170, 40];
+  const box: [number, number, number, number] = [100, 50, LABEL_W, 40];
   it("bande de gauche en #1f3a5f, à (2·x, 2·y, 8, 2·h)", () => {
     const { c, calls } = recorder();
     drawLabels(c, [box], [["Centre-ville", "Normal"]], 2);
@@ -76,7 +76,7 @@ describe("drawLabels", () => {
     assert.equal(fill?.fillStyle, "#ffffff");
     assert.equal(stroke?.strokeStyle, "#c9d2de");
     assert.equal(stroke?.lineWidth, 2);
-    assert.deepEqual(rect?.args, [200, 100, 340, 80, 8]);
+    assert.deepEqual(rect?.args, [200, 100, 368, 80, 8]);
   });
   it("première ligne en gras de 24 px (12 × 2) dans la police de l'interface, les suivantes en 22 px", () => {
     const { c, calls } = recorder();
@@ -87,22 +87,24 @@ describe("drawLabels", () => {
     assert.equal(texts[1].font, `22px ${UI_FONT}`);
     assert.equal(texts[0].args[0], "Centre-ville");
   });
-  it("une ligne trop longue est coupée par « … » et tient dans 2 × (170 − 16)", () => {
+  it("une ligne trop longue est coupée par « … » et tient dans 2 × (184 − 16)", () => {
     const { c, calls } = recorder();
     const long = "Interdiction de stationner en vigueur dans la zone A du déneigement";
     drawLabels(c, [box], [[long, long]], 2);
     for (const t of calls.filter((k) => k.op === "fillText")) {
       const s = t.args[0] as string;
       assert.ok(s.endsWith("…"), s);
-      assert.ok(s.length * 7 <= 2 * (170 - 16), `${s} : ${s.length * 7}`);
+      assert.ok(s.length * 7 <= 2 * (184 - 16), `${s} : ${s.length * 7}`);
     }
   });
   it("R24 : 4 lignes dans une boîte de 12 + 14 × 4 = 68 px, chacune entière, à 14 px d'écart, dans la boîte", () => {
     const { c, calls } = recorder();
     const lines = ["Centre-ville", "Bris en cours", "6 adresses touchées (simulé)", "rinçage planifié"];
-    const tall: [number, number, number, number] = [100, 50, 170, labelHeight(4)];
+    const tall: [number, number, number, number] = [100, 50, LABEL_W, labelHeight(4)];
     assert.equal(tall[3], 68);
-    assert.equal(lineMax(170, 2), 308);
+    // R25 : 184 px, pour que « 31 adresses touchées (simulé) » (157 px à 11 px) tienne
+    assert.equal(LABEL_W, 184);
+    assert.equal(lineMax(LABEL_W, 2), 336);
     drawLabels(c, [tall], [lines], 2);
     const texts = calls.filter((k) => k.op === "fillText");
     assert.deepEqual(texts.map((t) => t.args[0]), lines);

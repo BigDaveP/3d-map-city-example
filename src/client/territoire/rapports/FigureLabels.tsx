@@ -1,7 +1,7 @@
 "use client";
 /**
  * Inscriptions d'une figure de rapport en mode HTML-in-Canvas (spec 5.4) : une surface `rp:<clé>` par
- * étiquette, la boîte `.rp-flabel` de 170 px (la même que `drawLabels` redessine en classique), posée
+ * étiquette, la boîte `.rp-flabel` de 184 px (`LABEL_W`) (la même que `drawLabels` redessine en classique), posée
  * au sol (`placeGround`, cap 0) au centre de sa boîte dans l'image, à l'échelle exacte de l'écran :
  * un px CSS de la surface est un px CSS de la carte. Vue de dessus : ni brouillard, ni ombre, ni
  * transition (aucune image prise à mi-fondu) ; les parties cachées par un bâtiment restent pleines

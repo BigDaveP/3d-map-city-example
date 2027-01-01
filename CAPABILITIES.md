@@ -188,12 +188,12 @@ redessinées sur l'image »). Le contenu des rapports est le même dans les deux
 - La règle des 5 unités (« moins de 5 ») n'est pas exercée par les vraies données : aucun quartier
   n'a moins de 5 unités (18 au moins pour l'Aménagement, 29 pour l'Évaluation et finances) ; elle
   est vérifiée par des tests unitaires.
-- Une ligne plus large que la boîte d'étiquette (170 px) finit par « … ». Dans les preuves, ce sont
-  des titres : « Notre-Dame-des-Sept-Allégresses » (Travaux publics), « Vieilles-Forges / Saint-Jean »
-  (Aménagement, Évaluation et finances) et deux alertes du rinçage (Direction générale) ; le script
-  des preuves les relève (`lignesCoupees`) et échoue si une autre ligne l'est. Une seule autre ligne
-  le serait : avant l'isolement du bris, « 31 adresses touchées (simulé) » dépasse de 3 px. Le
-  Centre-ville du bris isolé avec un rinçage planifié tient en 4 lignes entières (R24).
+- Un titre plus large que la boîte d'étiquette (184 px) finit par « … » : dans les preuves,
+  « Notre-Dame-des-Sept-Allégresses » (Travaux publics) et deux titres d'alertes du rinçage (Direction
+  générale) ; les tableaux et la liste des alertes les donnent en entier. Le script des preuves les
+  relève (`lignesCoupees`) et échoue si une autre ligne l'est ; le smoke vérifie chaque figure de la
+  même façon, y compris « 31 adresses touchées (simulé) » avant l'isolement du bris. Le Centre-ville
+  du bris isolé avec un rinçage planifié tient en 4 lignes entières (R24).
 - La Direction générale imprime sur deux pages quand sa figure est prise : la synthèse d'une page est
   la première ; sans JavaScript, pas de figure, une seule page.
 - Les figures sont prises sans GPU dans ces preuves (SwiftShader) ; une machine plus lente peut

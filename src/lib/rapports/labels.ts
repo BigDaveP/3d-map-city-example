@@ -22,8 +22,8 @@ export const CITY_BOUNDS: [[number, number], [number, number]] = [
 /** Au plus 12 étiquettes par figure (budget de la spec 5.4). */
 export const MAX_LABELS = 12;
 
-/** Largeur d'une boîte d'étiquette (px CSS). */
-export const LABEL_W = 170;
+/** Largeur d'une boîte d'étiquette (px CSS) : 184 (R25), pour que « 31 adresses touchées (simulé) » tienne entière. */
+export const LABEL_W = 184;
 
 /** Hauteur d'une boîte de `lines` lignes (px CSS) : 12 + 14 par ligne. */
 export const labelHeight = (lines: number) => 12 + 14 * lines;
