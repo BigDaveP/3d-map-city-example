@@ -46,10 +46,14 @@ test("période, figures prises dans la scène, règle des 5 unités, pas de cons
     "« Figure indisponible : <raison> »",
     "Règle des 5 unités",
     "« moins de 5 »",
-    "rien n'est enregistré ni envoyé",
     "Recharger la page efface vos décisions",
   ])
     assert.ok(text.includes(w), w);
+  // m4 : ce qui part au serveur, exactement (les chiffres de l'aqueduc : /api/rapports/aqueduc?t=&isolated=)
+  assert.ok(!text.includes("envoyé."), "plus de « rien n'est … envoyé »");
+  const sent = REPORT_POINTS.find((p) => p.startsWith("Pas de conservation"))!;
+  assert.match(sent, /rien n'est enregistré/);
+  assert.match(sent, /Une seule chose part au serveur de la démo.*Travaux publics.*l'heure simulée du rapport.*isolé le tronçon du bris.*aucune donnée personnelle.*ne les garde pas/);
 });
 
 test("R23 : la synthèse d'une page de la Direction générale est sa première page ; la figure commence la page 2", () => {

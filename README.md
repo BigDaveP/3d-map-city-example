@@ -75,7 +75,9 @@ du papier lettre, avec le pied « Démo non officielle — données ouvertes et 
 sur chaque page. La synthèse d'une page de la Direction générale est sa première page imprimée ;
 avec une figure prise, la figure commence la page 2 (sans JavaScript, pas de figure : une seule page).
 Chaque chiffre dit sa nature (« réel », « estimé », « simulé », « taux de démo » ou « taux saisis »,
-« indice ») ; un quartier de moins de 5 unités n'est pas détaillé ; rien n'est conservé ni envoyé.
+« indice ») ; un quartier de moins de 5 unités n'est pas détaillé ; rien n'est conservé, et seules l'heure du
+rapport et celle de l'isolement du bris partent au serveur (chiffres de l'aqueduc des Travaux publics),
+sans donnée personnelle.
 Dans la figure, les étiquettes (boîtes de 184 px) gardent leurs lignes entières ; seul un titre trop long
 (« Notre-Dame-des-Sept-Allégresses », un long titre d'alerte) finit par « … », donné en entier dans
 les tableaux et la liste des alertes. Détails, constantes et limites : « À propos », section « Rapports ».

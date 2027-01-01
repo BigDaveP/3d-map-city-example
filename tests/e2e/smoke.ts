@@ -3082,7 +3082,7 @@ async function aboutPage(b: Browser) {
   check(
     "section « Rapports » : période, figures prises dans la scène, six natures, règle des 5 unités, pas de conservation, synthèse d'une page de la Direction générale (R23), constantes et limites",
     rp.heading === 1 && rp.points >= 8 && rp.constants >= 14 && rp.limits >= 5 &&
-      ["figée ensuite", "« — inscriptions rendues dans la scène »", "« — inscriptions redessinées sur l'image »", "« taux saisis »", "« indice »", "Règle des 5 unités", "rien n'est enregistré ni envoyé", "la figure commence volontairement la page 2", "aucun quartier réel n'a moins de 5 unités"].every((w) => text.includes(w)),
+      ["figée ensuite", "« — inscriptions rendues dans la scène »", "« — inscriptions redessinées sur l'image »", "« taux saisis »", "« indice »", "Règle des 5 unités", "Une seule chose part au serveur de la démo", "la figure commence volontairement la page 2", "aucun quartier réel n'a moins de 5 unités"].every((w) => text.includes(w)),
     JSON.stringify(rp),
   );
   check("réel et simulé pour les 5 environnements ; constantes 10 h 00 et 15 h 00", (await p.locator("tr[data-env]").count()) === 5 && text.includes("10 h 00") && text.includes("15 h 00"));
