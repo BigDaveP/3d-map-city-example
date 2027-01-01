@@ -56,6 +56,11 @@ test("période, figures prises dans la scène, règle des 5 unités, pas de cons
   assert.match(sent, /Une seule chose part au serveur de la démo.*Travaux publics.*l'heure simulée du rapport.*isolé le tronçon du bris.*aucune donnée personnelle.*ne les garde pas/);
 });
 
+test("m6 : chaque rapport a ses tableaux, sauf la Direction générale", () => {
+  const first = REPORT_POINTS[0];
+  assert.match(first, /ses tableaux \(bouton « CSV »\), sauf la Direction générale, qui n'en a pas/);
+});
+
 test("R23 : la synthèse d'une page de la Direction générale est sa première page ; la figure commence la page 2", () => {
   const dg = REPORT_POINTS.find((p) => p.includes("synthèse d'une page"))!;
   assert.ok(dg.includes("est sa première page imprimée : en-tête, chiffres clés, décisions et alertes"), dg);

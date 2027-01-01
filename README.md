@@ -70,7 +70,8 @@ l'onglet à partir de la journée simulée et des décisions du visiteur : **Dir
 couvre la journée de minuit à l'heure simulée de son ouverture (figée ; « Mettre à jour » dès 15 min
 d'écart) et donne ses chiffres clés, les décisions du jour, les alertes ouvertes, une **figure prise
 dans la scène 3D** (inscriptions rendues dans la scène en HTML-in-Canvas, redessinées sur l'image en
-classique), des tableaux avec un bouton « CSV », ses sources et ses limites. « Imprimer / PDF » sort
+classique), des tableaux avec un bouton « CSV » (sauf la Direction générale, qui n'en a pas), ses
+sources et ses limites. « Imprimer / PDF » sort
 du papier lettre, avec le pied « Démo non officielle — données ouvertes et simulations » et la période
 sur chaque page. La synthèse d'une page de la Direction générale est sa première page imprimée ;
 avec une figure prise, la figure commence la page 2 (sans JavaScript, pas de figure : une seule page).
