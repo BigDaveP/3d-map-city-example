@@ -84,7 +84,7 @@ export const REPORT_CONSTANTS: ReportConstant[] = [
   {
     label: "Disposition des étiquettes",
     value:
-      "gloutonne, dans l'ordre des rangs, la même dans les deux modes : au-dessus du point, au-dessous, à droite, à gauche, puis les 8 directions à 24, 48 … 168 px ; la première place dans l'image (marge de 8 px) à 4 px des boîtes déjà posées ; à défaut, la première place dans l'image, et le chevauchement est compté ; un trait de rappel quand la boîte ne couvre pas son point",
+      "gloutonne, dans l'ordre des rangs, la même dans les deux modes : au-dessus du point, au-dessous, à droite, à gauche, puis les 8 directions à 24, 48 … 168 px ; la première place dans l'image (marge de 8 px) à 4 px des boîtes déjà posées ; à défaut, l'étiquette n'est pas posée (ni boîte, ni point, ni trait) et la légende la compte et la nomme (« 1 inscription non placée : … ») ; un trait de rappel quand la boîte ne couvre pas son point",
     origin: "choix de la démo",
   },
   { label: "Points et traits de rappel", value: `couches MapLibre dans les deux modes : points de 4 px ${LABEL_BOX_COLORS.stripe} cerclés de blanc, traits de 1,5 px`, origin: "choix de la démo" },

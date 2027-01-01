@@ -77,6 +77,9 @@ test("constantes épinglées du plan : chacune a sa ligne, avec les lieux des al
   // R24 : les adresses touchées et « rinçage planifié », chacun sur sa ligne
   assert.match(find(/^Étiquettes des autres figures$/), /chacun sur sa ligne.*adresses touchées.*rinçage planifié/);
   assert.match(find(/Disposition/), /au-dessus.*au-dessous.*à droite.*à gauche.*24, 48 … 168 px.*8 px.*4 px.*trait de rappel/);
+  // une étiquette sans place libre n'est pas posée : comptée et nommée dans la légende, jamais cachée sous une autre
+  assert.match(find(/Disposition/), /n'est pas posée.*« 1 inscription non placée : … »/);
+  assert.doesNotMatch(find(/Disposition/), /chevauchement/);
   assert.match(find(/Lieux des alertes/), /Centre-ville.*rinçage planifié.*point d'étiquette.*Sans lieu sur la carte/);
   assert.match(find(/^CSV$/), /point-virgule.*BOM.*CRLF.*point décimal.*rapport-<direction>-<aaaa-mm-jj>-<hhmm>-<tableau>\.csv/);
   assert.match(find(/Impression/), /lettre.*14 mm.*18 mm.*Démo non officielle — données ouvertes et simulations · <période>/);

@@ -146,12 +146,12 @@ const holds = ([x, y, w, h]: Box, [px, py]: [number, number]) => px >= x && px <
  * Disposition gloutonne, dans l'ordre des rangs (choix du plan, la même dans les deux modes) :
  * candidates au-dessus du point, au-dessous, à droite, à gauche, puis les 8 directions à 24, 48 …
  * 168 px. La première candidate dans l'image (marge 8 px) qui s'écarte de 4 px des boîtes déjà posées
- * est gardée. Sinon, la première candidate dans l'image (ou, à défaut, la boîte au-dessus ramenée
- * dans l'image) est gardée, et le chevauchement est compté. Un trait de rappel est tracé quand la boîte
- * ne contient pas son point. `points` en px CSS de l'image de taille `size`.
+ * est gardée. Sinon, l'étiquette n'est pas posée (`placed` faux, R14) : la figure la retire et sa
+ * légende la compte et la nomme ; les suivantes ne s'écartent pas de sa boîte. Un trait de rappel est
+ * tracé quand la boîte ne contient pas son point. `points` en px CSS de l'image de taille `size`.
  */
-export function layoutLabels(points: readonly [number, number][], heights: readonly number[], size: [number, number]): { box: Box; leader: boolean; overlap: boolean }[] {
-  const out: { box: Box; leader: boolean; overlap: boolean }[] = [];
+export function layoutLabels(points: readonly [number, number][], heights: readonly number[], size: [number, number]): { box: Box; leader: boolean; placed: boolean }[] {
+  const out: { box: Box; leader: boolean; placed: boolean }[] = [];
   points.forEach((p, i) => {
     const h = heights[i];
     const cands: Box[] = [...DIRS.slice(0, 4).map(([dx, dy]) => side(p, dx, dy, LABEL_W, h))];
@@ -160,16 +160,11 @@ export function layoutLabels(points: readonly [number, number][], heights: reado
         const k = dx !== 0 && dy !== 0 ? d / Math.SQRT2 : d;
         cands.push(side([p[0] + dx * k, p[1] + dy * k], dx, dy, LABEL_W, h));
       }
-    const inside = cands.filter((b) => inImage(b, size));
-    const free = inside.find((b) => out.every((o) => clears(b, o.box)));
-    let box: Box;
-    if (free) box = free;
-    else if (inside.length) box = inside[0];
-    else {
-      const [x, y] = cands[0];
-      box = [Math.min(Math.max(x, EDGE), size[0] - EDGE - LABEL_W), Math.min(Math.max(y, EDGE), size[1] - EDGE - h), LABEL_W, h];
-    }
-    out.push({ box, leader: !holds(box, p), overlap: !free });
+    const free = cands.find((b) => inImage(b, size) && out.every((o) => !o.placed || clears(b, o.box)));
+    // sans place libre : la place qu'elle aurait prise, ramenée dans l'image, pour mémoire seulement
+    const [x, y] = cands[0];
+    const box: Box = free ?? [Math.min(Math.max(x, EDGE), size[0] - EDGE - LABEL_W), Math.min(Math.max(y, EDGE), size[1] - EDGE - h), LABEL_W, h];
+    out.push({ box, leader: !holds(box, p), placed: !!free });
   });
   return out;
 }

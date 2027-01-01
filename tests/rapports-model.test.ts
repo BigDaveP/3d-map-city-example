@@ -217,27 +217,60 @@ type Box = [number, number, number, number];
 const contains = ([x, y, w, h]: Box, [px, py]: [number, number]) => px >= x && px <= x + w && py >= y && py <= y + h;
 const apart = (a: Box, b: Box) => a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1];
 
-test("layoutLabels : 12 points sur un pixel restent dans l'image, séparés ou signalés, avec un trait quand le point est hors de la boîte", () => {
+test("layoutLabels : 12 points sur un pixel restent dans l'image, séparés, ou non posés ; un trait quand le point est hors de la boîte", () => {
   const points = Array.from({ length: 12 }, (): [number, number] => [400, 225]);
   const heights = points.map((_, i) => labelHeight(i % 2 ? 3 : 2));
   const out = layoutLabels(points, heights, [800, 450]);
   assert.equal(out.length, 12);
-  out.forEach(({ box, leader, overlap }, i) => {
+  out.forEach(({ box, leader }, i) => {
     assert.equal(box[2], 184);
     assert.equal(box[3], heights[i]);
     assert.ok(box[0] >= 8 && box[1] >= 8 && box[0] + box[2] <= 792 && box[1] + box[3] <= 442, `boîte ${i} dans l'image`);
     assert.equal(leader, !contains(box, points[i]));
-    for (let j = 0; j < i; j++) assert.ok(apart(box, out[j].box) || overlap, `${i} et ${j}`);
   });
+  // les boîtes posées ne se touchent jamais (4 px d'écart) : aucune n'en cache une autre
+  const placed = out.filter((o) => o.placed);
+  placed.forEach((a, i) => placed.slice(0, i).forEach((b) => assert.ok(apart(a.box, [b.box[0] - 4, b.box[1] - 4, b.box[2] + 8, b.box[3] + 8]), `${i}`)));
   // la première prend la place au-dessus du point, sans trait
   assert.deepEqual(out[0].box, [308, 225 - heights[0], 184, heights[0]]);
   assert.equal(out[0].leader, false);
   assert.ok(out.some((o) => o.leader));
 });
 
+test("layoutLabels : sans place libre, l'étiquette n'est pas posée (placed faux) et ne gêne pas les suivantes", () => {
+  // image de 200 × 100 : une seule boîte de 184 × 40 y tient
+  const two = layoutLabels(
+    [
+      [100, 30],
+      [100, 30],
+    ],
+    [40, 40],
+    [200, 100],
+  );
+  assert.deepEqual(
+    two.map((o) => o.placed),
+    [true, false],
+  );
+  // la deuxième (190 px de haut) ne tient nulle part ; la troisième prend la place libre qu'elle aurait recouverte
+  const three = layoutLabels(
+    [
+      [100, 150],
+      [100, 100],
+      [100, 40],
+    ],
+    [40, 190, 40],
+    [200, 200],
+  );
+  assert.deepEqual(
+    three.map((o) => o.placed),
+    [true, false, true],
+  );
+  assert.deepEqual(three[2].box, [8, 40, 184, 40]);
+});
+
 test("layoutLabels : un point isolé a sa boîte au-dessus de lui, sans trait ; le calcul est déterministe", () => {
   const [one] = layoutLabels([[300, 200]], [40], [800, 450]);
-  assert.deepEqual(one, { box: [208, 160, 184, 40], leader: false, overlap: false });
+  assert.deepEqual(one, { box: [208, 160, 184, 40], leader: false, placed: true });
   const pts: [number, number][] = [
     [100, 100],
     [110, 105],

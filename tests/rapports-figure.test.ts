@@ -41,6 +41,14 @@ describe("figureCaption", () => {
     assert.equal(figureCaption(base, "hic", 2), `${base} — inscriptions rendues dans la scène ; 2 inscriptions pas prêtes à temps : absentes de l'image`);
     assert.equal(figureCaption(base, "hic", 1), `${base} — inscriptions rendues dans la scène ; 1 inscription pas prête à temps : absente de l'image`);
   });
+  it("inscriptions sans place libre : comptées et nommées", () => {
+    assert.equal(figureCaption(base, "classic", 0, ["Centre-ville"]), `${base} — inscriptions redessinées sur l'image ; 1 inscription non placée : Centre-ville`);
+    assert.equal(
+      figureCaption(base, "hic", 1, ["Centre-ville", "Zone B"]),
+      `${base} — inscriptions rendues dans la scène ; 1 inscription pas prête à temps : absente de l'image ; 2 inscriptions non placées : Centre-ville, Zone B`,
+    );
+    assert.equal(figureCaption(base, "hic", 0, []), `${base} — inscriptions rendues dans la scène`);
+  });
 });
 
 /** Contexte 2D qui enregistre les appels ; `measureText` : 7 unités par caractère. */

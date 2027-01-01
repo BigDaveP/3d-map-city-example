@@ -9,9 +9,10 @@
  *     plat, nord en haut ;
  *  4. le module de l'environnement (sauf la Direction générale) est monté en « mode figure » : ses
  *     couches seules ;
- *  5. les étiquettes du rapport sont disposées (`layoutLabels`) ; points et traits de rappel sont des
- *     couches MapLibre (`rp-points`, `rp-leaders`) dans les deux modes ; en HTML-in-Canvas, les boîtes
- *     sont des surfaces `rp:<clé>` posées au sol (`FigureLabels`) ;
+ *  5. les étiquettes du rapport sont disposées (`layoutLabels`) ; une étiquette sans place libre n'est
+ *     pas posée, et la légende la compte et la nomme ; points et traits de rappel sont des couches
+ *     MapLibre (`rp-points`, `rp-leaders`) dans les deux modes ; en HTML-in-Canvas, les boîtes sont des
+ *     surfaces `rp:<clé>` posées au sol (`FigureLabels`) ;
  *  6. un rendu, puis `idle` ;
  *  7. HTML-in-Canvas : chaque surface attend sa capture jusqu'à `labelDeadline` ; celles qui ne sont
  *     pas prêtes quittent l'image (surface, point et trait) et la légende le dit ;
@@ -77,10 +78,15 @@ export const MODE_SUFFIX: Record<Mode, string> = {
   classic: "— inscriptions redessinées sur l'image",
 };
 
-/** Légende de la figure prise : celle du rapport, le mode, puis les inscriptions absentes de l'image. */
-export function figureCaption(base: string, mode: Mode, missing: number): string {
+/**
+ * Légende de la figure prise : celle du rapport, le mode, puis les inscriptions absentes de l'image :
+ * pas prêtes à temps (HTML-in-Canvas, R14), puis sans place libre (`unplaced`, leurs titres).
+ */
+export function figureCaption(base: string, mode: Mode, missing: number, unplaced: readonly string[] = []): string {
   const note = missing > 0 ? ` ; ${missing} ${missing > 1 ? "inscriptions pas prêtes à temps : absentes" : "inscription pas prête à temps : absente"} de l'image` : "";
-  return `${base} ${MODE_SUFFIX[mode]}${note}`;
+  const n = unplaced.length;
+  const off = n > 0 ? ` ; ${n} ${n > 1 ? "inscriptions non placées" : "inscription non placée"} : ${unplaced.join(", ")}` : "";
+  return `${base} ${MODE_SUFFIX[mode]}${note}${off}`;
 }
 
 export interface FigureLabelOut {
@@ -101,7 +107,7 @@ export interface HicRecord {
 export type FigureState =
   | { status: "idle" }
   | { status: "preparing" }
-  | { status: "ready"; url: string; caption: string; labels: FigureLabelOut[]; missing: number; hic?: HicRecord[] }
+  | { status: "ready"; url: string; caption: string; labels: FigureLabelOut[]; missing: number; unplaced: string[]; hic?: HicRecord[] }
   | { status: "failed"; reason: string };
 
 type Ready = Extract<FigureState, { status: "ready" }>;
@@ -402,19 +408,23 @@ async function capture(r: Run, ctx: SceneCtx | null, spec: Report["figure"], mod
       }
     }
 
-    // 5. étiquettes, points et traits de rappel
-    const labels = spec.labels;
-    const points = labels.map((l): [number, number] => {
+    // 5. étiquettes, points et traits de rappel ; une étiquette sans place libre n'est pas posée
+    //    (ni boîte, ni point, ni trait) : la légende la compte et la nomme
+    const projected = spec.labels.map((l): [number, number] => {
       const p = map.project(l.at);
       return [p.x, p.y];
     });
-    const layout = layoutLabels(
-      points,
-      labels.map((l) => labelHeight(l.lines.length)),
+    const all = layoutLabels(
+      projected,
+      spec.labels.map((l) => labelHeight(l.lines.length)),
       [W, H],
     );
-    const boxes = layout.map((b) => b.box);
-    const leaders = layout.map((b) => b.leader);
+    const unplaced = spec.labels.filter((_, i) => !all[i].placed).map((l) => l.lines[0]);
+    const on = all.map((_, i) => i).filter((i) => all[i].placed);
+    const labels = on.map((i) => spec.labels[i]);
+    const points = on.map((i) => projected[i]);
+    const boxes = on.map((i) => all[i].box);
+    const leaders = on.map((i) => all[i].leader);
     const keep = labels.map(() => true);
     const data = rpData(map, points, boxes, leaders, keep);
     map.addSource("rp-leaders", { type: "geojson", data: data.lines });
@@ -496,7 +506,7 @@ async function capture(r: Run, ctx: SceneCtx | null, spec: Report["figure"], mod
     const blob = await until(r, new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png")));
     if (!blob) throw new FigureError(FIGURE_REASONS.lost);
     if (run !== r) return;
-    const state: Ready = { status: "ready", url: URL.createObjectURL(blob), caption: figureCaption(spec.caption, mode, missing), labels: kept, missing, hic: hicRecord };
+    const state: Ready = { status: "ready", url: URL.createObjectURL(blob), caption: figureCaption(spec.caption, mode, missing, unplaced), labels: kept, missing, unplaced, hic: hicRecord };
     run = null;
     cleanup(r);
     cached = { key: r.key, state };

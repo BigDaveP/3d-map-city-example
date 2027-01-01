@@ -599,6 +599,8 @@ type FigureProbe = {
   url?: string;
   caption?: string;
   missing?: number;
+  /** titres des étiquettes sans place libre, retirées de l'image (R14) */
+  unplaced?: string[];
   labels?: { key: string; box: [number, number, number, number]; lines: string[] }[];
   hic?: { key: string; at: [number, number] | null; captures: number }[];
   width?: number;
@@ -850,7 +852,15 @@ async function figureReady(p: Page, label: string, mode: "hic" | "classic", time
   check(`${label} : figure prête en moins de ${timeout / 1000} s, 1600 × 900`, f.status === "ready" && f.width === 1600 && f.height === 900, `${f.status}${f.reason ? ` (${f.reason})` : ""}, ${f.width} × ${f.height}, ${Date.now() - t} ms (SwiftShader, sans GPU)`);
   if (f.status !== "ready") return f;
   const caption = (await p.locator(".rp-screen .rp-figure figcaption p").first().innerText()).trim();
-  check(`${label} : légende terminée par « ${suffix} », texte de l'image (alt)`, caption === f.caption && caption.endsWith(suffix) && (await p.locator(".rp-screen .rp-figure-slot img").getAttribute("alt")) === caption, caption);
+  check(`${label} : légende avec « ${suffix} », texte de l'image (alt)`, caption === f.caption && caption.includes(` ${suffix}`) && (await p.locator(".rp-screen .rp-figure-slot img").getAttribute("alt")) === caption, caption);
+  // une étiquette sans place libre n'est jamais cachée sous une autre : retirée, comptée et nommée (R14)
+  const unplaced = f.unplaced ?? [];
+  const n = unplaced.length;
+  check(
+    `${label} : étiquettes non placées comptées et nommées dans la légende (${n})`,
+    n === 0 ? !caption.includes("non placée") : caption.includes(`${n} ${n > 1 ? "inscriptions non placées" : "inscription non placée"} : ${unplaced.join(", ")}`),
+    caption,
+  );
   const labels = f.labels ?? [];
   const pts = labels.flatMap((l): [number, number][] => {
     const [x, y, w, h] = l.box;

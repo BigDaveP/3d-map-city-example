@@ -1721,6 +1721,7 @@ type FigureProbe = {
   url?: string;
   caption?: string;
   missing?: number;
+  unplaced?: string[];
   labels?: { key: string; box: [number, number, number, number]; lines: string[] }[];
   hic?: { key: string; at: [number, number] | null; captures: number }[];
   width?: number;
@@ -1914,6 +1915,7 @@ async function rapports3(b: Browser, mode: Mode) {
         legende: f.caption ?? null,
         etiquettes: f.labels?.length ?? 0,
         absentes: f.missing ?? 0,
+        nonPlacees: f.unplaced ?? [],
         bandes: f.status === "ready" ? await stripeChecks(p, f) : null,
         surfacesHic: mode === "hic" ? { surfaces: f.hic?.length ?? 0, capturesParSurface: [...new Set((f.hic ?? []).map((h) => h.captures))] } : null,
         // lignes plus larges que leur boîte (finies par « … » dans l'image), chevauchements de boîtes
@@ -1962,7 +1964,7 @@ const lot3Failures: string[] = [];
 function lot3Checks(
   name: string,
   d: DirectionId,
-  figure: { statut: string; taille: string | null; etiquettes: number; absentes: number; bandes: { boites: number; defauts: string[] } | null; surfacesHic: { surfaces: number; capturesParSurface: number[] } | null; centreVille?: string[] | null },
+  figure: { statut: string; taille: string | null; etiquettes: number; absentes: number; nonPlacees: string[]; bandes: { boites: number; defauts: string[] } | null; surfacesHic: { surfaces: number; capturesParSurface: number[] } | null; centreVille?: string[] | null },
   coupees: CutLine[],
   pdf: { pdfinfo: string; pages: number; piedParPage: boolean[]; bandeDuPied: string[]; figureEnPage: number[] },
   csv: { tableau: string; lignes: number; crlf: boolean; bom: boolean }[],
@@ -1970,6 +1972,7 @@ function lot3Checks(
   const fail = (what: string) => lot3Failures.push(`${name} : ${what}`);
   if (figure.statut !== "ready" || figure.taille !== "1600 × 900") fail(`figure ${figure.statut}, ${figure.taille ?? "sans taille"}`);
   if (figure.absentes) fail(`${figure.absentes} inscription(s) absente(s) de l'image`);
+  if (figure.nonPlacees.length) fail(`inscription(s) non placée(s) : ${figure.nonPlacees.join(", ")}`);
   if (figure.bandes && figure.bandes.defauts.length) fail(`bande ou intérieur hors couleur : ${figure.bandes.defauts.join(", ")}`);
   if (figure.surfacesHic && (figure.surfacesHic.surfaces !== figure.etiquettes || figure.surfacesHic.capturesParSurface.join() !== "1")) fail(`surfaces ${figure.surfacesHic.surfaces} pour ${figure.etiquettes} étiquettes, captures ${figure.surfacesHic.capturesParSurface.join("/")}`);
   // R24 : aucune ligne après un titre coupée (état, chiffres, nature) ; un titre trop long finit par
