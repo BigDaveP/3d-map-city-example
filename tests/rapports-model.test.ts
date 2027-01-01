@@ -417,6 +417,38 @@ test("travauxPublics : un rinçage planifié puis annulé n'est plus « planifi�
   assert.ok(tp2.figure.labels.find((l) => l.key === "secteur:centre-ville")!.lines.some((x) => x.includes("rinçage planifié")));
 });
 
+test("R24 : bris et rinçage planifié dans le même secteur : 4 lignes, chacune entière, boîte de 68 px", () => {
+  const t0 = at("15:00");
+  const plan: FlushPlan = {
+    sectorId: "centre-ville",
+    sectorName: "Centre-ville",
+    tranche: 0,
+    tranches: 3,
+    start: at("18:45"),
+    end: at("21:00"),
+    addresses: 120,
+    noticeEnd: at("23:00"),
+    steps: [],
+  };
+  const actions: EnvAction[] = [
+    { at: at("14:50"), kind: "rincage", plan },
+    { at: at("14:55"), kind: "isolate" },
+  ];
+  const aq = aqueducReport(getModel(), t0, at("14:55"), getCampaignLengths());
+  const touched = aq.impact.lowPressureAddresses + aq.impact.withoutWaterAddresses;
+  assert.equal(touched, 6);
+  const tp = buildReport(input("travaux-publics", { t0, actions, aqueduc: aq }));
+  const cv = tp.figure.labels.find((l) => l.key === "secteur:centre-ville")!;
+  assert.equal(cv.lines.length, 4);
+  assert.equal(cv.lines[0], "Centre-ville");
+  assert.deepEqual(cv.lines.slice(2), ["6 adresses touchées (simulé)", "rinçage planifié"]);
+  for (const line of cv.lines) assert.ok(!line.includes(" · ") && !line.endsWith("…"), line);
+  assert.equal(labelHeight(cv.lines.length), 68);
+  // les autres secteurs gardent 2 lignes ; aucune boîte n'a plus de 4 lignes
+  assert.ok(tp.figure.labels.filter((l) => l !== cv).every((l) => l.lines.length === 2));
+  assert.equal(aq.incident?.sectorId, "centre-ville");
+});
+
 test("Direction générale : 7 chiffres clés, natures des environnements, légende des alertes sans lieu", () => {
   const t0 = at("15:00");
   const dg = buildReport(input("direction-generale", { t0, resume: resume(), mode: "classic" }));

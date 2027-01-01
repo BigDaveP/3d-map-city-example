@@ -274,8 +274,8 @@ export function travauxPublics(i: ReportInput, _alerts: readonly Alert[], source
       ...(active && aq.incident?.sectorId === seed.id ? [`${int(touched)} adresses touchées (simulé)`] : []),
       ...(planned?.plan.sectorId === seed.id ? ["rinçage planifié"] : []),
     ];
-    const lines = [s.name, sectorStatus(s, s.sensorAlerts).label];
-    if (extra.length) lines.push(extra.join(" · "));
+    // une ligne chacune (R24) : 2 à 4 lignes, aucune ne réunit les deux
+    const lines = [s.name, sectorStatus(s, s.sensorAlerts).label, ...extra];
     return { key: `secteur:${seed.id}`, at: seed.at, lines, rank };
   });
 

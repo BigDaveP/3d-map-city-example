@@ -32,6 +32,9 @@ export type LabelCanvas = Pick<CanvasRenderingContext2D, "fillRect" | "strokeRec
   lineWidth: number;
 };
 
+/** Largeur laissée au texte d'une boîte de `w` px CSS, à l'échelle `scale` : au-delà, la ligne finit par « … ». */
+export const lineMax = (w: number, scale: number) => scale * (w - PAD_LEFT - PAD_RIGHT);
+
 /** Police de la ligne `i` à l'échelle `scale`. */
 export const labelFont = (i: number, scale: number) => (i === 0 ? `bold ${12 * scale}px ${UI_FONT}` : `${11 * scale}px ${UI_FONT}`);
 
@@ -62,7 +65,7 @@ export function drawLabels(c: LabelCanvas, boxes: readonly LabelBox[], lines: re
     c.fillStyle = LABEL_COLORS.stripe;
     c.fillRect(s * x, s * y, s * STRIPE, s * h);
     // lignes
-    const max = s * (w - PAD_LEFT - PAD_RIGHT);
+    const max = lineMax(w, s);
     (lines[k] ?? []).forEach((text, i) => {
       c.font = labelFont(i, s);
       c.fillStyle = i === 0 ? LABEL_COLORS.ink : LABEL_COLORS.ink2;

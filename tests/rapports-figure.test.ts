@@ -1,8 +1,9 @@
 /** Figure des rapports : raison d'un échec, échéance des inscriptions, boîte redessinée sur l'image (mode classique). */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { fitText, drawLabels, UI_FONT, type LabelCanvas } from "../src/client/territoire/rapports/drawLabels";
+import { fitText, drawLabels, lineMax, UI_FONT, type LabelCanvas } from "../src/client/territoire/rapports/drawLabels";
 import { figureCaption, figureOutcome, FIGURE_TIMEOUT_MS, labelDeadline } from "../src/client/territoire/rapports/figure";
+import { labelHeight } from "../src/lib/rapports/labels";
 
 describe("figureOutcome", () => {
   const ok = { webgl2: true, map: true, lost: false, elapsedMs: 9_999, dataFailed: false, timeoutMs: FIGURE_TIMEOUT_MS };
@@ -95,6 +96,19 @@ describe("drawLabels", () => {
       assert.ok(s.endsWith("…"), s);
       assert.ok(s.length * 7 <= 2 * (170 - 16), `${s} : ${s.length * 7}`);
     }
+  });
+  it("R24 : 4 lignes dans une boîte de 12 + 14 × 4 = 68 px, chacune entière, à 14 px d'écart, dans la boîte", () => {
+    const { c, calls } = recorder();
+    const lines = ["Centre-ville", "Bris en cours", "6 adresses touchées (simulé)", "rinçage planifié"];
+    const tall: [number, number, number, number] = [100, 50, 170, labelHeight(4)];
+    assert.equal(tall[3], 68);
+    assert.equal(lineMax(170, 2), 308);
+    drawLabels(c, [tall], [lines], 2);
+    const texts = calls.filter((k) => k.op === "fillText");
+    assert.deepEqual(texts.map((t) => t.args[0]), lines);
+    const ys = texts.map((t) => t.args[2] as number);
+    assert.deepEqual(ys.slice(1).map((y, i) => y - ys[i]), [28, 28, 28]);
+    assert.ok(ys[3] < 2 * (tall[1] + tall[3]), String(ys[3]));
   });
   it("fitText garde une ligne qui tient", () => assert.equal(fitText("Normal", 100, (s) => s.length * 7), "Normal"));
 });

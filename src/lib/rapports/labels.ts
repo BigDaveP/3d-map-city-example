@@ -32,6 +32,7 @@ export interface FigureLabel {
   key: string;
   /** point [lng, lat] que l'étiquette désigne */
   at: [number, number];
+  /** titre d'abord ; 1 ligne sans données, sinon 2 à 4 (R24 : un secteur de l'aqueduc en a 4 avec le bris et un rinçage) */
   lines: string[];
   /** rang de pose (0 : la première posée) */
   rank: number;
