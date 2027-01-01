@@ -7,7 +7,7 @@
  * vers le cadrage du suivant (1,2 s), puis celui-ci est monté.
  *
  * Rapports (`/carte/rapports[/direction]`) : aucun module ; le rapport vivant (`ReportScreen`) recouvre
- * la carte, avec la barre et la frise, sans le sélecteur. Arrivée directe sur un rapport : la carte
+ * la carte, inerte dessous (ni Tab, ni lecteur d'écran), avec la barre et la frise, sans le sélecteur. Arrivée directe sur un rapport : la carte
  * démarre au cadrage de la ville entière, à plat. Si elle ne démarre pas, le rapport reste affiché
  * (sans alerte `.aq-fatal`) et la vue du serveur reste masquée : un seul rapport à l'écran et à
  * l'impression.
@@ -252,7 +252,9 @@ export default function TerritoireScene() {
       <AppBar map={ctx?.map ?? null} env={env} report={report} />
       <NoApiBanner />
       <main className="aq-stage">
-        <div className="aq-map" ref={container} role="region" aria-label="Carte 3D de Trois-Rivières" />
+        {/* sous un rapport, la carte est cachée : inerte (ni Tab, ni clavier, ni lecteur d'écran) ; la
+            figure la pilote par programme, sans focus */}
+        <div className="aq-map" ref={container} role="region" aria-label="Carte 3D de Trois-Rivières" inert={report !== null} />
         {!report && (!ctx || pending) && !envError && (
           <p className="aq-loading" role="status">
             {ctx ? "Chargement de l'environnement…" : "Chargement de la carte…"}

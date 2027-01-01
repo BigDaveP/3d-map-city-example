@@ -422,6 +422,28 @@ async function rapportsDirect(b: Browser) {
   await nctx.close();
 }
 
+/**
+ * Tabulations depuis le haut de la page : combien s'arrêtent sur un élément, lesquelles dans la carte
+ * (`.aq-map`), et si la carte est inerte.
+ */
+async function tabTour(p: Page, n: number) {
+  await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const inMap: string[] = [];
+  let stops = 0;
+  for (let i = 0; i < n; i++) {
+    await p.keyboard.press("Tab");
+    const at = await p.evaluate(() => {
+      const a = document.activeElement;
+      if (!a || a === document.body) return null;
+      return { map: !!a.closest(".aq-map"), what: `${a.tagName.toLowerCase()}.${String(a.getAttribute("class") ?? "").split(" ")[0]}` };
+    });
+    if (!at) continue;
+    stops++;
+    if (at.map) inMap.push(at.what);
+  }
+  return { inMap, stops, inert: await p.evaluate(() => !!document.querySelector<HTMLElement>(".aq-map")?.inert) };
+}
+
 /** Ferme les deux vannes de la coupe à l'étape d'isolation : dans la scène (HTML-in-Canvas) ou dans la fiche (classique). */
 async function closeBreakValves(p: Page, mode: "hic" | "classic") {
   if (mode === "classic") {
@@ -521,6 +543,13 @@ async function rapportsLive(b: Browser, mode: "hic" | "classic") {
     JSON.stringify(entries),
   );
   check("fil « Rapports · Travaux publics »", (await p.locator(".aq-app .tr-crumb").innerText()).includes("Rapports · Travaux publics"));
+  // I3 : la carte cachée sous le rapport est inerte ; Tab ne s'y arrête jamais
+  const onReport = await tabTour(p, 80);
+  check(
+    "rapport ouvert : carte cachée inerte, aucune des 80 tabulations ne s'arrête dans .aq-map",
+    onReport.inert && onReport.stops >= 10 && onReport.inMap.length === 0,
+    JSON.stringify({ inert: onReport.inert, stops: onReport.stops, inMap: onReport.inMap.slice(0, 5) }),
+  );
 
   // CSV des secteurs de l'aqueduc, une fois les données de la route arrivées
   const sectorRows = p.locator('.rp-screen [data-table="secteurs-aqueduc"] tbody tr');
@@ -576,6 +605,9 @@ async function rapportsLive(b: Browser, mode: "hic" | "classic") {
     moved && back2.marker && back2.pipes && back2.screens === 0 && (await moduleLayers(p, ["rp-"])).length === 0,
     JSON.stringify(back2),
   );
+  // I3 : le rapport quitté, la carte n'est plus inerte et Tab y revient
+  const offReport = await tabTour(p, 80);
+  check("rapport quitté : la carte n'est plus inerte, Tab s'y arrête de nouveau", !offReport.inert && offReport.inMap.length > 0, JSON.stringify({ inert: offReport.inert, stops: offReport.stops, inMap: offReport.inMap.slice(0, 3) }));
 
   // secteur tracé dans l'Évaluation (une fois, en classique) : son bilan passe au rapport Évaluation et finances (F9)
   if (mode === "classic") {
