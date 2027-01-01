@@ -1132,12 +1132,17 @@ const LABEL_COLUMNS = ["Quartier", "Secteur", "Zone", "Tournée", "Équipe", "Gr
 /** En-tête de colonne terminé par sa nature : « (simulé) », ou avec l'unité, « (réel, ha) ». */
 const NATURE_HEADER = new RegExp(`\\((${NATURES.join("|")})(, [^()]+)?\\)$`);
 
+/** Tableaux de chaque rapport (`model.ts`) : aucun pour la Direction générale. */
+const REPORT_TABLES: Record<string, number> = { "direction-generale": 0, "travaux-publics": 3, amenagement: 2, "evaluation-finances": 1 };
+
 /**
  * Natures du rapport vivant affiché : chaque `.rp-key` a une seule `.rp-nature`, l'un des six mots ;
- * chaque en-tête de tableau finit par sa nature, sauf les colonnes d'étiquettes.
+ * chaque en-tête de tableau finit par sa nature, sauf les colonnes d'étiquettes ; le rapport a tous
+ * ses tableaux (un rapport qui en perdrait passerait sinon sans en-tête à lire).
  */
 async function reportNatures(p: Page, label: string) {
   const r = await p.evaluate(() => ({
+    direction: (window as any).__rapports?.state().direction as string,
     keys: [...document.querySelectorAll(".rp-screen .rp-key")].map((k) => ({ label: k.querySelector("dt")?.textContent ?? "", natures: [...k.querySelectorAll(".rp-nature")].map((n) => n.textContent ?? "") })),
     heads: [...document.querySelectorAll(".rp-screen .rp-table thead th")].map((th) => th.textContent ?? ""),
     tables: document.querySelectorAll(".rp-screen .rp-table").length,
@@ -1151,48 +1156,80 @@ async function reportNatures(p: Page, label: string) {
   );
   check(
     `${label} : chaque colonne de chiffres de ses tableaux finit par sa nature, « (nature) » ou « (nature, unité) », sauf les étiquettes (${LABEL_COLUMNS.join(", ")})`,
-    r.heads.length >= 3 * r.tables && heads.length === 0,
-    heads.length ? JSON.stringify(heads) : `${r.heads.length} en-têtes, ${r.tables} tableau(x)`,
+    r.tables === REPORT_TABLES[r.direction] && r.heads.length >= 3 * r.tables && heads.length === 0,
+    heads.length ? JSON.stringify(heads) : `${r.heads.length} en-têtes, ${r.tables} tableau(x) sur ${REPORT_TABLES[r.direction]} attendu(s) (${r.direction})`,
   );
 }
 
-/** Rangées du tableau des quartiers du rapport vivant : nom et cellule « Unités (réel) ». */
+/**
+ * Rangées du tableau des quartiers du rapport vivant : nom, cellule « Unités (réel) » et les cellules
+ * qui la suivent (toutes tirées des unités, « — » pour un quartier de moins de 5 unités).
+ */
 const quartierRows = (p: Page) =>
   p.evaluate(() => {
     // sélecteurs posés sur le document : le cadre d'impression (table .rp-page) a son propre tbody
     const q = '.rp-screen [data-table="quartiers"]';
     const heads = [...document.querySelectorAll(`${q} thead th`)].map((x) => x.textContent ?? "");
     const u = heads.indexOf("Unités (réel)");
-    const rows = [...document.querySelectorAll(`${q} tbody tr`)].map((tr) => [tr.children[0]?.textContent ?? "", tr.children[u]?.textContent ?? ""] as [string, string]);
+    const rows = [...document.querySelectorAll(`${q} tbody tr`)].map((tr) => {
+      const cells = [...tr.children].map((c) => c.textContent ?? "");
+      return { name: cells[0] ?? "", units: cells[u] ?? "", after: cells.slice(u + 1) };
+    });
     return { heads, rows };
   });
+
+/** « moins de 5 » : quartier de moins de 5 unités (règle des 5 unités, spec 5.6). */
+const SMALL_UNITS = "moins de 5";
+
+/**
+ * Règle des 5 unités dans le rapport : si des quartiers de moins de 5 unités existent, « moins de 5 »
+ * et « — » dans leurs autres cellules ; sinon, rien à voir ici — la ligne NOTE le dit, la règle est
+ * couverte par tests/rapports-model.test.ts et n'est pas comptée comme vérifiée de bout en bout.
+ */
+function smallRowsNote(label: string, rows: Awaited<ReturnType<typeof quartierRows>>["rows"]) {
+  const small = rows.filter((r) => r.units === SMALL_UNITS);
+  if (!small.length) {
+    console.log(`NOTE   ${label} : aucun quartier de moins de 5 unités dans les données — la règle des 5 unités n'est pas exercée ici ; elle est couverte par tests/rapports-model.test.ts`);
+    return;
+  }
+  const bad = small.filter((r) => !r.after.every((c) => c === "—"));
+  check(`${label} : quartiers de moins de 5 unités : « moins de 5 », « — » dans leurs autres cellules tirées des unités`, bad.length === 0, `${small.length} quartier(s), hors règle : ${JSON.stringify(bad)}`);
+}
 
 /**
  * Confidentialité des quartiers (spec 5.6) : une rangée par quartier (29 et « Hors quartier » en
  * dernier), jamais une unité ; ni propriétaire, ni matricule, ni adresse, ni indice d'usage en
- * colonne ; « Unités » vaut 5 ou plus, sinon « moins de 5 ».
+ * colonne ; aucun nombre d'unités sous 5 affiché. Les quartiers de moins de 5 unités : `smallRowsNote`.
  */
 async function quartierPrivacy(p: Page, label: string) {
   const { heads, rows } = await quartierRows(p);
   const all = await p.locator(".rp-screen .rp-table thead th").allInnerTexts();
-  const small = (v: string) => v === "moins de 5";
-  const bad = rows.filter(([, v]) => !small(v) && !(Number(v.replace(/\s/g, "")) >= 5));
+  const under5 = rows.filter((r) => r.units !== SMALL_UNITS && !(Number(r.units.replace(/\s/g, "")) >= 5));
   check(
-    `${label} : 30 rangées de quartier (« Hors quartier » en dernier), aucune unité listée ; ni propriétaire, matricule, adresse ni indice en colonne ; « Unités » de 5 ou plus, sinon « moins de 5 »`,
-    heads.includes("Unités (réel)") && rows.length === 30 && rows.at(-1)![0].startsWith("Hors quartier") && bad.length === 0 && !all.some((h) => /propriétaire|matricule|adresse|indice/i.test(h)),
-    `${rows.length} rangées, ${rows.filter(([, v]) => small(v)).length} « moins de 5 », hors règle : ${JSON.stringify(bad)}`,
+    `${label} : 30 rangées de quartier (« Hors quartier » en dernier), aucune unité listée ; ni propriétaire, matricule, adresse ni indice en colonne ; aucun nombre d'unités sous 5 affiché`,
+    heads.includes("Unités (réel)") && rows.length === 30 && rows.at(-1)!.name.startsWith("Hors quartier") && under5.length === 0 && !all.some((h) => /propriétaire|matricule|adresse|indice/i.test(h)),
+    `${rows.length} rangées, sous 5 : ${JSON.stringify(under5)}`,
   );
+  smallRowsNote(label, rows);
 }
 
-/** Étiquettes d'une figure par quartier : chacune nomme un quartier du tableau, jamais « Hors quartier » ni un quartier de moins de 5 unités. */
+/**
+ * Étiquettes d'une figure par quartier : chacune nomme un quartier du tableau, jamais « Hors
+ * quartier » (ni, s'il y en a, un quartier de moins de 5 unités : `smallRowsNote` dit quand il n'y en a pas).
+ */
 async function quartierLabels(p: Page, f: FigureProbe, label: string) {
   const { rows } = await quartierRows(p);
   const labels = f.labels ?? [];
   const bad = labels.filter((l) => {
-    const row = rows.find(([name]) => name === l.lines[0]);
-    return !row || row[0].startsWith("Hors quartier") || row[1] === "moins de 5";
+    const row = rows.find((r) => r.name === l.lines[0]);
+    return !row || row.name.startsWith("Hors quartier") || row.units === SMALL_UNITS;
   });
-  check(`${label} : chaque étiquette nomme un quartier du tableau de 5 unités ou plus, jamais « Hors quartier »`, labels.length > 0 && bad.length === 0, bad.map((l) => l.lines[0]).join(", ") || `${labels.length} étiquettes`);
+  const small = rows.filter((r) => r.units === SMALL_UNITS).length;
+  check(
+    `${label} : chaque étiquette nomme un quartier du tableau, jamais « Hors quartier »${small ? " ni un quartier de moins de 5 unités" : ""}`,
+    labels.length > 0 && bad.length === 0,
+    bad.map((l) => l.lines[0]).join(", ") || `${labels.length} étiquettes${small ? "" : " (aucun quartier de moins de 5 unités dans les données)"}`,
+  );
 }
 
 /**
@@ -1258,7 +1295,7 @@ async function rapportsRincage(b: Browser, mode: "hic" | "classic") {
   const cancelAt = acts.find((a) => a.kind === "rincage-annule")?.at ?? 0;
   check(
     "Aqueduc : rinçage du Centre-ville planifié à 11:00, annulé à 11:30",
-    first?.sectorName === "Centre-ville" && acts.map((a) => a.kind).join(" ") === "rincage rincage-annule" && localTime(acts[0].at) === "11:00" && localTime(cancelAt) === "11:30",
+    first?.plan.sectorName === "Centre-ville" && localTime(first.at) === "11:00" && acts.map((a) => a.kind).join(" ") === "rincage rincage-annule" && localTime(acts[0].at) === "11:00" && localTime(cancelAt) === "11:30",
     JSON.stringify(acts.map((a) => `${a.kind}@${localTime(a.at)}`)),
   );
 
@@ -1285,7 +1322,11 @@ async function rapportsRincage(b: Browser, mode: "hic" | "classic") {
   await p.locator(".rp-screen .rp-actions a", { hasText: /^Ouvrir Aqueduc$/ }).click({ timeout: 10_000 }).catch(() => {});
   await p.waitForFunction(() => (window as any).__territoire?.rincage && (window as any).__aqueduc && !document.querySelector(".rp-screen"), null, { timeout: 30_000 }).catch(() => {});
   const second = await planFlush(p, atHour(SCENARIO_DAY, "12:00"));
-  check("Aqueduc rouvert : rinçage du Centre-ville replanifié à 12:00", second?.sectorName === "Centre-ville", second ? `${second.sectorName}, départ ${localTime(second.start)}` : "aucun plan");
+  check(
+    "Aqueduc rouvert : une nouvelle action rincage, Centre-ville, posée à 12:00",
+    second?.plan.sectorName === "Centre-ville" && localTime(second.at) === "12:00",
+    second ? `${second.plan.sectorName}, posée à ${localTime(second.at)}, départ ${localTime(second.plan.start)}` : "aucune nouvelle action rincage",
+  );
   await openReportLive(p, "travaux-publics", mode);
   await p.waitForFunction(() => [...document.querySelectorAll(".rp-screen .rp-key dt")].some((e) => e.textContent === "Rinçage planifié · Centre-ville"), null, { timeout: 15_000 }).catch(() => {});
   const j2 = await journalOf();
@@ -1734,16 +1775,28 @@ async function narrow(b: Browser, js: boolean) {
       const b = w.getBoundingClientRect();
       return { overflow, wide: w.scrollWidth > w.clientWidth + 1, moved, left: Math.round(b.left), right: Math.round(b.right) };
     });
-    return { below, reached: q.top >= 0 && q.top < innerHeight, sw: document.documentElement.scrollWidth, vw: innerWidth, wraps };
+    // le rapport vivant défile dans son propre cadre (.rp-screen, overflow: auto) : un débordement y
+    // resterait caché à documentElement ; il doit tenir dans sa largeur, lui aussi
+    const screen = document.querySelector<HTMLElement>(".rp-screen");
+    const tables = [...document.querySelectorAll<HTMLElement>(`${root}.rp-table`)];
+    return {
+      below,
+      reached: q.top >= 0 && q.top < innerHeight,
+      sw: document.documentElement.scrollWidth,
+      vw: innerWidth,
+      screen: screen ? { sw: screen.scrollWidth, cw: screen.clientWidth } : null,
+      unwrapped: tables.filter((t) => t.parentElement?.className !== "rp-table-wrap").length,
+      wraps,
+    };
   }, root);
   check(
-    `rapport des Travaux publics à 390 px (${js ? "vivant" : "serveur"}) : il défile jusqu'aux limites, sans défilement horizontal de la page (scrollWidth = 390)`,
-    !!r && r.below && r.reached && r.sw === 390,
-    JSON.stringify(r && { below: r.below, reached: r.reached, sw: r.sw }),
+    `rapport des Travaux publics à 390 px (${js ? "vivant" : "serveur"}) : il défile jusqu'aux limites, sans défilement horizontal de la page (scrollWidth = 390)${js ? " ni de son cadre .rp-screen (scrollWidth ≤ clientWidth)" : ""}`,
+    !!r && r.below && r.reached && r.sw === 390 && (!js || (!!r.screen && r.screen.sw <= r.screen.cw)),
+    JSON.stringify(r && { below: r.below, reached: r.reached, sw: r.sw, screen: r.screen }),
   );
   check(
-    `rapport à 390 px (${js ? "vivant" : "serveur"}) : chaque tableau dans la fenêtre, dans un .rp-table-wrap qui défile (overflow-x auto) ; les tableaux larges y défilent`,
-    !!r && r.wraps.length === 3 && r.wraps.every((w) => w.overflow === "auto" && w.left >= 0 && w.right <= 390 && (!w.wide || w.moved > 0)) && r.wraps.some((w) => w.wide),
+    `rapport à 390 px (${js ? "vivant" : "serveur"}) : chaque tableau dans la fenêtre, dans son propre .rp-table-wrap qui défile (overflow-x auto) ; les tableaux larges y défilent`,
+    !!r && r.unwrapped === 0 && r.wraps.length === 3 && r.wraps.every((w) => w.overflow === "auto" && w.left >= 0 && w.right <= 390 && (!w.wide || w.moved > 0)) && r.wraps.some((w) => w.wide),
     JSON.stringify(r?.wraps),
   );
   if (js) check("aucune erreur console", errors.length === 0, errors.join(" | "));
@@ -5350,14 +5403,21 @@ async function flushForm(p: Page) {
 
 /**
  * Planifie dans l'Aqueduc, l'horloge épinglée à `at`, la journée du Centre-ville qui rince 13C1949,
- * au départ proposé ; rend le plan de l'action `rincage` posée (null sans plan).
+ * au départ proposé ; rend l'action `rincage` posée par ce clic (heure et plan), null si aucune
+ * nouvelle action n'a été posée (un plan plus ancien ne compte pas).
  */
-async function planFlush(p: Page, at: number) {
+async function planFlush(p: Page, at: number): Promise<{ at: number; plan: any } | null> {
+  const count = () => p.evaluate(() => ((window as any).__territoire.store.getState().actions as { kind: string }[]).filter((a) => a.kind === "rincage").length);
   await pin(p, at);
+  const before = await count();
   const { form } = await flushForm(p);
   await form.getByRole("button", { name: "Planifier", exact: true }).click();
   await p.getByTestId("flush-planned").waitFor({ timeout: 5_000 }).catch(() => {});
-  return p.evaluate(() => (window as any).__territoire.store.getState().actions.findLast((a: any) => a.kind === "rincage")?.plan ?? null);
+  if ((await count()) !== before + 1) return null;
+  return p.evaluate(() => {
+    const a = (window as any).__territoire.store.getState().actions.findLast((x: any) => x.kind === "rincage");
+    return { at: a.at as number, plan: a.plan };
+  });
 }
 
 /**
@@ -5543,7 +5603,7 @@ async function rincageRun(b: Browser, mode: "hic" | "classic") {
   const rc = (f: string) => p.evaluate((k) => (window as any).__territoire.rincage[k](), f);
 
   // planifier à 13:20 la journée qui rince 13C1949, départ proposé (14:00)
-  const plan = await planFlush(p, atHour(SCENARIO_DAY, "13:20"));
+  const plan = (await planFlush(p, atHour(SCENARIO_DAY, "13:20")))?.plan ?? null;
   check("plan posé à 13:20 : départ à 14:00", !!plan && localTime(plan.start) === "14:00", plan ? localTime(plan.start) : "aucun plan");
   if (!plan) return void (await ctx.close());
   const s0 = plan.steps[0];
