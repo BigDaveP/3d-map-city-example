@@ -2956,6 +2956,18 @@ async function aboutPage(b: Browser) {
     text.includes("Simulation : la collecte a lieu chaque jour dans la démo") && /8 semaines/.test(text) && consts >= 10 && text.includes("+20 min") && text.includes("15 km/h") && text.includes("12 min sur place"),
     `${consts} constantes`,
   );
+  const rp = {
+    heading: await p.locator("h2#rapports").count(),
+    points: await p.locator("[data-testid=rapports-points] li").count(),
+    constants: await p.locator("[data-testid=rapports-constants] tbody tr").count(),
+    limits: await p.locator("[data-testid=rapports-limits] li").count(),
+  };
+  check(
+    "section « Rapports » : période, figures prises dans la scène, six natures, règle des 5 unités, pas de conservation, synthèse d'une page de la Direction générale (R23), constantes et limites",
+    rp.heading === 1 && rp.points >= 8 && rp.constants >= 14 && rp.limits >= 5 &&
+      ["figée ensuite", "« — inscriptions rendues dans la scène »", "« — inscriptions redessinées sur l'image »", "« taux saisis »", "« indice »", "Règle des 5 unités", "rien n'est enregistré ni envoyé", "la figure commence volontairement la page 2", "aucun quartier réel n'a moins de 5 unités"].every((w) => text.includes(w)),
+    JSON.stringify(rp),
+  );
   check("réel et simulé pour les 5 environnements ; constantes 10 h 00 et 15 h 00", (await p.locator("tr[data-env]").count()) === 5 && text.includes("10 h 00") && text.includes("15 h 00"));
   check("lien vers le banc (/bench) et retour à l'accueil", (await p.locator('main a[href="/bench"]').count()) === 1 && (await p.locator('a[href="/"]').count()) >= 1);
   if (process.env.SHOT_ABOUT) {

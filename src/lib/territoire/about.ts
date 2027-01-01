@@ -251,6 +251,7 @@ export const TRY_IT = [
   "Dans le Zonage : cliquer un code posé au sol, puis « Comparer » et une deuxième zone ; chercher une adresse dans la barre, puis passer à l'Évaluation : la même adresse reste sélectionnée.",
   "Dans l'Évaluation : « Dessiner un secteur » (clics, puis double-clic) pour son bilan et ses recettes estimées aux taux de démo.",
   "Dans l'Aqueduc : « Planifier un rinçage », puis avancer la frise : l'équipe va de poteau en poteau, vannes fermées et poteau ouvert dans la scène.",
+  "Après une décision, « Rapports » dans la barre : le rapport de la direction la reprend, avec une figure prise dans la scène ; « CSV » pour un tableau, « Imprimer / PDF » pour le papier.",
 ];
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;

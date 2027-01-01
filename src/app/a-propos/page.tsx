@@ -15,13 +15,14 @@ import {
   SOURCES,
   TRY_IT,
 } from "@/lib/territoire/about";
+import { REPORT_CONSTANTS, REPORT_LIMITS, REPORT_POINTS } from "@/lib/territoire/aboutRapports";
 import { COMPATIBLE_TABLE, REF_CONSTANTS, REF_LIMITS, type RefConstant } from "@/lib/territoire/aboutRef";
 import { ENV_IDS, ENVS } from "@/lib/territoire/envs";
 
 export const metadata: Metadata = {
   title: "À propos · Territoire · Trois-Rivières (démo non officielle)",
   description:
-    "Démo non officielle : sources et licences des données ouvertes, ce qui est réel et ce qui est simulé, constantes de la journée de démo, de la collecte, du zonage, de l'évaluation et du rinçage.",
+    "Démo non officielle : sources et licences des données ouvertes, ce qui est réel et ce qui est simulé, constantes de la journée de démo, de la collecte, du zonage, de l'évaluation, du rinçage et des rapports des directions.",
 };
 
 export const viewport: Viewport = { themeColor: "#ffffff" };
@@ -262,6 +263,42 @@ export default function AboutPage() {
           <h3 id="limites">Limites connues</h3>
           <ul data-testid="ref-limits">
             {REF_LIMITS.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="rapports">
+          <h2 id="rapports">Rapports</h2>
+          <ul data-testid="rapports-points">
+            {REPORT_POINTS.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+          <h3 id="rapports-consts">Constantes des rapports</h3>
+          <div className="tr-table-wrap">
+            <table className="tr-table" data-testid="rapports-constants" aria-labelledby="rapports-consts">
+              <thead>
+                <tr>
+                  <th scope="col">Constante</th>
+                  <th scope="col">Valeur</th>
+                  <th scope="col">Origine</th>
+                </tr>
+              </thead>
+              <tbody>
+                {REPORT_CONSTANTS.map((c) => (
+                  <tr key={c.label}>
+                    <th scope="row">{c.label}</th>
+                    <td>{c.value}</td>
+                    <td>{c.origin}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <h3 id="rapports-limites">Limites des rapports</h3>
+          <ul data-testid="rapports-limits">
+            {REPORT_LIMITS.map((t) => (
               <li key={t}>{t}</li>
             ))}
           </ul>
