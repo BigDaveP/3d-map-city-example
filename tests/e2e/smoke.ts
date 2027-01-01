@@ -3284,6 +3284,35 @@ async function stackedUnits(): Promise<{ mats: string[]; at: [number, number] }>
   return { mats: best.map((i) => d.mat[i]), at: [d.x[best[0]] / 1e6, d.y[best[0]] / 1e6] };
 }
 
+/**
+ * « Dessiner un secteur » à la souris : un rectangle de 320 × 240 px au centre de la carte (quatre
+ * clics, puis un double-clic au quatrième sommet), puis attend le bilan du panneau et, en
+ * HTML-in-Canvas, la surface `ev-sector`. Rend le centre de la carte (px de la page) et `drawing()`
+ * tel que lu juste après le bouton.
+ */
+async function drawSector(p: Page, mode: "hic" | "classic") {
+  const box = await p.evaluate(() => {
+    const r = (window as any).__territoire.map.getContainer().getBoundingClientRect();
+    return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+  });
+  const corners: [number, number][] = [
+    [box.cx - 160, box.cy - 120],
+    [box.cx + 160, box.cy - 120],
+    [box.cx + 160, box.cy + 120],
+    [box.cx - 160, box.cy + 120],
+  ];
+  await p.getByRole("button", { name: "Dessiner un secteur" }).click();
+  const drawingOn: boolean = await p.evaluate(() => (window as any).__territoire.evaluation.drawing());
+  for (const [x, y] of corners) {
+    await p.mouse.click(x, y);
+    await p.waitForTimeout(350);
+  }
+  await p.mouse.dblclick(corners[3][0], corners[3][1]);
+  await p.locator(".ev-result").waitFor({ timeout: 5_000 }).catch(() => {});
+  if (mode === "hic") await p.waitForFunction(() => !!(window as any).__hicMap?.layer?.panels.get("ev-sector")?.tex, null, { timeout: 10_000 }).catch(() => {});
+  return { box, drawingOn };
+}
+
 /** Secteur dessiné par `evaluation` dans chaque mode : polygone et nombres de sector(), comparés d'un mode à l'autre. */
 const evSectorDrawn: Partial<Record<"hic" | "classic", { ring: [number, number][]; sector: { units: number; total: number; revenue: number } | null }>> = {};
 
@@ -3292,7 +3321,8 @@ const evSectorDrawn: Partial<Record<"hic" | "classic", { ring: [number, number][
  * bascule de coloration ; fiche d'une unité, « N unités à ce point » et ‹ › (la valeur posée dans la
  * scène suit) ; secteur dessiné (4 clics et un double-clic) avec son bilan, ses recettes « taux de
  * démo » et un taux changé ; secteur dans le fleuve vide ; Échap pendant un dessin ; cercle au
- * clavier ; adresse cherchée (P37) ; passage au Zonage pendant un dessin, puis retour (lieu gardé).
+ * clavier ; adresse cherchée (P37) ; passage au Zonage pendant un dessin, puis retour (lieu gardé) ;
+ * secteur tracé gardé après un passage au Zonage, puis « Effacer ».
  */
 async function evaluation(b: Browser, mode: "hic" | "classic") {
   const EV = `/carte/evaluation?mode=${mode}`;
@@ -3422,25 +3452,7 @@ async function evaluation(b: Browser, mode: "hic" | "classic") {
   await p.waitForTimeout(200);
 
   // --- secteur dessiné : quatre clics, puis un double-clic au quatrième sommet
-  const box = await p.evaluate(() => {
-    const r = (window as any).__territoire.map.getContainer().getBoundingClientRect();
-    return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
-  });
-  const corners: [number, number][] = [
-    [box.cx - 160, box.cy - 120],
-    [box.cx + 160, box.cy - 120],
-    [box.cx + 160, box.cy + 120],
-    [box.cx - 160, box.cy + 120],
-  ];
-  await p.getByRole("button", { name: "Dessiner un secteur" }).click();
-  const drawingOn = await p.evaluate(() => (window as any).__territoire.evaluation.drawing());
-  for (const [x, y] of corners) {
-    await p.mouse.click(x, y);
-    await p.waitForTimeout(350);
-  }
-  await p.mouse.dblclick(corners[3][0], corners[3][1]);
-  await p.locator(".ev-result").waitFor({ timeout: 5_000 }).catch(() => {});
-  if (mode === "hic") await waitTex("ev-sector");
+  const { box, drawingOn } = await drawSector(p, mode);
   const drawn = await p.evaluate(() => {
     const w = window as any;
     const map = w.__territoire.map;
@@ -3652,6 +3664,46 @@ async function evaluation(b: Browser, mode: "hic" | "classic") {
   await p.waitForFunction(() => (window as any).__territoire.evaluation?.selected(), null, { timeout: 30_000 }).catch(() => {});
   const back = await p.evaluate(() => ({ selected: (window as any).__territoire.evaluation?.selected() ?? null, card: document.querySelector('[data-testid="inspector"]')?.textContent ?? "", sector: (window as any).__territoire.evaluation?.sector() ?? null }));
   check("retour à l'Évaluation : l'unité du lieu gardé est sélectionnée, fiche à l'adresse choisie, aucun secteur", back.selected === "783359778800000000" && back.card.includes("140 rue Saint-Antoine") && back.sector === null, JSON.stringify({ ...back, card: back.card.slice(0, 80) }));
+
+  // --- secteur gardé d'une visite à l'autre : tracé, Zonage, retour ; puis « Effacer »
+  // `polygons` : polygones que porte la source ev-sector (ses deux couches sont toujours là)
+  const kept = () =>
+    p.evaluate(() => {
+      const w = window as any;
+      const data = w.__territoire.map.getSource("ev-sector")?.serialize().data;
+      const features: any[] = data?.type === "Feature" ? [data] : (data?.features ?? []);
+      return {
+        sector: w.__territoire.evaluation.sector(),
+        polygons: features.filter((f) => f.geometry?.type === "Polygon").length,
+        ring: JSON.stringify(features[0]?.geometry?.coordinates ?? null),
+        result: document.querySelector(".ev-result")?.textContent ?? "",
+        card: document.querySelector('[data-panel="ev-sector"], .ev-pin .ev-sector')?.textContent ?? "",
+        surface: !!w.__hicMap?.layer?.panels.get("ev-sector")?.tex,
+        pins: document.querySelectorAll(".ev-pin .ev-sector").length,
+      };
+    });
+  const viaSwitcher = async (name: RegExp, ready: string) => {
+    await p.locator(".tr-switcher-btn").click();
+    await p.getByRole("dialog", { name: "Changer d'environnement" }).getByRole("button", { name }).click();
+    await p.waitForFunction(ready, null, { timeout: 30_000 }).catch(() => {});
+  };
+  await jump([-72.545, 46.345], 14);
+  await drawSector(p, mode);
+  const before = await kept();
+  await viaSwitcher(/Zonage/, "!!(window.__territoire.zonage && window.__territoire.map.getLayer('zn-fill'))");
+  await viaSwitcher(/Évaluation/, "!!(window.__territoire.evaluation && window.__territoire.map.getSource('ev-sector'))");
+  if (mode === "hic") await waitTex("ev-sector");
+  await p.waitForTimeout(500);
+  const after = await kept();
+  check(
+    `secteur tracé, Zonage, retour : mêmes nombres de sector(), la source ev-sector porte le même polygone (1), bilan au panneau et ${mode === "hic" ? "surface ev-sector" : "marqueur"} dans la scène`,
+    (before.sector?.units ?? 0) > 0 && before.polygons === 1 && JSON.stringify(after.sector) === JSON.stringify(before.sector) && after.polygons === 1 && after.ring === before.ring && before.result !== "" && after.result === before.result && before.card.includes(moneyShort(before.sector?.total ?? 0)) && after.card === before.card && (mode === "hic" ? after.surface : after.pins === 1),
+    JSON.stringify({ before: { sector: before.sector, polygons: before.polygons }, after: { ...after, ring: after.ring === before.ring, result: after.result === before.result, card: after.card === before.card } }),
+  );
+  await p.locator(".ev-result").getByRole("button", { name: "Effacer" }).click({ timeout: 5_000 }).catch(() => {});
+  await p.waitForTimeout(500);
+  const cleared = await kept();
+  check("« Effacer » : plus de secteur, la source ev-sector ne porte aucun polygone, plus de bilan", after.sector !== null && after.polygons === 1 && cleared.sector === null && cleared.polygons === 0 && cleared.result === "" && cleared.card === "" && cleared.pins === 0, JSON.stringify(cleared));
   check("aucune erreur console", errors.length === 0, errors.join(" | "));
   await ctx.close();
 }

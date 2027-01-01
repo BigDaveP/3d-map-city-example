@@ -44,10 +44,9 @@ export function useEvaluation<T>(sel: (s: EvaluationState) => T): T {
   return useStore(evaluationStore, sel);
 }
 
-/** Remet l'état à zéro (démontage) ; la coloration et les taux choisis restent pour la page. */
+/** Démontage : la sélection et le dessin en cours s'effacent ; la coloration, les taux et le secteur restent pour la page. */
 export function resetEvaluation() {
-  const { colorBy, rates } = evaluationStore.getState();
-  evaluationStore.setState({ ...initial(), colorBy, rates });
+  evaluationStore.setState({ selection: null, drawing: false });
 }
 
 let stackCache: { d: EvaluationData; i: number; stack: number[] } | null = null;
@@ -95,6 +94,9 @@ export function stepStack(d: EvaluationData, delta: -1 | 1) {
 export const startDrawing = () => evaluationStore.setState({ drawing: true, sector: null });
 export const stopDrawing = () => evaluationStore.setState({ drawing: false });
 export const setSectorValue = (sector: Sector | null) => evaluationStore.setState({ sector, drawing: false });
+
+/** Secteur tracé (ou cercle) gardé pour la page, que l'Évaluation soit montée ou non : les rapports le lisent. */
+export const evaluationSector = (): Sector | null => evaluationStore.getState().sector;
 
 /** Numéro de chaque secteur, dans l'ordre de création (version de sa surface dans la scène). */
 const serials = new WeakMap<Sector, number>();

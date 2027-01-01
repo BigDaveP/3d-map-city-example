@@ -5,7 +5,8 @@
  * unités au même point), un secteur dessiné à la main ou un cercle au clavier avec son bilan et ses
  * recettes estimées aux taux de démo. Le chargement attend les unités (`/api/evaluation/unites`,
  * versionnée) ; le montage pose les couches et les abonnements, le démontage les retire tous (dessin
- * en cours compris).
+ * en cours compris). Le secteur tracé, lui, reste pour la page : il est redessiné au retour, et seuls
+ * « Effacer » ou un nouveau dessin le retirent.
  *
  * Lieu commun (`place`, spec 5.4) : choisir une unité ou une adresse l'écrit ; au montage, l'unité du
  * lieu gardé (`place.mat`, venu du Zonage par exemple) est sélectionnée ; une zone seule ne demande rien.
@@ -99,6 +100,7 @@ function mountEvaluation(map: MlMap, view: EvaluationView): () => void {
   };
   const s0 = evaluationStore.getState();
   setColorBy(map, s0.colorBy, view.breaks[s0.colorBy]);
+  setSector(map, s0.sector ? sectorPolygon(s0.sector) : null); // secteur gardé d'une visite précédente
   const offState = evaluationStore.subscribe((s, prev) => {
     if (s.colorBy !== prev.colorBy) setColorBy(map, s.colorBy, view.breaks[s.colorBy]);
     if (s.selection !== prev.selection) setSelectedUnit(map, s.selection);
