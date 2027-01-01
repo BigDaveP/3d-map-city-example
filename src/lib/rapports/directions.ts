@@ -1,0 +1,50 @@
+/**
+ * Les quatre directions destinataires des rapports (spec 1 et 5.1) : identifiants d'URL, titres,
+ * environnements couverts et phrase de la carte de l'index. Module pur, sans React ni navigateur.
+ */
+import { ENV_IDS, type EnvId } from "../territoire/envs";
+
+export type DirectionId = "direction-generale" | "travaux-publics" | "amenagement" | "evaluation-finances";
+
+export interface Direction {
+  title: string;
+  /** environnements couverts par le rapport, dans l'ordre de `ENVS` */
+  envs: readonly EnvId[];
+  /** phrase de la carte de l'index `/carte/rapports` */
+  blurb: string;
+}
+
+export const DIRECTIONS: Record<DirectionId, Direction> = {
+  "direction-generale": {
+    title: "Direction générale",
+    envs: ENV_IDS,
+    blurb: "Synthèse d'une page de la ville entière : alertes, décisions et état des cinq environnements.",
+  },
+  "travaux-publics": {
+    title: "Travaux publics",
+    envs: ["aqueduc", "deneigement", "collecte"],
+    blurb: "Aqueduc, Déneigement et Collecte : incident, rinçage, stationnement de nuit et tournées.",
+  },
+  amenagement: {
+    title: "Aménagement et urbanisme",
+    envs: ["zonage"],
+    blurb: "Le Zonage par quartier et par groupe d'usage, avec ce qui est construit au rôle.",
+  },
+  "evaluation-finances": {
+    title: "Évaluation et finances",
+    envs: ["evaluation"],
+    blurb: "La valeur foncière par quartier et le revenu estimé aux taux de démo.",
+  },
+};
+
+/** Les quatre directions, dans l'ordre de l'index. */
+export const DIRECTION_IDS = Object.keys(DIRECTIONS) as DirectionId[];
+
+export const isDirectionId = (s: string | null | undefined): s is DirectionId => typeof s === "string" && Object.hasOwn(DIRECTIONS, s);
+
+/** Direction métier (hors Direction générale) dont le rapport couvre l'environnement. */
+export function directionOfEnv(env: EnvId): Exclude<DirectionId, "direction-generale"> {
+  const d = DIRECTION_IDS.find((x): x is Exclude<DirectionId, "direction-generale"> => x !== "direction-generale" && DIRECTIONS[x].envs.includes(env));
+  // chaque environnement a une direction métier (vérifié par les tests)
+  return d!;
+}

@@ -95,9 +95,10 @@ export interface BanDecision {
 /**
  * Décisions successives de l'opération de t, jusqu'à t : la décision par défaut de la direction à
  * 10:00 (seulement si le visiteur n'a rien décidé avant), puis chaque décision du visiteur, à toute
- * heure de l'opération (de 06:00 à 06:00, R10 et R11).
+ * heure de l'opération (de 06:00 à 06:00, R10 et R11). Exportée pour le journal des rapports, qui
+ * n'en garde que la décision de la direction.
  */
-function decisions(t: number, actions: readonly EnvAction[]): BanDecision[] {
+export function banDecisions(t: number, actions: readonly EnvAction[]): BanDecision[] {
   const op = operationDayOf(t);
   const bans = actions.filter((a): a is BanAction => isBan(a) && a.at <= t && operationDayOf(a.at) === op);
   const defaultAt = atHour(op, DAY_TIMES.defaultDecisionAt);
@@ -109,7 +110,7 @@ function decisions(t: number, actions: readonly EnvAction[]): BanDecision[] {
 
 /** Décision en vigueur pour l'opération de t (dernière décision du visiteur, sinon celle de la direction), ou null. */
 export function banDecision(t: number, actions: readonly EnvAction[]): BanDecision | null {
-  return decisions(t, actions).at(-1) ?? null;
+  return banDecisions(t, actions).at(-1) ?? null;
 }
 
 /** Ressources par zone : répartition circulaire dans l'ordre de FLEET, puis les `assign` du visiteur. */
@@ -138,7 +139,7 @@ export function snowPlan(t: number, actions: readonly EnvAction[], _source: Snow
   const resources = assignment(actions.filter((a) => a.kind === "assign" && a.at <= t && operationDayOf(a.at) === op));
   const banStart = atHour(op, DAY_TIMES.banStart);
   const inForce = t >= banStart;
-  const all = decisions(t, actions);
+  const all = banDecisions(t, actions);
   const current = all.at(-1);
 
   return ZONES.map((zone): ZonePlan => {
