@@ -37,7 +37,8 @@ export interface FigureLabel {
   rank: number;
 }
 
-const SEVERITY: Record<Severity, string> = { critique: "Critique", attention: "À surveiller", info: "Info" };
+/** « Critique », « À surveiller », « Info » : gravité d'une alerte, dans les étiquettes et la liste du rapport. */
+export const SEVERITY: Record<Severity, string> = { critique: "Critique", attention: "À surveiller", info: "Info" };
 
 /** Graine du secteur `id` de l'aqueduc. */
 const seedOf = (id: string) => CITY.sectorSeeds.find((s) => s.id === id)?.at ?? null;

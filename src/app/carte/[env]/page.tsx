@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ENV_IDS, ENVS, isEnvId, type EnvId } from "@/lib/territoire/envs";
-import { BrandMark } from "@/client/territoire/shell/EnvIcon";
+import { SsrBar } from "@/client/territoire/shell/SsrBar";
 import { AqueducSummary } from "./AqueducSummary";
 import { CollecteSummary } from "./CollecteSummary";
 import { EvaluationSummary } from "./EvaluationSummary";
@@ -31,29 +30,6 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title: `${ENVS[env].title} · Territoire · Trois-Rivières`, description: ENVS[env].blurb };
 }
 
-/** Barre du rendu serveur : le nom de l'outil, les environnements, l'accueil et « À propos », en liens ordinaires. */
-function SsrBar({ env }: { env: EnvId }) {
-  return (
-    <header className="aq-bar aq-ssr-bar">
-      <Link href="/" className="tr-brand">
-        <BrandMark />
-        <span className="tr-brand-name">Territoire · Trois-Rivières</span>
-        <span className="tr-badge">Démo</span>
-      </Link>
-      <nav className="tr-ssr-nav" aria-label="Environnements">
-        {ENV_IDS.map((id) => (
-          <Link key={id} href={`/carte/${id}`} aria-current={id === env ? "page" : undefined}>
-            {ENVS[id].title}
-          </Link>
-        ))}
-        <Link href="/">Vue d&apos;ensemble</Link>
-        <Link href="/a-propos">À propos</Link>
-      </nav>
-      <span className="aq-sim">Simulation</span>
-    </header>
-  );
-}
-
 /** Résumé d'un environnement sans résumé propre (encore) : ce qu'il montre, ce qui est simulé. */
 function EnvSummary({ env }: { env: EnvId }) {
   return (
@@ -78,7 +54,7 @@ export default async function EnvPage({ params }: { params: Params }) {
   const env = await envOf(params);
   return (
     <>
-      <SsrBar env={env} />
+      <SsrBar current={env} />
       {env === "aqueduc" ? <AqueducSummary />
       : env === "collecte" ? <CollecteSummary />
       : env === "zonage" ? <ZonageSummary />

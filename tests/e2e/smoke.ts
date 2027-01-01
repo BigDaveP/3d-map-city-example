@@ -37,6 +37,9 @@ import { readFile, stat } from "node:fs/promises";
 import { chromium, type Browser, type Page } from "playwright";
 import { SCENARIO_DAY } from "../../src/lib/aqueduc/scenario";
 import { moneyShort } from "../../src/lib/evaluation/aggregate";
+import { DIRECTION_IDS } from "../../src/lib/rapports/directions";
+import { NON_OFFICIAL_LINE } from "../../src/lib/rapports/format";
+import { NON_OFFICIAL } from "../../src/lib/territoire/about";
 import { atHour, dayStartOf } from "../../src/lib/territoire/day";
 import { parseCityPage } from "../../src/lib/territoire/meteo";
 
@@ -196,6 +199,94 @@ async function ssrWithoutJs(b: Browser) {
 }
 
 /**
+ * Rapports sans JavaScript (`ONLY=rapportsSsr`) : l'index et ses quatre cartes, puis chaque rapport
+ * rendu par le serveur, sans décision du visiteur : titre, mentions, journal vide (ou la seule
+ * décision de la direction), note de la figure, natures, tableaux, sources ; ni bouton CSV ni barre
+ * d'actions. `?mode=classic` est gardé dans les liens de l'index.
+ */
+async function rapportsSsr(b: Browser) {
+  console.log("\n== /carte/rapports sans JavaScript");
+  const ctx = await b.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
+  const p = await ctx.newPage();
+  const idx = await p.goto(`${BASE}/carte/rapports`);
+  const cards = await p.locator("main a[href^='/carte/rapports/']").evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+  check(
+    "index : 200, « Rapports », quatre liens vers les rapports, dans l'ordre",
+    idx?.status() === 200 && (await p.locator("h1").innerText()) === "Rapports" && JSON.stringify(cards) === JSON.stringify(DIRECTION_IDS.map((d) => `/carte/rapports/${d}`)),
+    `${idx?.status()} ${JSON.stringify(cards)}`,
+  );
+  check("index : barre du serveur avec « Rapports » (page courante)", (await p.locator('nav a[href="/carte/rapports"][aria-current="page"]').count()) === 1);
+  check("index : titre de l'onglet « Rapports · Territoire · Trois-Rivières »", (await p.title()) === "Rapports · Territoire · Trois-Rivières", await p.title());
+
+  for (const d of DIRECTION_IDS) {
+    const res = await p.goto(`${BASE}/carte/rapports/${d}`);
+    if (res?.status() !== 200) {
+      check(`${d} : 200`, false, String(res?.status()));
+      continue;
+    }
+    const text = await p.locator("main").innerText();
+    const h1 = (await p.locator("main h1").innerText()).trim();
+    const entries = await p.locator(".rp-journal li").allInnerTexts();
+    const onlyDirection = entries.length > 0 && entries.every((e) => e.includes("direction (simulé)"));
+    const empty = text.includes("Aucune décision aujourd'hui.");
+    const keys = await p.locator(".rp-key").count();
+    const keyNatures = await p.locator(".rp-key .rp-nature").count();
+    check(
+      `${d} : 200, titre « Bilan de la journée simulée du … », onglet « <Titre> · Rapports · … »`,
+      /^Bilan de la journée simulée du \p{L}+ \d+ \p{L}+ \d{4}, à \d+ h \d{2}$/u.test(h1) && (await p.title()).endsWith(" · Rapports · Territoire · Trois-Rivières"),
+      `« ${h1} » « ${await p.title()} »`,
+    );
+    check(
+      `${d} : mentions (non officielle, scène non chargée, décisions après le chargement, onglet)`,
+      text.includes(NON_OFFICIAL_LINE) &&
+        text.includes("Scène : non chargée (rendu serveur)") &&
+        text.includes("Les décisions prises pendant la visite apparaissent une fois la page chargée.") &&
+        text.includes("Les décisions ne sont gardées que dans cet onglet : recharger la page les efface."),
+    );
+    check(
+      `${d} : journal sans décision du visiteur (${d === "amenagement" || d === "evaluation-finances" ? "« Aucune décision aujourd'hui. »" : "vide, ou la seule décision de la direction"})`,
+      d === "amenagement" || d === "evaluation-finances" ? empty && entries.length === 0 : (empty && entries.length === 0) || (!empty && onlyDirection),
+      JSON.stringify(entries),
+    );
+    check(
+      `${d} : figure « La figure se prépare une fois la page chargée. », chaque chiffre clé avec sa nature, sources avec la phrase non officielle`,
+      (await p.locator(".rp-figure").innerText()).includes("La figure se prépare une fois la page chargée.") &&
+        keys > 0 &&
+        keyNatures === keys &&
+        (await p.locator(".rp-sources").innerText()).includes(NON_OFFICIAL),
+      `${keys} chiffres, ${keyNatures} natures`,
+    );
+    check(
+      `${d} : ni bouton CSV, ni barre d'actions, ni NaN, ni undefined ; lien « Rapports » dans la barre`,
+      (await p.locator("main button").count()) === 0 && (await p.locator(".rp-actions").count()) === 0 && !/\bCSV\b/.test(text) && !/NaN|undefined/.test(text) && (await p.locator('nav a[href="/carte/rapports"]').count()) === 1,
+    );
+    const rows = (slug: string) => p.locator(`[data-table="${slug}"] tbody tr`);
+    if (d === "travaux-publics") {
+      const tables = await p.locator(".rp-table-wrap table").count();
+      const sectors = await rows("secteurs-aqueduc").count();
+      check("travaux-publics : trois tableaux, 10 secteurs de l'aqueduc", tables === 3 && sectors === 10, `${tables} tableaux, ${sectors} secteurs`);
+    }
+    if (d === "amenagement") {
+      const q = await rows("quartiers").allInnerTexts();
+      const g = await rows("groupes-usage").count();
+      check("amenagement : 30 quartiers finissant par « Hors quartier », 25 groupes d'usage", q.length === 30 && q.at(-1)!.startsWith("Hors quartier") && g === 25, `${q.length} quartiers (« ${q.at(-1)?.slice(0, 20)} »), ${g} groupes`);
+    }
+    if (d === "evaluation-finances") {
+      const q = await rows("quartiers").count();
+      check("evaluation-finances : 30 quartiers, « Revenu estimé (taux de démo, $) »", q === 30 && text.includes("Revenu estimé (taux de démo, $)"), `${q} quartiers`);
+    }
+  }
+
+  await p.goto(`${BASE}/carte/rapports?mode=classic`);
+  const classic = await p.locator("main a[href^='/carte/rapports/']").evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+  check("?mode=classic : les quatre cartes de l'index le gardent", classic.length === 4 && classic.every((h) => h?.endsWith("?mode=classic")), JSON.stringify(classic));
+  await p.goto(`${BASE}/carte/rapports/direction-generale?mode=classic`);
+  const dgLinks = await p.locator("main a[href^='/carte/rapports/']").evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+  check("?mode=classic : les renvois de la Direction générale et la barre le gardent", dgLinks.length === 5 && dgLinks.every((h) => h?.endsWith("?mode=classic")) && (await p.locator('nav a[href="/carte/rapports?mode=classic"]').count()) === 1, JSON.stringify(dgLinks));
+  await ctx.close();
+}
+
+/**
  * Routes : `/` est l'accueil (?mode transmis aux liens des cinq vues 3D), un environnement inconnu
  * répond 404, les cinq environnements répondent 200 (rendus à la demande : la mise en page racine est
  * dynamique) ; les données de référence (zonage, rôle, rinçage) se gardent un jour en cache.
@@ -222,6 +313,19 @@ async function routes() {
     const json = await res.json().then(() => true).catch(() => false);
     check(`${api} → 200, JSON, cache-control « max-age=86400 »`, res.status === 200 && json && /(^|[\s,])max-age=86400(,|$)/.test(cache), `${res.status} « ${cache} »`);
   }
+  for (const path of ["/carte/rapports", ...DIRECTION_IDS.map((d) => `/carte/rapports/${d}`)]) {
+    const res = await fetch(`${BASE}${path}`, { redirect: "manual" });
+    check(`${path} → 200`, res.status === 200, String(res.status));
+  }
+  for (const path of ["/carte/rapports/inconnu", "/carte/rapports/aqueduc"]) {
+    const res = await fetch(`${BASE}${path}`, { redirect: "manual" });
+    check(`${path} → 404`, res.status === 404, String(res.status));
+  }
+  const aq = await fetch(`${BASE}/api/rapports/aqueduc?t=${Date.now()}`);
+  const aqBody = (await aq.json().catch(() => null)) as { sectors?: unknown[] } | null;
+  check("/api/rapports/aqueduc?t=<maintenant> → 200, 10 secteurs", aq.status === 200 && aqBody?.sectors?.length === 10, `${aq.status} ${aqBody?.sectors?.length}`);
+  const aqBad = await fetch(`${BASE}/api/rapports/aqueduc?t=abc`);
+  check("/api/rapports/aqueduc?t=abc → 400", aqBad.status === 400, String(aqBad.status));
   const resume = await fetch(`${BASE}/api/collecte/resume`);
   const body = (await resume.json().catch(() => null)) as { daySets?: unknown[] } | null;
   check("/api/collecte/resume → 200, résumé des 15 jeux de secteurs", resume.status === 200 && body?.daySets?.length === 15, `${resume.status} ${body?.daySets?.length}`);
@@ -4122,6 +4226,7 @@ try {
   await step(homeJs, b);
   await step(aboutPage, b);
   await step(ssrWithoutJs, b);
+  await step(rapportsSsr, b);
   await step(routes);
   await step(bellInScene, b);
   await step(collecte, b);

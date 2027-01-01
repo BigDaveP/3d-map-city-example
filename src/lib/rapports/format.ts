@@ -6,6 +6,7 @@
  * sans React ni navigateur.
  */
 import { dayStartOf, hourLabel, localFields, weekdayOf } from "../territoire/day";
+import type { CsvTable } from "./csv";
 
 /** Ligne « non officielle » des rapports : pied de page imprimé et première ligne des CSV. */
 export const NON_OFFICIAL_LINE = "Démo non officielle — données ouvertes et simulations";
@@ -59,6 +60,7 @@ export function fileStamp(t0: number): string {
 
 const nf0 = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat("fr-CA", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat("fr-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** « 4 512 » : entier à la française (espace des milliers). */
 export const int = (n: number): string => nf0.format(Math.round(n));
@@ -66,8 +68,35 @@ export const int = (n: number): string => nf0.format(Math.round(n));
 /** « 3,2 » : un chiffre après la virgule. */
 export const dec1 = (n: number): string => nf1.format(n);
 
+/** « 1,08 » : deux chiffres après la virgule. */
+export const dec2 = (n: number): string => nf2.format(n);
+
 /** « 14,2 % » d'une part (0..1). */
 export const pct1 = (share: number): string => `${dec1(share * 100)} %`;
 
 /** « 1 zone », « 2 zones » (0 au singulier, comme en français). */
 export const plural = (n: number, one: string, many: string): string => `${int(n)} ${n > 1 ? many : one}`;
+
+/**
+ * Case d'un tableau de rapport à l'écran, à la française (le CSV garde le point décimal) : entier,
+ * un ou deux chiffres après la virgule, dollars entiers, heure « 14 h 05 » ; un texte tel quel
+ * (« moins de 5 ») ; « — » pour une valeur absente ou non finie, jamais une case vide.
+ */
+export function cellText(v: string | number | null | undefined, kind: CsvTable["columns"][number]["kind"]): string {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "string") return v;
+  if (!Number.isFinite(v)) return "—";
+  switch (kind) {
+    case "int":
+    case "money":
+      return int(v);
+    case "dec1":
+      return dec1(v);
+    case "dec2":
+      return dec2(v);
+    case "hour":
+      return hourLabel(v);
+    case "text":
+      return String(v);
+  }
+}

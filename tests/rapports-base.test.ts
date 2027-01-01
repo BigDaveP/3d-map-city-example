@@ -3,8 +3,8 @@ import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import type { FlushPlan } from "../src/lib/aqueduc/rincagePlan";
 import { csvName, csvText, type CsvTable } from "../src/lib/rapports/csv";
-import { DIRECTION_IDS, DIRECTIONS, directionOfEnv, isDirectionId } from "../src/lib/rapports/directions";
-import { dateLong, fileStamp, NON_OFFICIAL_LINE, periodOf, reportTitle, UPDATE_AFTER_MS, updateOffer } from "../src/lib/rapports/format";
+import { DIRECTION_IDS, DIRECTIONS, directionOfEnv, isDirectionId, reportHref, withMode } from "../src/lib/rapports/directions";
+import { cellText, dateLong, fileStamp, NON_OFFICIAL_LINE, periodOf, reportTitle, UPDATE_AFTER_MS, updateOffer } from "../src/lib/rapports/format";
 import { journal } from "../src/lib/rapports/journal";
 import { atHour, type EnvAction } from "../src/lib/territoire/day";
 import { ENV_IDS } from "../src/lib/territoire/envs";
@@ -274,4 +274,26 @@ test("directions : identifiants, titres, portées, phrases de l'index", () => {
   assert.equal(DIRECTIONS["direction-generale"].blurb, "Synthèse d'une page de la ville entière : alertes, décisions et état des cinq environnements.");
   assert.equal(DIRECTIONS.amenagement.blurb, "Le Zonage par quartier et par groupe d'usage, avec ce qui est construit au rôle.");
   assert.equal(DIRECTIONS["evaluation-finances"].blurb, "La valeur foncière par quartier et le revenu estimé aux taux de démo.");
+});
+
+test("cellText : cases à la française à l'écran, « — » pour l'absent, texte tel quel", () => {
+  const t = atHour(SCENARIO_DAY, "14:05");
+  assert.equal(cellText(10382, "int"), "10\u00a0382");
+  assert.equal(cellText(1132, "dec1"), "1\u00a0132,0");
+  assert.equal(cellText(1.0849, "dec2"), "1,08");
+  assert.equal(cellText(0.9, "dec2"), "0,90");
+  assert.equal(cellText(1234.56, "money"), "1\u00a0235");
+  assert.equal(cellText(t, "hour"), "14 h 05");
+  assert.equal(cellText("moins de 5", "int"), "moins de 5");
+  assert.equal(cellText("Zone A", "text"), "Zone A");
+  for (const v of [null, undefined, NaN, Infinity]) assert.equal(cellText(v, "dec2"), "—");
+});
+
+test("reportHref et withMode : ?mode gardé, liens nus sans lui", () => {
+  assert.equal(reportHref("index"), "/carte/rapports");
+  assert.equal(reportHref("index", "classic"), "/carte/rapports?mode=classic");
+  assert.equal(reportHref("travaux-publics", "hic"), "/carte/rapports/travaux-publics?mode=hic");
+  assert.equal(reportHref("amenagement"), "/carte/rapports/amenagement");
+  assert.equal(withMode("/", null), "/");
+  assert.equal(withMode("/carte/rapports/amenagement", "classic"), "/carte/rapports/amenagement?mode=classic");
 });

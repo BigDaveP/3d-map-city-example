@@ -3,6 +3,7 @@
  * environnements couverts et phrase de la carte de l'index. Module pur, sans React ni navigateur.
  */
 import { ENV_IDS, type EnvId } from "../territoire/envs";
+import type { Mode } from "../territoire/home";
 
 export type DirectionId = "direction-generale" | "travaux-publics" | "amenagement" | "evaluation-finances";
 
@@ -48,3 +49,9 @@ export function directionOfEnv(env: EnvId): Exclude<DirectionId, "direction-gene
   // chaque environnement a une direction métier (vérifié par les tests)
   return d!;
 }
+
+/** `href` avec le `?mode` (classique / HTML-in-Canvas) de la page, gardé d'un lien à l'autre. */
+export const withMode = (href: string, mode: Mode | null = null): string => (mode ? `${href}?mode=${mode}` : href);
+
+/** Lien d'un rapport, ou de l'index (`"index"`), `?mode` gardé. */
+export const reportHref = (d: DirectionId | "index", mode: Mode | null = null): string => withMode(d === "index" ? "/carte/rapports" : `/carte/rapports/${d}`, mode);

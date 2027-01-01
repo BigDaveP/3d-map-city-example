@@ -1,0 +1,71 @@
+/* Rapports des directions (écran) : une colonne de 880 px au plus, chiffres alignés, nature de
+   chaque chiffre en petit texte cerclé. L'impression vient avec ses propres règles. */
+
+.rp-report a,
+.rp-index a { color: var(--tr-accent); }
+.rp-report,
+.rp-index { color: var(--tr-ink); }
+.aq-ssr.rp-ssr h1 { font-size: var(--tr-text-xl); font-weight: 600; }
+.aq-ssr.rp-ssr h3 { margin: 24px 0 8px; font-size: var(--tr-text-md); font-weight: 600; }
+
+/* en-tête */
+.rp-head { padding-bottom: 16px; border-bottom: 1px solid var(--tr-line); }
+.rp-recipient { margin: 0 0 4px; font-size: var(--tr-text-sm); font-weight: 600; color: var(--tr-accent); }
+.rp-period { margin: 0; font-size: var(--tr-text-md); color: var(--tr-ink-2); }
+.rp-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.rp-note { margin: 8px 0 0; font-size: var(--tr-text-xs); color: var(--tr-ink-2); }
+.rp-empty { margin: 0; }
+
+/* barre d'actions */
+.rp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+
+/* chiffres clés et leur nature */
+.rp-keys { margin: 0; }
+.rp-key { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 8px 0; border-bottom: 1px solid var(--tr-line); }
+.rp-key dt { color: var(--tr-ink-2); }
+.rp-key dd { margin: 0; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.rp-nature { display: inline-block; margin-left: 4px; padding: 0 6px; border: 1px solid var(--tr-line-strong); border-radius: var(--r-pill); font-size: 11px; font-weight: 500; line-height: 16px; color: var(--tr-ink-2); white-space: nowrap; }
+
+/* décisions et alertes */
+.rp-journal,
+.rp-alerts { margin: 0; padding: 0; list-style: none; }
+.rp-journal li { padding: 6px 0; border-bottom: 1px solid var(--tr-line); font-size: var(--tr-text-sm); }
+.rp-hour { font-variant-numeric: tabular-nums; font-weight: 600; }
+.rp-by { color: var(--tr-ink-2); }
+.rp-journal del { color: var(--tr-ink-2); }
+.rp-alerts li { padding: 8px 0 8px 12px; border-left: 3px solid var(--sev-info); border-bottom: 1px solid var(--tr-line); }
+.rp-alerts li[data-sev="critique"] { border-left-color: var(--sev-critique); }
+.rp-alerts li[data-sev="attention"] { border-left-color: var(--sev-attention); }
+.rp-alerts p { margin: 0; }
+.rp-alert-t { font-weight: 600; }
+.rp-alert-m,
+.rp-alert-d { font-size: var(--tr-text-sm); color: var(--tr-ink-2); }
+
+/* figure : un seul emplacement, rempli de l'image, de l'attente ou de l'échec */
+.rp-figure figure { margin: 0; }
+.rp-figure-slot { display: grid; place-items: center; aspect-ratio: 16 / 9; background: var(--tr-surface-2); border: 1px solid var(--tr-line); border-radius: var(--r-md); }
+.rp-figure-slot > img { display: block; width: 100%; height: auto; border-radius: inherit; }
+.rp-figure figcaption { font-size: var(--tr-text-sm); color: var(--tr-ink-2); }
+.rp-figure figcaption p { margin: 8px 0 0; }
+
+/* tableaux */
+.rp-table-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.rp-table-wrap { overflow-x: auto; }
+.rp-table { font-variant-numeric: tabular-nums; }
+.rp-table th,
+.rp-table td { overflow-wrap: normal; }
+.rp-table .rp-num { text-align: right; }
+.rp-table td.rp-num { white-space: nowrap; }
+
+/* sources et limites */
+.rp-sources,
+.rp-limits { margin: 0; padding-left: 20px; font-size: var(--tr-text-sm); color: var(--tr-ink-2); }
+
+/* index : une carte par direction */
+.rp-cards { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
+.rp-card { padding: 16px; background: var(--tr-surface); border: 1px solid var(--tr-line); border-radius: var(--r-lg); }
+.aq-ssr .rp-card h2 { margin: 0 0 4px; font-size: var(--tr-text-lg); }
+.rp-card p { margin: 0; color: var(--tr-ink-2); }
+
+/* le pied de page ne sert qu'à l'impression */
+.rp-print-footer { display: none; }
