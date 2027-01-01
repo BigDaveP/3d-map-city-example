@@ -76,7 +76,8 @@ import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import { DIRECTION_IDS, DIRECTIONS, type DirectionId } from "../src/lib/rapports/directions";
 import { NON_OFFICIAL_LINE } from "../src/lib/rapports/format";
 import { VISIT_CREDITS } from "../src/lib/territoire/about";
-import { atHour } from "../src/lib/territoire/day";
+import { atHour, hourLabel } from "../src/lib/territoire/day";
+import { boxOverlaps, cutLines, cutText, type CutLine } from "../tests/e2e/labels";
 import { figurePages, footerClear, pdfTexts, POPPLER } from "../tests/e2e/pdf";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3300";
@@ -1888,7 +1889,7 @@ async function rapports3(b: Browser, mode: Mode) {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "rapports-pdf-"));
   const out: Record<string, unknown> = {
     heure: "mardi 24 nov. 2026, 15 h 00",
-    decisions: actions.map((a) => `${a.kind} à ${new Intl.DateTimeFormat("fr-CA", { timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(a.at)}`),
+    decisions: actions.map((a) => `${a.kind} à ${hourLabel(a.at)}`),
     vannesFermees: isolee,
   };
   try {
@@ -1905,6 +1906,7 @@ async function rapports3(b: Browser, mode: Mode) {
         legende: [...document.querySelectorAll(".rp-screen .rp-figure .rp-legend")].map((e) => e.textContent ?? ""),
         limites: [...document.querySelectorAll(".rp-screen .rp-limits li")].map((e) => e.textContent ?? ""),
       }));
+      const coupees = await cutLines(p, f.labels ?? []);
       const figure = {
         statut: f.status,
         ...(f.reason ? { raison: f.reason } : {}),
@@ -1914,6 +1916,10 @@ async function rapports3(b: Browser, mode: Mode) {
         absentes: f.missing ?? 0,
         bandes: f.status === "ready" ? await stripeChecks(p, f) : null,
         surfacesHic: mode === "hic" ? { surfaces: f.hic?.length ?? 0, capturesParSurface: [...new Set((f.hic ?? []).map((h) => h.captures))] } : null,
+        // lignes plus larges que leur boîte (finies par « … » dans l'image), chevauchements de boîtes
+        lignesCoupees: coupees.map(cutText),
+        chevauchements: boxOverlaps(f.labels ?? []),
+        centreVille: d === "travaux-publics" ? (f.labels?.find((l) => l.key === "secteur:centre-ville")?.lines ?? null) : undefined,
       };
       // l'écran, défilé jusqu'à la figure : titre « Figure », image, légende, début des tableaux
       await p.evaluate(() => {
@@ -1929,6 +1935,7 @@ async function rapports3(b: Browser, mode: Mode) {
       const pdf = await reportPdf(p, keepTp ? `${OUT}/rapport-travaux-publics.pdf` : path.join(tmp, `${name}.pdf`), head.periode);
       if (keepTp) execFileSync("pdftoppm", ["-png", "-r", "110", "-f", "1", "-l", "1", "-singlefile", `${OUT}/rapport-travaux-publics.pdf`, `${OUT}/rapport-travaux-publics-p1`]);
       const csv = await reportCsvs(p, keepTp ? { slug: "secteurs-aqueduc", file: `${OUT}/rapport-travaux-publics-secteurs-aqueduc.csv` } : null);
+      lot3Checks(`${d} (${mode})`, d, figure, coupees, pdf, csv);
       out[d.replace(/-/g, "_")] = {
         file: `${OUT}/${name}.png`,
         ...head,
@@ -1942,8 +1949,40 @@ async function rapports3(b: Browser, mode: Mode) {
   }
   out.state = await state(p);
   out.errors = errors;
+  if (!isolee) lot3Failures.push(`${mode} : vannes du bris non fermées`);
+  if (errors.length) lot3Failures.push(`${mode} : erreurs de la page : ${errors.join(" | ")}`);
   await ctx.close();
   return out;
+}
+
+/** Vérifications du lot 3 en échec (figure, bandes, surfaces, PDF, CSV, erreurs) : dites à la fin, et le script sort en erreur. */
+const lot3Failures: string[] = [];
+
+/** Relève ce qui ne va pas dans un rapport du lot 3 (les valeurs viennent de `rapports3`). */
+function lot3Checks(
+  name: string,
+  d: DirectionId,
+  figure: { statut: string; taille: string | null; etiquettes: number; absentes: number; bandes: { boites: number; defauts: string[] } | null; surfacesHic: { surfaces: number; capturesParSurface: number[] } | null; centreVille?: string[] | null },
+  coupees: CutLine[],
+  pdf: { pdfinfo: string; pages: number; piedParPage: boolean[]; bandeDuPied: string[]; figureEnPage: number[] },
+  csv: { tableau: string; lignes: number; crlf: boolean; bom: boolean }[],
+) {
+  const fail = (what: string) => lot3Failures.push(`${name} : ${what}`);
+  if (figure.statut !== "ready" || figure.taille !== "1600 × 900") fail(`figure ${figure.statut}, ${figure.taille ?? "sans taille"}`);
+  if (figure.absentes) fail(`${figure.absentes} inscription(s) absente(s) de l'image`);
+  if (figure.bandes && figure.bandes.defauts.length) fail(`bande ou intérieur hors couleur : ${figure.bandes.defauts.join(", ")}`);
+  if (figure.surfacesHic && (figure.surfacesHic.surfaces !== figure.etiquettes || figure.surfacesHic.capturesParSurface.join() !== "1")) fail(`surfaces ${figure.surfacesHic.surfaces} pour ${figure.etiquettes} étiquettes, captures ${figure.surfacesHic.capturesParSurface.join("/")}`);
+  // R24 : aucune ligne après un titre coupée (état, chiffres, nature) ; un titre trop long finit par
+  // « … » (limite dite dans « À propos », relevée dans lignesCoupees) ; le Centre-ville en 4 lignes entières
+  const cut = coupees.filter((c) => c.line > 0 || c.key === "secteur:centre-ville");
+  if (cut.length) fail(`ligne(s) coupée(s) : ${cut.map(cutText).join(" ; ")}`);
+  if (d === "travaux-publics" && figure.centreVille?.length !== 4) fail(`Centre-ville en ${figure.centreVille?.length ?? 0} ligne(s) : ${JSON.stringify(figure.centreVille)}`);
+  if (!/612 x 792 pts \(letter\)/.test(pdf.pdfinfo)) fail(`PDF hors lettre US : ${pdf.pdfinfo}`);
+  if (!pdf.pages || pdf.piedParPage.some((x) => !x)) fail(`pied absent : ${JSON.stringify(pdf.piedParPage)}`);
+  const bande = pdf.bandeDuPied.filter((x) => x !== "seul dans sa bande");
+  if (bande.length) fail(`bande du pied occupée : ${bande.join(" ; ")}`);
+  if (figure.statut === "ready" && !pdf.figureEnPage.length) fail("image de la figure absente du PDF");
+  for (const c of csv) if (!c.bom || !c.crlf || c.lignes < 2) fail(`CSV ${c.tableau} : BOM ${c.bom}, CRLF ${c.crlf}, ${c.lignes} lignes`);
 }
 
 async function lot3(b: Browser, results: Record<string, unknown>) {
@@ -1952,6 +1991,8 @@ async function lot3(b: Browser, results: Record<string, unknown>) {
   const out: Record<string, unknown> = { deviceScaleFactor: DPR_2B, heure: "15:00", scene: "bris isolé à l'étape « Isolation » du scénario, rinçage du Centre-ville planifié à 14:50" };
   for (const mode of ["hic", "classic"] as const) out[mode] = await rapports3(b, mode);
   results.lot3 = out;
+  for (const f of lot3Failures) console.log(`ÉCHEC  lot 3, ${f}`);
+  console.log(lot3Failures.length ? `lot 3 : ${lot3Failures.length} vérification(s) en échec` : "lot 3 : toutes les vérifications passent");
 }
 
 async function territoire(b: Browser, ctx: BrowserContext, results: Record<string, unknown>) {
@@ -2269,6 +2310,11 @@ async function main() {
     await b.close();
   }
   console.log(written.length ? `Écrit : ${written.join(", ")}` : "proofs.json non réécrit (STEPS hors des lots 2b et 3)");
+  // preuves écrites pour qu'on voie l'échec, mais le script sort en erreur : ne pas les garder
+  if (lot3Failures.length) {
+    console.error(`${lot3Failures.length} vérification(s) du lot 3 en échec (voir les lignes ÉCHEC) : preuves à ne pas garder`);
+    process.exit(1);
+  }
 }
 
 main().catch((e) => {
