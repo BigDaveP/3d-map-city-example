@@ -2968,6 +2968,55 @@ async function zonage(b: Browser, mode: "hic" | "classic") {
     JSON.stringify(viaSearch.compare) === JSON.stringify([A, B]) && viaSearch.focus === null && hint.includes("ou cherchez son code"),
     `${JSON.stringify(viaSearch)} · ${hint}`,
   );
+
+  // anneau de focus d'un code de zone (P44) : l'élément actif, sa bordure, son contour et son texte,
+  // avec --tr-focus et --tr-ink résolus en couleurs calculées (témoin posé à côté de l'élément)
+  const focusRing = () =>
+    p.evaluate(() => {
+      const e = document.activeElement as HTMLElement | null;
+      if (!e) return null;
+      const probe = document.createElement("span");
+      probe.style.cssText = "color: var(--tr-focus); background-color: var(--tr-ink)";
+      (e.parentElement ?? document.body).appendChild(probe);
+      const pc = getComputedStyle(probe);
+      const focus = pc.color;
+      const ink = pc.backgroundColor;
+      probe.remove();
+      const cs = getComputedStyle(e);
+      return {
+        panel: e.dataset.panel ?? null,
+        flat: e.matches(".zn-flat .zn-label"),
+        dimmed: e.hasAttribute("data-dimmed"),
+        pressed: e.getAttribute("aria-pressed"),
+        visible: e.matches(":focus-visible"),
+        focus,
+        ink,
+        color: cs.color,
+        border: `${cs.borderTopStyle} ${cs.borderTopWidth} ${cs.borderTopColor}`,
+        outline: `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}`,
+      };
+    });
+
+  // classique (P44, contrepartie) : filtre actif et comparaison ouverte, Tab jusqu'à un marqueur de
+  // comparaison : contour de 2 px à --tr-focus
+  if (mode === "classic") {
+    const entryA = p.locator(`.zn-legend button[data-group="${groupA}"]`);
+    await entryA.click();
+    await p.waitForTimeout(300);
+    let ring = await focusRing();
+    for (let i = 0; i < 80 && !ring?.flat; i++) {
+      await p.keyboard.press("Tab");
+      ring = await focusRing();
+    }
+    check(
+      `classique, filtre « ${groupA} » actif : Tab jusqu'à un marqueur de comparaison, anneau de focus (contour 2px solid à --tr-focus) (P44)`,
+      !!ring?.flat && ring.visible && ring.outline === `solid 2px ${ring.focus}`,
+      JSON.stringify(ring),
+    );
+    await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await entryA.click();
+    await p.waitForTimeout(300);
+  }
   await p.getByRole("button", { name: "Fermer la comparaison" }).click({ timeout: 5_000 }).catch(() => {});
   await p.waitForTimeout(300);
 
@@ -2996,6 +3045,19 @@ async function zonage(b: Browser, mode: "hic" | "classic") {
       others.length > 0 && others.every((l) => l.dimmed) && g1.filter((l) => l.g === groupA).every((l) => !l.dimmed) && recaptured === others.filter((l) => g0.some((x) => x.code === l.code)).length,
       JSON.stringify({ labels: g1.map((l) => `${l.code}${l.dimmed ? "*" : ""}`).join(" "), recaptured }),
     );
+    // P44 : un code atténué, non sélectionné, focalisé au clavier garde l'anneau de focus (bord double
+    // de 7 px à --tr-focus) et son texte plein
+    const dimmedCode = others.find((l) => l.dimmed)?.code ?? null;
+    await p.keyboard.press("Shift");
+    await p.evaluate((c) => document.querySelector<HTMLElement>(`[data-panel="zn:${c}"]:not([aria-pressed="true"])`)?.focus(), dimmedCode);
+    await p.waitForTimeout(200);
+    const ring = await focusRing();
+    check(
+      `HTML-in-Canvas, filtre « ${groupA} » actif : code atténué ${dimmedCode} focalisé au clavier, anneau de focus (bord double de 7px à --tr-focus) et texte plein (P44)`,
+      !!ring && ring.panel === `zn:${dimmedCode}` && ring.dimmed && ring.pressed !== "true" && ring.visible && ring.border === `double 7px ${ring.focus}` && ring.color === ring.ink,
+      JSON.stringify(ring),
+    );
+    await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   }
   await entry.click();
   await p.waitForTimeout(300);

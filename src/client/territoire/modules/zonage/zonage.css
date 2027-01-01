@@ -54,10 +54,11 @@
 .zn-label[drawable][data-side] .zn-label-code { font-size: 21px; }
 /* groupe atténué par le filtre (comme les étiquettes MapLibre à 0,35) : couleurs pâlies, fond gardé
    au-dessus de 0,5 d'alpha (la couche écarte les texels plus transparents) ; le code sélectionné garde
-   son accent, comme sa fiche (et son étiquette MapLibre reste pleine) */
-.zn-label[drawable][data-dimmed]:not([aria-pressed="true"]) { border-color: color-mix(in srgb, var(--zn-c) 22%, white); background: rgba(255, 255, 255, 0.6); color: color-mix(in srgb, var(--tr-ink) 30%, white); }
-.zn-label[drawable][data-dimmed]:not([aria-pressed="true"]) .zn-label-group { color: color-mix(in srgb, var(--tr-ink-2) 30%, white); }
-.zn-label[drawable][data-dimmed]:not([aria-pressed="true"]) .zn-label-sw { background: color-mix(in srgb, var(--zn-c) 30%, white); }
+   son accent, comme sa fiche (et son étiquette MapLibre reste pleine) ; le code focalisé au clavier
+   garde l'anneau de focus et son texte plein (P44) */
+.zn-label[drawable][data-dimmed]:not([aria-pressed="true"], :focus-visible) { border-color: color-mix(in srgb, var(--zn-c) 22%, white); background: rgba(255, 255, 255, 0.6); color: color-mix(in srgb, var(--tr-ink) 30%, white); }
+.zn-label[drawable][data-dimmed]:not([aria-pressed="true"], :focus-visible) .zn-label-group { color: color-mix(in srgb, var(--tr-ink-2) 30%, white); }
+.zn-label[drawable][data-dimmed]:not([aria-pressed="true"], :focus-visible) .zn-label-sw { background: color-mix(in srgb, var(--zn-c) 30%, white); }
 .zn-label[drawable]:focus-visible { outline: none; border-color: var(--tr-focus); border-style: double; border-width: 7px; }
 
 /* marqueurs de comparaison (mode classique) */
