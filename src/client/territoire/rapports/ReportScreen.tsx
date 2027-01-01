@@ -6,11 +6,15 @@
  * jour » quand l'horloge s'écarte de 15 min ; « Ouvrir … » chaque environnement couvert), un bouton
  * CSV par tableau et l'emplacement de la figure. Sur `/carte/rapports`, l'index des quatre rapports.
  *
- * La figure se prend dans la carte : elle n'est demandée qu'une fois la carte prête (`ctx`) ou son
- * échec connu (`mapError`). Attendre le chargement de la carte, à l'arrivée directe, n'est pas un échec.
+ * La figure se prend dans la carte (`figure.ts`) : demandée dès que le rapport s'affiche, elle attend
+ * la carte prête (`ctx`) ou son échec connu (`mapError`) sous le délai de 10 s. Attendre le chargement
+ * de la carte, à l'arrivée directe, n'est pas un échec. L'emplacement de la figure reçoit l'attente,
+ * l'image ou « Figure indisponible : <raison> » ; la légende dit comment les inscriptions y sont
+ * arrivées. En HTML-in-Canvas, les inscriptions en cours de capture sont rendues ici (`FigureLabels`).
  *
- * Pilotage : `window.__rapports = { state() }` : direction ouverte (ou « index »), heure et titre du
- * rapport.
+ * Pilotage : `window.__rapports = { state(), figure(), setTimeoutMs(ms) }` : direction ouverte (ou
+ * « index »), heure et titre du rapport ; état de la figure, avec la taille de l'image affichée ;
+ * délai des figures suivantes (vérification du délai dépassé).
  */
 import Link from "next/link";
 import { useEffect, useMemo } from "react";
@@ -21,8 +25,10 @@ import { buildReport, type Report, type ReportTable } from "@/lib/rapports/model
 import { ENVS } from "@/lib/territoire/envs";
 import { download } from "../../aqueduc/video";
 import type { SceneCtx } from "../modules/types";
-import { urlMode } from "../store";
-import { useSimNow } from "../useTerritoire";
+import { urlMode, type Mode } from "../store";
+import { useSimNow, useTerritoire } from "../useTerritoire";
+import { abortFigure, figureKey, figureStore, requestFigure, setFigureTimeoutMs, type FigureState } from "./figure";
+import { FigureLabels } from "./FigureLabels";
 import { ReportIndexView } from "./ReportIndexView";
 import { refreshReport, reportStore } from "./reportStore";
 import { ReportView } from "./ReportView";
@@ -31,6 +37,7 @@ import "./rapports.css";
 
 /** Attente de la figure ; l'emplacement `.rp-figure-slot` de `ReportView` la reçoit. */
 const FIGURE_PENDING = "Figure en préparation…";
+const PREPARING: FigureState = { status: "preparing" };
 
 /** Télécharge un tableau du rapport en CSV (`<a download>`, comme la vidéo du scénario). */
 function downloadCsv(r: Report, t: ReportTable) {
@@ -53,12 +60,69 @@ function UpdateButton({ t0 }: { t0: number }) {
   );
 }
 
-/** Emplacement de la figure : l'attente, tant que la capture n'est pas branchée. */
-function FigureSlot(_: { ctx: SceneCtx | null; mapError: string | null; spec: Report["figure"] }) {
+/**
+ * Figure du rapport `r` : demandée à l'affichage, puis à chaque changement de sa clé (heure, mode,
+ * étiquettes, secteur) ou de la carte ; tant que la carte démarre, la demande attend (F11).
+ */
+function useFigure(r: Report, ctx: SceneCtx | null, mapError: string | null): FigureState {
+  const mode: Mode = useTerritoire((s) => (s.fallback ? "classic" : s.mode));
+  const key = figureKey(r.direction, r.figure, mode);
+  const starting = !ctx && !mapError;
+  // la spécification suit la clé : la lire au moment de la demande suffit
+  const spec = r.figure;
+  useEffect(() => requestFigure(ctx, spec, mode, key, starting), [ctx, starting, key]);
+  return useStore(figureStore, (s) => (s.key === key ? s.state : PREPARING));
+}
+
+/** Emplacement de la figure : l'attente, l'image ou l'échec, rien d'autre (F17). */
+function FigureSlot({ state }: { state: FigureState }) {
+  if (state.status === "ready") return <img src={state.url} alt={state.caption} width={1600} height={900} />;
   return (
     <p className="rp-note" role="status">
-      {FIGURE_PENDING}
+      {state.status === "failed" ? `Figure indisponible : ${state.reason}` : FIGURE_PENDING}
     </p>
+  );
+}
+
+/** Inscriptions HTML-in-Canvas de la figure en cours de capture (aucune hors de la capture). */
+function FigureHic() {
+  const hic = useStore(figureStore, (s) => s.hic);
+  return hic ? <FigureLabels ctx={hic.ctx} keys={hic.keys} boxes={hic.boxes} lines={hic.lines} /> : null;
+}
+
+/** Le rapport d'une direction, avec ce qui demande JavaScript (barre d'actions, figure, CSV). */
+function LiveReport({ report, mode, ctx, mapError }: { report: Report; mode: Mode | null; ctx: SceneCtx | null; mapError: string | null }) {
+  const figure = useFigure(report, ctx, mapError);
+  return (
+    <>
+      <ReportView
+        report={report}
+        mode={mode}
+        slots={{
+          actions: (
+            <>
+              <button type="button" className="aq-btn aq-pri" onClick={() => window.print()}>
+                Imprimer / PDF
+              </button>
+              <UpdateButton t0={report.period.end} />
+              {report.open.map((env) => (
+                <Link key={env} className="aq-btn" href={`/carte/${env}${location.search}`}>
+                  Ouvrir {ENVS[env].title}
+                </Link>
+              ))}
+            </>
+          ),
+          figure: <FigureSlot state={figure} />,
+          figureCaption: figure.status === "ready" ? figure.caption : undefined,
+          csv: (t) => (
+            <button type="button" className="aq-btn rp-csv" aria-label={`Télécharger « ${t.title} » en CSV`} onClick={() => downloadCsv(report, t)}>
+              CSV
+            </button>
+          ),
+        }}
+      />
+      <FigureHic />
+    </>
   );
 }
 
@@ -77,10 +141,17 @@ export default function ReportScreen({ ctx, mapError }: { ctx: SceneCtx | null; 
         const direction = route?.direction ?? null;
         return { direction, t0, title: direction && direction !== "index" && t0 !== null ? reportTitle(t0) : null };
       },
+      figure() {
+        const img = document.querySelector<HTMLImageElement>(".rp-screen .rp-figure-slot img");
+        return { ...figureStore.getState().state, width: img?.naturalWidth || undefined, height: img?.naturalHeight || undefined };
+      },
+      setTimeoutMs: setFigureTimeoutMs,
     };
     w.__rapports = api;
     return () => {
       if (w.__rapports === api) delete w.__rapports;
+      // le rapport quitte la scène : la figure en cours s'arrête et rend la carte
+      abortFigure();
     };
   }, []);
 
@@ -100,31 +171,7 @@ export default function ReportScreen({ ctx, mapError }: { ctx: SceneCtx | null; 
     );
   return (
     <section className="rp-screen" aria-label="Rapport">
-      <ReportView
-        report={report}
-        mode={mode}
-        slots={{
-          actions: (
-            <>
-              <button type="button" className="aq-btn aq-pri" onClick={() => window.print()}>
-                Imprimer / PDF
-              </button>
-              <UpdateButton t0={report.period.end} />
-              {report.open.map((env) => (
-                <Link key={env} className="aq-btn" href={`/carte/${env}${location.search}`}>
-                  Ouvrir {ENVS[env].title}
-                </Link>
-              ))}
-            </>
-          ),
-          figure: <FigureSlot ctx={ctx} mapError={mapError} spec={report.figure} />,
-          csv: (t) => (
-            <button type="button" className="aq-btn rp-csv" aria-label={`Télécharger « ${t.title} » en CSV`} onClick={() => downloadCsv(report, t)}>
-              CSV
-            </button>
-          ),
-        }}
-      />
+      <LiveReport report={report} mode={mode} ctx={ctx} mapError={mapError} />
     </section>
   );
 }

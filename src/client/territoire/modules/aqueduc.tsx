@@ -4,7 +4,7 @@
  * attend le réseau (`/api/aqueduc/network`) ; le reste réutilise `src/client/aqueduc/*` : couches
  * et abonnements (`mountAqueduc`), couches du rinçage (`attachRincage`), inscriptions de la scène
  * (HTML-in-Canvas ou classique), panneau (couches, scénario, récit, « Planifier un rinçage »), fiche
- * et part de la frise.
+ * et part de la frise. En « mode figure » (rapport des Travaux publics) : les conduites seules.
  */
 import { useEffect, useState } from "react";
 import { CITY, SIM_CREDIT } from "@/lib/aqueduc/city";
@@ -13,7 +13,7 @@ import { ClassicScene } from "../../aqueduc/classic/ClassicScene";
 import { mountAqueduc, START_VIEW } from "../../aqueduc/mount";
 import { fold, indexNetwork, type NetIndex } from "../../aqueduc/net";
 import { attachRincage } from "../../aqueduc/rincage/mount";
-import type { NetworkData } from "../../aqueduc/pipes";
+import { applyPipeLayers, FIGURE_PIPE_COLOR, markSegment, removePipeLayers, type NetworkData } from "../../aqueduc/pipes";
 import { SceneSurfaces } from "../../aqueduc/scene/Surfaces";
 import type { TubeLayer } from "../../aqueduc/scene/tubes";
 import { Inspector as AqInspector } from "../../aqueduc/ui/Inspector";
@@ -97,5 +97,14 @@ export async function loadAqueduc(): Promise<EnvModule> {
     Inspector,
     timeline: aqueducTimeline,
     search: (q) => search(net, q),
+    // figure d'un rapport : les conduites sans flux (grises), le tronçon du bris en rouge tant qu'il
+    // est en cours ; ni capteurs (leur état n'est pas lu), ni tubes, ni rinçage, ni clic
+    figure({ map }, { incidentActive }) {
+      applyPipeLayers(map, net.data, "pression");
+      map.setPaintProperty("aq-pipes", "line-color", FIGURE_PIPE_COLOR);
+      map.setLayoutProperty("aq-sensors", "visibility", "none");
+      if (incidentActive) markSegment(map, "inc", net.segById.get(CITY.breakSegment) ?? null);
+      return () => removePipeLayers(map);
+    },
   };
 }

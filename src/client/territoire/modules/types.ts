@@ -60,4 +60,10 @@ export interface EnvModule {
   timeline?: TimelineTrack;
   /** résultats de recherche qui demandent les données chargées du module (conduites, capteurs…) */
   search?(q: string): SearchHit[];
+  /**
+   * « Mode figure » d'un rapport (spec 5.4) : les couches WebGL / MapLibre du module seules, sans
+   * scène, panneau, fiche, abonnement ni pilotage, dans l'état du rapport (`t0`, bris en cours) ;
+   * renvoie leur retrait complet. La caméra est celle de la figure, posée par le rapport.
+   */
+  figure?(ctx: SceneCtx, opts: { t0: number; incidentActive: boolean }): () => void;
 }

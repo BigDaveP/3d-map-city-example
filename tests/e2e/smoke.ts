@@ -559,6 +559,337 @@ async function rapportsLive(b: Browser, mode: "hic" | "classic") {
   await ctx.close();
 }
 
+/** État de la figure du rapport vivant (`__rapports.figure()`). */
+type FigureProbe = {
+  status: string;
+  reason?: string;
+  url?: string;
+  caption?: string;
+  missing?: number;
+  labels?: { key: string; box: [number, number, number, number]; lines: string[] }[];
+  hic?: { key: string; at: [number, number] | null; captures: number }[];
+  width?: number;
+  height?: number;
+};
+const figureOf = (p: Page) => p.evaluate(() => ((window as any).__rapports?.figure() ?? { status: "absent" }) as FigureProbe);
+
+/** Attend que la figure quitte « preparing » (image affichée, ou échec) ; rend son état. */
+async function figureSettled(p: Page, timeout = 12_000): Promise<FigureProbe> {
+  await p
+    .waitForFunction(
+      () => {
+        const f = (window as any).__rapports?.figure();
+        return f && (f.status === "failed" || (f.status === "ready" && f.width > 0));
+      },
+      null,
+      { timeout, polling: 100 },
+    )
+    .catch(() => {});
+  return figureOf(p);
+}
+
+const DIRECTION_TITLES: Record<string, string> = {
+  "direction-generale": "Direction générale",
+  "travaux-publics": "Travaux publics",
+  amenagement: "Aménagement et urbanisme",
+  "evaluation-finances": "Évaluation et finances",
+};
+
+/** Ouvre un rapport sans rechargement : « Rapports » dans la barre, puis sa carte dans l'index. */
+async function openReportLive(p: Page, direction: string, mode: "hic" | "classic") {
+  await p.locator(".aq-app .aq-bar").getByRole("link", { name: "Rapports", exact: true }).click({ timeout: 10_000 }).catch(() => {});
+  await p.locator(".rp-screen .rp-card a", { hasText: DIRECTION_TITLES[direction] }).click({ timeout: 10_000 }).catch(() => {});
+  await p.waitForURL(`**/carte/rapports/${direction}?mode=${mode}`, { timeout: 10_000 }).catch(() => {});
+  await p.waitForFunction((d) => (window as any).__rapports?.state().direction === d && document.querySelector(".rp-screen h1"), direction, { timeout: 10_000 }).catch(() => {});
+}
+
+/** Couleur RGB d'un « #rrggbb ». */
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const near = (px: number[], hex: string, tol: number) => rgb(hex).every((v, i) => Math.abs(px[i] - v) <= tol);
+
+/** Pixels de l'image de la figure (PNG lu dans la page) aux points [x, y] (px de l'image). */
+const imagePixels = (p: Page, url: string, pts: [number, number][]) =>
+  p.evaluate(
+    async ({ url, pts }) => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext("2d")!;
+      g.drawImage(img, 0, 0);
+      return pts.map(([x, y]) => [...g.getImageData(Math.round(x), Math.round(y), 1, 1).data]);
+    },
+    { url, pts },
+  );
+
+/** Ce que le nettoyage d'une figure doit rendre : ni couche de module ou du rapport, ni surface `rp:`, rapport de pixels et conteneur d'origine. */
+async function figureCleaned(p: Page, label: string) {
+  await p.waitForFunction(() => !document.querySelector('[data-panel^="rp:"]'), null, { timeout: 3_000 }).catch(() => {});
+  const layers = await moduleLayers(p, ["rp-", "zn-", "ev-", "aq-"]);
+  const r = await p.evaluate(() => {
+    const w = window as any;
+    const map = w.__territoire.map;
+    const m = document.querySelector(".aq-map")!.getBoundingClientRect();
+    const s = document.querySelector(".aq-stage")!.getBoundingClientRect();
+    return {
+      ratio: map.getPixelRatio(),
+      dpr: devicePixelRatio,
+      map: [Math.round(m.width), Math.round(m.height)],
+      stage: [Math.round(s.width), Math.round(s.height)],
+      canvas: [map.getCanvas().width, map.getCanvas().height],
+      panels: document.querySelectorAll('[data-panel^="rp:"]').length,
+      hicLayer: !!map.getLayer("hic-panels") || (map.getStyle().layers as { id: string; type: string }[]).some((l) => l.type === "custom"),
+    };
+  });
+  check(
+    `${label} : nettoyée (ni couche rp-, zn-, ev-, aq-, ni surface rp:, rapport de pixels et taille de .aq-map rendus)`,
+    layers.length === 0 && r.ratio === r.dpr && r.map[0] === r.stage[0] && r.map[1] === r.stage[1] && r.canvas[0] === r.stage[0] * r.dpr && r.panels === 0 && !r.hicLayer,
+    JSON.stringify({ layers, ...r }),
+  );
+}
+
+/**
+ * Projection Web Mercator de la figure (800 × 450 px CSS au rapport 2, `cameraForBounds(CITY_BOUNDS,
+ * 24)`, à plat) : [lng, lat] → px de l'image, pour retrouver un tracé de la carte dans l'image.
+ */
+function figureProject([lng, lat]: [number, number]): [number, number] {
+  const mx = (x: number) => (180 + x) / 360;
+  const my = (y: number) => (180 - (180 / Math.PI) * Math.log(Math.tan(Math.PI / 4 + (y * Math.PI) / 360))) / 360;
+  const [[w, s], [e, n]] = CITY_BOUNDS;
+  const zoomScale = Math.min((800 - 48) / ((mx(e) - mx(w)) * 512), (450 - 48) / ((my(s) - my(n)) * 512));
+  const cx = (mx(w) + mx(e)) / 2;
+  const cy = (my(n) + my(s)) / 2;
+  return [2 * ((mx(lng) - cx) * 512 * zoomScale + 400), 2 * ((my(lat) - cy) * 512 * zoomScale + 225)];
+}
+
+/**
+ * Vérifie une figure prête : 1600 × 900, légende du mode, bande et intérieur de chaque boîte aux
+ * positions projetées (dans les deux modes : les deux modes posent aux mêmes endroits) ; en
+ * HTML-in-Canvas, le placement et une capture par surface (relevés avant le nettoyage, F14) ; puis le
+ * nettoyage. Rend l'état.
+ */
+async function figureReady(p: Page, label: string, mode: "hic" | "classic", timeout = 12_000): Promise<FigureProbe> {
+  const t = Date.now();
+  const f = await figureSettled(p, timeout);
+  const suffix = mode === "hic" ? "— inscriptions rendues dans la scène" : "— inscriptions redessinées sur l'image";
+  check(`${label} : figure prête en moins de ${timeout / 1000} s, 1600 × 900`, f.status === "ready" && f.width === 1600 && f.height === 900, `${f.status}${f.reason ? ` (${f.reason})` : ""}, ${f.width} × ${f.height}, ${Date.now() - t} ms (SwiftShader, sans GPU)`);
+  if (f.status !== "ready") return f;
+  const caption = (await p.locator(".rp-screen .rp-figure figcaption p").first().innerText()).trim();
+  check(`${label} : légende terminée par « ${suffix} », texte de l'image (alt)`, caption === f.caption && caption.endsWith(suffix) && (await p.locator(".rp-screen .rp-figure-slot img").getAttribute("alt")) === caption, caption);
+  const labels = f.labels ?? [];
+  const pts = labels.flatMap((l): [number, number][] => {
+    const [x, y, w, h] = l.box;
+    return [
+      [2 * (x + 2), 2 * (y + h / 2)],
+      [2 * (x + w - 5), 2 * (y + h - 5)],
+    ];
+  });
+  const px = await imagePixels(p, f.url!, pts);
+  const bad = labels.filter((_, i) => !near(px[2 * i], "#1f3a5f", 30) || !near(px[2 * i + 1], "#ffffff", 20)).map((l, i) => `${l.key} ${JSON.stringify(px[2 * i])} ${JSON.stringify(px[2 * i + 1])}`);
+  check(`${label} : ${labels.length} boîte(s) dans l'image, bande #1f3a5f et intérieur blanc aux positions projetées`, labels.length > 0 && bad.length === 0, bad.join(" | ") || `${labels.length} boîtes`);
+  if (mode === "hic") {
+    const hic = f.hic ?? [];
+    const off = labels.filter((l) => {
+      const r = hic.find((h) => h.key === l.key);
+      const [x, y, w, h] = l.box;
+      return !r?.at || Math.hypot(r.at[0] - (x + w / 2), r.at[1] - (y + h / 2)) > 2 || r.captures !== 1;
+    });
+    check(`${label} : chaque surface rp: placée à 2 px du centre de sa boîte, une seule capture (budget)`, hic.length === labels.length && off.length === 0, JSON.stringify(off.map((l) => ({ key: l.key, box: l.box, hic: hic.find((h) => h.key === l.key) }))));
+  }
+  await figureCleaned(p, label);
+  return f;
+}
+
+/**
+ * Figure des rapports (`ONLY=rapportsFigure`), dans un mode, horloge du navigateur à 15:00 (bris en
+ * cours) : les quatre rapports, l'un après l'autre sans rechargement, chacun avec sa figure prise dans
+ * la scène (voir `figureReady`) ; la légende de la Direction générale (« Sans lieu sur la carte : »
+ * et les alertes de la Collecte) ; 12 étiquettes pour l'Aménagement et l'Évaluation ; un secteur tracé
+ * dans l'Évaluation, dessiné dans la figure. Puis les échecs (Review Focus 4, F15) : délai dépassé,
+ * contexte perdu puis rendu ; et en classique, données de l'environnement en panne et navigateur sans
+ * WebGL 2. Après chaque échec, le reste du rapport est là et la figure suivante se prend.
+ */
+async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
+  const at = atHour(SCENARIO_DAY, "15:00");
+  console.log(`\n== figure des rapports (${mode}), 15:00 : les quatre directions`);
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  await ctx.clock.setFixedTime(at);
+  const p = await ctx.newPage();
+  const errors = collectErrors(p);
+  await p.goto(`${BASE}/carte/rapports/direction-generale?mode=${mode}`);
+  const loaded = await p
+    .waitForFunction(() => (window as any).__territoire?.map?.loaded() && (window as any).__rapports, null, { timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("carte chargée, rapport de la Direction générale affiché", loaded);
+  if (!loaded) return void (await ctx.close());
+
+  // Direction générale : la légende des alertes sans lieu
+  await figureReady(p, "Direction générale", mode);
+  const legend = await p.locator(".rp-screen .rp-figure .rp-legend").allInnerTexts();
+  const collecte = await p.locator(".rp-screen .rp-alerts li", { has: p.locator(".rp-alert-m", { hasText: "Collecte" }) }).locator(".rp-alert-t").allInnerTexts();
+  check(
+    "Direction générale : légende « Sans lieu sur la carte : » avec les alertes de la Collecte",
+    legend[0]?.startsWith("Sans lieu sur la carte : ") && collecte.length > 0 && collecte.every((t) => legend[0].includes(t)),
+    `${JSON.stringify(legend)} ; Collecte : ${JSON.stringify(collecte)}`,
+  );
+
+  // Travaux publics (« Imprimer / PDF » actif pendant que sa figure se prépare), Aménagement, Évaluation et finances
+  await openReportLive(p, "travaux-publics", mode);
+  const during = await p.evaluate(() => ({
+    status: (window as any).__rapports.figure().status,
+    slot: document.querySelector(".rp-screen .rp-figure-slot")?.textContent ?? "",
+    print: [...document.querySelectorAll<HTMLButtonElement>(".rp-screen .rp-actions button")].filter((x) => x.textContent === "Imprimer / PDF" && !x.disabled).length,
+  }));
+  check("figure en préparation : « Figure en préparation… », « Imprimer / PDF » actif", during.status === "preparing" && during.slot === "Figure en préparation…" && during.print === 1, JSON.stringify(during));
+  const tp = await figureReady(p, "Travaux publics", mode);
+  check("Travaux publics : 10 étiquettes de secteur", (tp.labels?.length ?? 0) === 10, String(tp.labels?.length));
+  await openReportLive(p, "amenagement", mode);
+  const au = await figureReady(p, "Aménagement et urbanisme", mode);
+  check("Aménagement et urbanisme : 12 étiquettes", (au.labels?.length ?? 0) === 12, String(au.labels?.length));
+  await openReportLive(p, "evaluation-finances", mode);
+  const ef = await figureReady(p, "Évaluation et finances", mode);
+  check("Évaluation et finances : 12 étiquettes", (ef.labels?.length ?? 0) === 12, String(ef.labels?.length));
+
+  // un secteur tracé dans l'Évaluation (Task 4) : dessiné dans la figure
+  await p.goto(`${BASE}/carte/evaluation?mode=${mode}`);
+  await p.waitForFunction(() => (window as any).__territoire?.evaluation, null, { timeout: 60_000 });
+  const { box } = await drawSector(p, mode);
+  const ring = await p.evaluate((box) => {
+    const map = (window as any).__territoire.map;
+    const r = map.getContainer().getBoundingClientRect();
+    return ([[-160, -120], [160, -120], [160, 120], [-160, 120]] as const).map(([dx, dy]) => {
+      const q = map.unproject([box.cx + dx - r.left, box.cy + dy - r.top]);
+      return [q.lng, q.lat] as [number, number];
+    });
+  }, box);
+  await openReportLive(p, "evaluation-finances", mode);
+  const sector = await figureReady(p, "Évaluation et finances, secteur tracé", mode);
+  check("légende « …, secteur tracé — … »", !!sector.caption?.includes(", secteur tracé "), sector.caption);
+  if (sector.status === "ready") {
+    // pixels le long du contour (pointillé #0a5cc2) et, pour comparer, le long du même contour décalé de 40 px
+    const along = (shift: number) =>
+      ring.flatMap((a, i) => {
+        const b2 = ring[(i + 1) % ring.length];
+        const [x0, y0] = figureProject(a);
+        const [x1, y1] = figureProject(b2);
+        return Array.from({ length: 50 }, (_, k): [number, number] => [x0 + ((x1 - x0) * k) / 50 + shift, y0 + ((y1 - y0) * k) / 50 + shift]);
+      });
+    const hits = async (shift: number) => {
+      const pts = along(shift).flatMap(([x, y]) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy): [number, number] => [x + dx, y + dy])));
+      const px = await imagePixels(p, sector.url!, pts);
+      let n = 0;
+      for (let i = 0; i < px.length; i += 9) if (px.slice(i, i + 9).some((c) => near(c, "#0a5cc2", 25))) n++;
+      return n / (px.length / 9);
+    };
+    const on = await hits(0);
+    const offLine = await hits(40);
+    check("le contour du secteur (ev-sector) est dans l'image", on >= 0.2 && offLine <= 0.05, `${Math.round(on * 100)} % des points du contour, ${Math.round(offLine * 100)} % à 40 px`);
+  }
+
+  // échecs (Review Focus 4) : délai dépassé, puis la figure suivante (F15)
+  console.log(`\n== figure des rapports (${mode}) : échecs`);
+  await p.evaluate(() => (window as any).__rapports.setTimeoutMs(1));
+  await openReportLive(p, "amenagement", mode);
+  const late = await figureSettled(p);
+  const slot = (await p.locator(".rp-screen .rp-figure-slot").innerText()).trim();
+  const rest = await p.evaluate(() => ({
+    h1: document.querySelector(".rp-screen h1")?.textContent ?? "",
+    keys: document.querySelectorAll(".rp-screen .rp-key").length,
+    tables: document.querySelectorAll(".rp-screen .rp-table").length,
+    print: !!document.querySelector<HTMLButtonElement>(".rp-screen .rp-actions button:not([disabled])"),
+    sources: document.querySelectorAll(".rp-screen .rp-sources li").length,
+  }));
+  check(
+    "délai dépassé : « Figure indisponible : délai de 10 s dépassé », le reste du rapport présent",
+    late.status === "failed" && slot === "Figure indisponible : délai de 10 s dépassé" && REPORT_TITLE.test(rest.h1) && rest.keys > 0 && rest.tables > 0 && rest.print && rest.sources > 0,
+    `${slot} ${JSON.stringify(rest)}`,
+  );
+  await figureCleaned(p, "délai dépassé");
+  await p.evaluate(() => (window as any).__rapports.setTimeoutMs(10_000));
+  await openReportLive(p, "direction-generale", mode);
+  await figureReady(p, "après le délai dépassé, Direction générale (F15)", mode);
+
+  // contexte WebGL perdu pendant la préparation, une fois posées les couches du module et du rapport
+  // (leur retrait attend le retour du contexte), puis rendu : la figure suivante se prend (F15)
+  await openReportLive(p, "travaux-publics", mode);
+  const posed = await p
+    .waitForFunction(
+      () => {
+        const w = window as any;
+        const map = w.__territoire.map;
+        if (w.__rapports.figure().status !== "preparing" || !map.getLayer("rp-points") || !map.getLayer("aq-pipes")) return false;
+        w.__lose = map.painter.context.gl.getExtension("WEBGL_lose_context");
+        w.__lose.loseContext();
+        return true;
+      },
+      null,
+      { timeout: 12_000, polling: "raf" },
+    )
+    .then(() => true)
+    .catch(() => false);
+  const lost = await figureSettled(p);
+  check(
+    "contexte perdu pendant la préparation (couches aq- et rp- posées) : « Figure indisponible : contexte WebGL perdu »",
+    posed && lost.status === "failed" && (await p.locator(".rp-screen .rp-figure-slot").innerText()).trim() === "Figure indisponible : contexte WebGL perdu" && REPORT_TITLE.test(await p.locator(".rp-screen h1").innerText()),
+    `couches posées ${posed}, ${lost.status} ${lost.reason ?? ""}`,
+  );
+  await p.evaluate(() => (window as any).__lose.restoreContext());
+  await p.waitForFunction(() => (window as any).__territoire.map.style?.loaded(), null, { timeout: 20_000 }).catch(() => {});
+  await p.waitForFunction(() => !((window as any).__territoire.map.getStyle().layers as { id: string }[]).some((l) => /^(rp|aq)-/.test(l.id)), null, { timeout: 10_000 }).catch(() => {});
+  await figureCleaned(p, "contexte perdu puis rendu");
+  await openReportLive(p, "direction-generale", mode);
+  await figureReady(p, "après le contexte rendu, Direction générale (F15)", mode);
+  check("aucune erreur console", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+  if (mode !== "classic") return;
+
+  // données de l'environnement en panne (réseau de l'aqueduc en 500), puis la figure suivante (F15)
+  const dctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  await dctx.clock.setFixedTime(at);
+  const q = await dctx.newPage();
+  await q.route("**/api/aqueduc/network", (r) => r.fulfill({ status: 500, body: "panne simulée" }));
+  await q.goto(`${BASE}/carte/rapports/travaux-publics?mode=classic`);
+  await q.waitForFunction(() => (window as any).__territoire?.map?.loaded() && (window as any).__rapports, null, { timeout: 45_000 }).catch(() => {});
+  const down = await figureSettled(q, 30_000);
+  check(
+    "réseau de l'aqueduc en panne : « Figure indisponible : données de l'environnement indisponibles » (Travaux publics)",
+    down.status === "failed" && (await q.locator(".rp-screen .rp-figure-slot").innerText()).trim() === "Figure indisponible : données de l'environnement indisponibles" && (await q.locator('.rp-screen [data-table="secteurs-aqueduc"]').count()) === 1,
+    `${down.status} ${down.reason ?? ""}`,
+  );
+  await figureCleaned(q, "données en panne");
+  await openReportLive(q, "direction-generale", "classic");
+  await figureReady(q, "après la panne des données, Direction générale (F15)", "classic");
+  await dctx.close();
+
+  // sans WebGL 2 : la Direction générale reste entière, la figure dit pourquoi elle manque
+  const nctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  await nctx.addInitScript(`{
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return type === "webgl2" ? null : get.call(this, type, ...rest); };
+  }`);
+  const n = await nctx.newPage();
+  await n.goto(`${BASE}/carte/rapports/direction-generale?mode=classic`);
+  await n.waitForFunction(() => (window as any).__rapports, null, { timeout: 45_000 }).catch(() => {});
+  const none = await figureSettled(n);
+  const whole = await n.evaluate(() => ({
+    ssr: !!document.querySelector(".aq-ssr")?.checkVisibility(),
+    screens: document.querySelectorAll(".rp-screen").length,
+    keys: document.querySelectorAll(".rp-screen .rp-key").length,
+    sources: document.querySelectorAll(".rp-screen .rp-sources li").length,
+    slot: document.querySelector(".rp-screen .rp-figure-slot")?.textContent ?? "",
+    caption: document.querySelector(".rp-screen .rp-figure figcaption p")?.textContent ?? "",
+  }));
+  check(
+    "sans WebGL 2 : « Figure indisponible : WebGL 2 indisponible dans ce navigateur », le rapport entier, un seul (F12)",
+    none.status === "failed" && whole.slot === "Figure indisponible : WebGL 2 indisponible dans ce navigateur" && !whole.ssr && whole.screens === 1 && whole.keys === 7 && whole.sources > 0 && whole.caption.startsWith("Alertes ouvertes situées sur le territoire"),
+    JSON.stringify(whole),
+  );
+  await nctx.close();
+}
+
 /**
  * Routes : `/` est l'accueil (?mode transmis aux liens des cinq vues 3D), un environnement inconnu
  * répond 404, les cinq environnements répondent 200 (rendus à la demande : la mise en page racine est
@@ -4557,6 +4888,8 @@ try {
   await step(rapportsDirect, b);
   await step(rapportsLive, b, "hic");
   await step(rapportsLive, b, "classic");
+  await step(rapportsFigure, b, "hic");
+  await step(rapportsFigure, b, "classic");
   await step(routes);
   await step(bellInScene, b);
   await step(collecte, b);

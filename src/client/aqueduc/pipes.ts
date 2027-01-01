@@ -130,6 +130,12 @@ export function pipeColor(layer: LayerId): ExpressionSpecification {
   }
 }
 
+/**
+ * Couleur des conduites d'une figure de rapport : sans flux de capteurs, toutes en gris (`NO_DATA`),
+ * sauf le tronçon marqué `inc` (bris en cours à l'heure du rapport), en rouge d'incident.
+ */
+export const FIGURE_PIPE_COLOR: ExpressionSpecification = ["case", ["boolean", ["feature-state", "inc"], false], BAD, NO_DATA];
+
 /** Largeur selon la classe et le zoom (px). */
 const CLASS_WIDTH: ExpressionSpecification = ["match", ["get", "c"], "amenee", 5.5, "maitresse", 4, "distribution", 2.2, 1.1];
 const selected: ExpressionSpecification = ["boolean", ["feature-state", "sel"], false];

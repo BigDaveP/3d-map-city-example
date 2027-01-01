@@ -28,6 +28,7 @@ import { EvaluationPanel } from "./Panel";
 import { EvaluationScene } from "./Scene";
 import {
   EVALUATION_CAMERA,
+  evaluationSector,
   evaluationStore,
   resetEvaluation,
   sectorPolygon,
@@ -237,5 +238,14 @@ export async function loadEvaluation(): Promise<EnvModule> {
     Scene,
     Panel,
     Inspector,
+    // figure d'un rapport : les unités colorées par valeur totale, et le secteur tracé s'il y en a un
+    // (gardé pour la page) ; le retrait ne touche ni au secteur ni à l'état du panneau
+    figure({ map }) {
+      applyEvaluationLayers(map, view.d);
+      setColorBy(map, "total", view.breaks.total);
+      const sector = evaluationSector();
+      if (sector) setSector(map, sectorPolygon(sector));
+      return () => removeEvaluationLayers(map);
+    },
   };
 }

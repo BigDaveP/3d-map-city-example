@@ -311,7 +311,8 @@ export function HicHost({ ml, map, metrics, surfaces, layerOptions, onFallback, 
       clearTimeout(watchdog);
       clearTimeout(wake);
       canvas.removeEventListener("paint", onPaint);
-      if (map.getLayer(layer.id)) map.removeLayer(layer.id);
+      // contexte WebGL perdu : MapLibre n'a plus de style (et ne rendra pas cette couche)
+      if (map.style && map.getLayer(layer.id)) map.removeLayer(layer.id);
       layerRef.current = null;
       canvas.removeAttribute("content");
       canvas.removeAttribute("layoutsubtree");

@@ -193,5 +193,12 @@ export async function loadZonage(): Promise<EnvModule> {
     Scene,
     Panel,
     Inspector,
+    // figure d'un rapport : les zones par groupe d'usage, sans leurs codes (les inscriptions de la
+    // figure sont celles du rapport)
+    figure({ map }) {
+      applyZonageLayers(map, d, view.palette);
+      map.setLayoutProperty("zn-codes", "visibility", "none");
+      return () => removeZonageLayers(map);
+    },
   };
 }

@@ -22,6 +22,8 @@ export interface ReportSlots {
   actions?: ReactNode;
   /** contenu de l'emplacement de la figure, rempli par le rapport vivant : l'attente, l'image ou l'échec */
   figure?: ReactNode;
+  /** légende de la figure prise (avec la façon dont ses inscriptions sont arrivées sur l'image) ; à défaut, celle du rapport */
+  figureCaption?: string;
   /** bouton CSV d'un tableau */
   csv?: (t: ReportTable) => ReactNode;
 }
@@ -170,7 +172,7 @@ export function ReportView({ report: r, ssr = false, mode = null, slots }: { rep
           {/* rendu serveur : la note ; rapport vivant : son emplacement (attente, image ou échec) */}
           <div className="rp-figure-slot">{slots?.figure ?? (ssr && <p className="rp-note">{SSR_FIGURE}</p>)}</div>
           <figcaption>
-            <p>{r.figure.caption}</p>
+            <p>{slots?.figureCaption ?? r.figure.caption}</p>
             {r.figure.legend.map((l) => (
               <p key={l} className="rp-legend">
                 {l}

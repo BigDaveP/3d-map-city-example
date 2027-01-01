@@ -46,6 +46,12 @@
 .rp-figure-slot { display: grid; place-items: center; aspect-ratio: 16 / 9; background: var(--tr-surface-2); border: 1px solid var(--tr-line); border-radius: var(--r-md); }
 .rp-figure-slot > img { display: block; width: 100%; height: auto; border-radius: inherit; }
 .rp-figure figcaption { font-size: var(--tr-text-sm); color: var(--tr-ink-2); }
+/* inscription de la figure posée dans la scène (HTML-in-Canvas) : la boîte que `drawLabels` redessine
+   sur l'image en classique ; couleurs fixes (l'image ne suit pas le thème), rien d'animé */
+.rp-flabel { box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; padding: 5px 5px 5px 6px; border: 1px solid #c9d2de; border-left: 4px solid #1f3a5f; border-radius: 4px; background: #ffffff; color: #56647a; font: 11px/14px var(--tr-font); }
+.rp-flabel b { font-size: 12px; font-weight: 700; color: #142133; }
+.rp-flabel b,
+.rp-flabel span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rp-figure figcaption p { margin: 8px 0 0; }
 
 /* tableaux */
