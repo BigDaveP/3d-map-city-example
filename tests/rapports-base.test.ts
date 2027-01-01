@@ -5,7 +5,7 @@ import test from "node:test";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
 import type { FlushPlan } from "../src/lib/aqueduc/rincagePlan";
 import { csvHead, csvName, csvText, type CsvTable } from "../src/lib/rapports/csv";
-import { DIRECTION_IDS, DIRECTIONS, directionOfEnv, isDirectionId, reportHref, withMode } from "../src/lib/rapports/directions";
+import { DIRECTION_IDS, DIRECTIONS, directionOfEnv, indexBlurb, isDirectionId, reportHref, withMode } from "../src/lib/rapports/directions";
 import { cellText, dateLong, fileStamp, NON_OFFICIAL_LINE, periodOf, reportTitle, UPDATE_AFTER_MS, updateOffer } from "../src/lib/rapports/format";
 import { BY_DIRECTION, BY_VISITOR, journal, laterDecisions, laterDecisionsNote } from "../src/lib/rapports/journal";
 import { atHour, type EnvAction } from "../src/lib/territoire/day";
@@ -323,6 +323,10 @@ test("directions : identifiants, titres, portées, phrases de l'index", () => {
   assert.equal(DIRECTIONS["direction-generale"].blurb, "Synthèse d'une page de la ville entière : alertes, décisions et état des cinq environnements.");
   assert.equal(DIRECTIONS.amenagement.blurb, "Le Zonage par quartier et par groupe d'usage, avec ce qui est construit au rôle.");
   assert.equal(DIRECTIONS["evaluation-finances"].blurb, "La valeur foncière par quartier et le revenu estimé aux taux de démo.");
+  // m5 : la carte de l'index suit les taux du panneau, comme le rapport (« taux saisis »)
+  assert.equal(indexBlurb("evaluation-finances", "taux saisis"), "La valeur foncière par quartier et le revenu estimé aux taux saisis.");
+  assert.equal(indexBlurb("evaluation-finances", "taux de démo"), DIRECTIONS["evaluation-finances"].blurb);
+  for (const d of DIRECTION_IDS.filter((x) => x !== "evaluation-finances")) assert.equal(indexBlurb(d, "taux saisis"), DIRECTIONS[d].blurb, d);
 });
 
 test("cellText : cases à la française à l'écran, « — » pour l'absent, texte tel quel", () => {

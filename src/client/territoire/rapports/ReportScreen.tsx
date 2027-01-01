@@ -22,10 +22,11 @@ import { useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 import { csvHead, csvName, csvText } from "@/lib/rapports/csv";
 import { reportTitle, updateOffer } from "@/lib/rapports/format";
-import { buildReport, type Report, type ReportTable } from "@/lib/rapports/model";
+import { buildReport, ratesNature, type Report, type ReportTable } from "@/lib/rapports/model";
 import { FIGURE_BASEMAP_CREDIT } from "@/lib/territoire/about";
 import { ENVS } from "@/lib/territoire/envs";
 import { download } from "../../aqueduc/video";
+import { useEvaluation } from "../modules/evaluation/state";
 import type { SceneCtx } from "../modules/types";
 import { urlMode, type Mode } from "../store";
 import { useSimNow, useTerritoire } from "../useTerritoire";
@@ -136,6 +137,8 @@ function LiveReport({ report, mode, ctx, mapError }: { report: Report; mode: Mod
 export default function ReportScreen({ ctx, mapError }: { ctx: SceneCtx | null; mapError: string | null }) {
   const route = useStore(reportStore, (s) => s.route);
   const input = useReportInput();
+  // taux du panneau de l'Évaluation : la carte de l'index les suit, comme le rapport
+  const rates = ratesNature(useEvaluation((s) => s.rates));
   const report = useMemo(() => input && buildReport(input), [input]);
   // ?mode de l'URL, gardé dans les liens vers les autres rapports et les vues 3D
   const mode = urlMode(location.search);
@@ -166,7 +169,7 @@ export default function ReportScreen({ ctx, mapError }: { ctx: SceneCtx | null; 
   if (route?.direction === "index")
     return (
       <section className="rp-screen" aria-label="Rapports">
-        <ReportIndexView mode={mode} />
+        <ReportIndexView mode={mode} rates={rates} />
       </section>
     );
   if (!report)

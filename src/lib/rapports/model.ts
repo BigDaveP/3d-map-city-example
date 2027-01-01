@@ -34,7 +34,7 @@ import { INDICE_MIN_UNITES } from "../zonage/usage";
 import { sectorStatus } from "../../client/aqueduc/format";
 import type { AqueducReportData } from "./aqueduc";
 import type { CsvTable } from "./csv";
-import { DIRECTIONS, directionOfEnv, type DirectionId } from "./directions";
+import { DIRECTIONS, directionOfEnv, type DirectionId, type RatesNature } from "./directions";
 import { dec1, int, pct1, periodOf, plural, reportTitle, type Nature } from "./format";
 import { BY_DIRECTION, BY_VISITOR, journal, laterDecisions, type JournalEntry } from "./journal";
 import { alertLegend, alertPlaces, quartierLabels, type FigureLabel } from "./labels";
@@ -137,8 +137,8 @@ const aqueducMissing = (a: ReportInput["aqueduc"]) => (a === "chargement" ? "Don
 /** Nature d'un chiffre de la neige : réelle quand ECCC en annonce (`snowSource`), sinon simulée. */
 const snowNature = (s: SnowSource): Nature => (s.kind === "eccc" ? "réel" : "simulé");
 
-/** Nature des taux : ceux de la démo, ou ceux que le visiteur a saisis. */
-const ratesNature = (r: TaxRates): Nature => (isDemoRates(r) ? "taux de démo" : "taux saisis");
+/** Nature des taux : ceux de la démo, ou ceux que le visiteur a saisis (rapport et carte de l'index). */
+export const ratesNature = (r: TaxRates): RatesNature => (isDemoRates(r) ? "taux de démo" : "taux saisis");
 
 /** Nature de la ligne d'état de chaque environnement (Direction générale, F7). */
 const ENV_NATURE: Record<EnvId, Nature> = { aqueduc: "simulé", deneigement: "simulé", collecte: "simulé", zonage: "réel", evaluation: "réel" };

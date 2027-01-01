@@ -582,8 +582,15 @@ async function rapportsLive(b: Browser, mode: "hic" | "classic") {
     await p.goto(`${BASE}/carte/evaluation?mode=classic`);
     await p.waitForFunction(() => (window as any).__territoire?.evaluation, null, { timeout: 60_000 });
     await drawSector(p, mode);
+    // taux saisis dans le panneau (m5) : la carte de l'index les suit, comme le rapport
+    await p.locator('input[data-rate="residuel"]').fill("1.5");
+    await p.waitForTimeout(200);
     const sector = await p.evaluate(() => (window as any).__territoire.evaluation.sector() as { units: number; total: number; revenue: number } | null);
     await p.locator(".aq-app .aq-bar").getByRole("link", { name: "Rapports", exact: true }).click({ timeout: 10_000 }).catch(() => {});
+    const card = p.locator('.rp-screen .rp-card[data-direction="evaluation-finances"] p');
+    await card.waitFor({ timeout: 10_000 }).catch(() => {});
+    const blurb = (await card.count()) ? (await card.innerText()).trim() : "";
+    check("index après des taux saisis : la carte Évaluation et finances dit « aux taux saisis »", blurb === "La valeur foncière par quartier et le revenu estimé aux taux saisis.", blurb);
     await p.locator(".rp-screen .rp-card a", { hasText: "Évaluation et finances" }).click({ timeout: 10_000 }).catch(() => {});
     const key = p.locator(".rp-screen .rp-key", { hasText: "Secteur tracé" });
     await key.waitFor({ timeout: 15_000 }).catch(() => {});

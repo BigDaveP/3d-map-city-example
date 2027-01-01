@@ -15,6 +15,11 @@ export interface Direction {
   blurb: string;
 }
 
+/** Taux du revenu foncier de l'Évaluation : ceux de la démo, ou ceux que le visiteur a saisis (une `Nature`). */
+export type RatesNature = "taux de démo" | "taux saisis";
+
+const evaluationBlurb = (rates: RatesNature) => `La valeur foncière par quartier et le revenu estimé aux ${rates}.`;
+
 export const DIRECTIONS: Record<DirectionId, Direction> = {
   "direction-generale": {
     title: "Direction générale",
@@ -34,9 +39,15 @@ export const DIRECTIONS: Record<DirectionId, Direction> = {
   "evaluation-finances": {
     title: "Évaluation et finances",
     envs: ["evaluation"],
-    blurb: "La valeur foncière par quartier et le revenu estimé aux taux de démo.",
+    blurb: evaluationBlurb("taux de démo"),
   },
 };
+
+/**
+ * Phrase de la carte de l'index : celle de la direction ; pour l'Évaluation et finances, aux taux du
+ * panneau, comme son rapport (« taux saisis » dès que le visiteur les a changés).
+ */
+export const indexBlurb = (d: DirectionId, rates: RatesNature): string => (d === "evaluation-finances" ? evaluationBlurb(rates) : DIRECTIONS[d].blurb);
 
 /** Les quatre directions, dans l'ordre de l'index. */
 export const DIRECTION_IDS = Object.keys(DIRECTIONS) as DirectionId[];
