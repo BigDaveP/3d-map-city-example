@@ -33,6 +33,13 @@
  *   d'un secteur dessiné, dans la scène) ; rincage-plan.png et rincage-plan-classic.png (plan à
  *   13:20, conflit avec le bris) ; rincage-equipe-{hic,classic}.png (fiche de l'équipe qui suit sa
  *   route, puis vannes fermées et poteau ouvert) ;
+ * - lot 3, à une densité de 2 (section `lot3` de proofs.json), à 15:00 après l'isolation du bris et un
+ *   rinçage du Centre-ville planifié à 14:50 : rapport-{direction-generale,travaux-publics,amenagement,
+ *   evaluation-finances}-{hic,classic}.png (chaque rapport par-dessus la scène, défilé jusqu'à sa
+ *   figure prise dans la scène) ; rapport-travaux-publics.pdf, sa page 1 en PNG à 110 dpi
+ *   (rapport-travaux-publics-p1.png) et rapport-travaux-publics-secteurs-aqueduc.csv ; le format, les
+ *   pages et le pied de page de chaque PDF sont relevés par poppler (`pdfinfo`, `pdftotext`,
+ *   `pdftoppm`, `pdfimages`), requis ;
  * - visite-{accueil,aqueduc,decision,nuit,collecte,zonage,evaluation,rincage}.png : images extraites
  *   de la vidéo de la visite.
  *
@@ -52,7 +59,7 @@
  * scénario) et leurs images à 5 s, proofs.json (clic sur une partie masquée, arbre ARIA, focus).
  *
  * `ONLY=territoire` ou `ONLY=aqueduc` limite à l'une des deux séries ; `STEPS=collecte` (ou
- * `collecte-direct`, `-masque`, `-optim`, `-bacs`), `STEPS=zonage`, `evaluation`, `rincage`,
+ * `collecte-direct`, `-masque`, `-optim`, `-bacs`), `STEPS=zonage`, `evaluation`, `rincage`, `lot3`,
  * `STEPS=visite`… pour la mise au point. Chromium de Playwright, WebGL
  * logiciel (SwiftShader). Demande `ffmpeg` et `ffprobe`. L'horloge commune est épinglée par
  * `window.__territoire.store` sur la journée de référence (`SCENARIO_DAY`, ou son lendemain pour la
@@ -63,11 +70,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "playwright";
 import ts from "typescript";
 import { SCENARIO_DAY } from "../src/lib/aqueduc/scenario";
+import { DIRECTION_IDS, DIRECTIONS, type DirectionId } from "../src/lib/rapports/directions";
+import { NON_OFFICIAL_LINE } from "../src/lib/rapports/format";
 import { VISIT_CREDITS } from "../src/lib/territoire/about";
 import { atHour } from "../src/lib/territoire/day";
+import { figurePages, footerClear, pdfTexts, POPPLER } from "../tests/e2e/pdf";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3300";
 const OUT = process.env.OUT ?? "docs/territoire";
@@ -106,8 +116,9 @@ const OPT_TOUR = "mar-ord-7";
 const run = (part: "territoire" | "aqueduc") => !ONLY || ONLY === part;
 /**
  * `STEPS=visite,sans-api` (mise au point) : ces preuves de l'outil seulement ; proofs.json n'est pas
- * réécrit, sauf les preuves du lot 2b (`zonage`, `evaluation`, `rincage`) : elles y remplacent les
- * anciennes, avec les images qu'elles viennent d'écrire, et `lot2b.reprise` dit quand et où.
+ * réécrit, sauf les preuves du lot 2b (`zonage`, `evaluation`, `rincage`) et du lot 3 (`lot3`) :
+ * elles y remplacent les anciennes, avec les images qu'elles viennent d'écrire, et `lot2b.reprise`
+ * ou `lot3.reprise` dit quand et où ; les autres sections restent telles quelles.
  */
 const STEPS = process.env.STEPS ? process.env.STEPS.split(",") : null;
 const step = (name: string) => !STEPS || STEPS.includes(name);
@@ -1117,8 +1128,8 @@ const EV_CAMERA = { center: [-72.5505, 46.3462] as [number, number], zoom: 15.6,
 const EV_LIFT_M = 12;
 
 /** Page du lot 2b à densité 2, erreurs relevées ; l'horloge épinglée à midi de la journée de référence. */
-async function open2b(b: Browser, url: string, ready: string, at = AT.noon) {
-  const ctx = await b.newContext({ viewport: VIEW, deviceScaleFactor: DPR_2B, colorScheme: "light", locale: "fr-CA" });
+async function open2b(b: Browser, url: string, ready: string, at = AT.noon, options: BrowserContextOptions = {}) {
+  const ctx = await b.newContext({ viewport: VIEW, deviceScaleFactor: DPR_2B, colorScheme: "light", locale: "fr-CA", ...options });
   const { p, errors } = await newPage(ctx);
   await p.goto(`${BASE}${url}`);
   // une page qui ne se monte pas (flux de l'aqueduc lent, sans GPU) est rechargée une fois
@@ -1691,6 +1702,258 @@ async function lot2b(b: Browser, results: Record<string, unknown>) {
   if (Object.keys(out).length > 1) results.lot2b = out;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Lot 3 : rapports des directions (docs/territoire/rapport-*)
+
+/** Heure des rapports du lot 3 : 15:00 de la journée de référence, bris isolé et rinçage planifié. */
+const AT_LOT3 = atHour(SCENARIO_DAY, "15:00");
+/**
+ * Heure du rinçage planifié, avant celle des rapports : l'horloge y est repartie à 15:00 juste avant
+ * chaque ouverture, et une décision posée après le `t0` du rapport n'y compte pas (R21).
+ */
+const FLUSH_LOT3 = atHour(SCENARIO_DAY, "14:50");
+
+/** État de la figure du rapport vivant (`window.__rapports.figure()`). */
+type FigureProbe = {
+  status: string;
+  reason?: string;
+  url?: string;
+  caption?: string;
+  missing?: number;
+  labels?: { key: string; box: [number, number, number, number]; lines: string[] }[];
+  hic?: { key: string; at: [number, number] | null; captures: number }[];
+  width?: number;
+  height?: number;
+};
+
+/**
+ * Bris isolé (vannes fermées à l'étape « Isolation » du scénario : dans la coupe de la scène en
+ * HTML-in-Canvas, dans la fiche en classique), puis « Explorer librement ». Rend vrai si les deux
+ * vannes sont fermées.
+ */
+async function isolateBreak(p: Page, mode: Mode) {
+  await p.getByRole("button", { name: "Lancer le scénario de bris" }).click();
+  await p.locator("[data-testid=story]").waitFor({ timeout: 5_000 });
+  await p.getByRole("button", { name: "Étape suivante", exact: true }).click();
+  await p.waitForTimeout(1800);
+  await p.evaluate(() => new Promise((r) => ((window as any).__aqueduc.map.loaded() && !(window as any).__aqueduc.map.isMoving() ? r(null) : (window as any).__aqueduc.map.once("idle", r))));
+  if (mode === "classic") {
+    const valves = p.locator("[data-testid=inspector] .aq-cut-card button");
+    await valves.first().waitFor({ timeout: 8_000 });
+    await valves.nth(0).click();
+    await valves.nth(1).click();
+  } else {
+    await p.waitForFunction(() => {
+      const q = (window as any).__hicMap?.layer?.panels.get("cut:13C1949");
+      return q && q.tex && q.proj && q.visible !== null;
+    }, null, { timeout: 15_000 });
+    for (const i of [0, 1]) {
+      const pt = await p.evaluate((i) => {
+        const w = window as any;
+        const q = w.__hicMap.layer.panels.get("cut:13C1949");
+        const el = q.el.querySelectorAll("button.aq-valve")[i] as HTMLElement;
+        const box = w.__aqueduc.map.getCanvas().getBoundingClientRect();
+        const [x, y] = q.proj.project(el.offsetLeft, el.offsetTop + el.offsetHeight / 2);
+        return { x: box.left + x, y: box.top + y };
+      }, i);
+      await p.mouse.move(pt.x, pt.y);
+      await p.waitForTimeout(800);
+      await p.mouse.click(pt.x, pt.y);
+      await p.waitForTimeout(400);
+    }
+  }
+  const closed = await p.waitForFunction(() => (window as any).__aqueduc.store.getState().scenario.valvesClosed, null, { timeout: 12_000 }).then(() => true, () => false);
+  await p.getByRole("button", { name: "Explorer librement" }).click();
+  return closed;
+}
+
+/** Ouvre un rapport sans rechargement, l'horloge épinglée à 15:00 juste avant : « Rapports » dans la barre, puis sa carte. */
+async function openReport(p: Page, d: DirectionId) {
+  await setClock(p, AT_LOT3);
+  await p.locator(".aq-app .aq-bar").getByRole("link", { name: "Rapports", exact: true }).click({ timeout: 10_000 });
+  await p.waitForFunction(() => (window as any).__rapports?.state().direction === "index" && document.querySelector(".rp-screen .rp-card"), null, { timeout: 10_000 });
+  await p.locator(".rp-screen .rp-card a", { hasText: DIRECTIONS[d].title }).click({ timeout: 10_000 });
+  await p.waitForFunction((d) => (window as any).__rapports?.state().direction === d && document.querySelector(".rp-screen h1"), d, { timeout: 10_000 });
+  // les tableaux des secteurs viennent de /api/rapports/aqueduc
+  if (d === "travaux-publics") await p.waitForFunction(() => document.querySelectorAll('.rp-screen [data-table="secteurs-aqueduc"] tbody tr').length === 10, null, { timeout: 15_000 });
+}
+
+/** Figure prête (ou en échec), au plus 15 s : son état. */
+async function reportFigure(p: Page): Promise<FigureProbe> {
+  await p
+    .waitForFunction(() => {
+      const f = (window as any).__rapports?.figure();
+      return f && (f.status === "failed" || (f.status === "ready" && f.width > 0));
+    }, null, { timeout: 15_000, polling: 100 })
+    .catch(() => {});
+  return p.evaluate(() => (window as any).__rapports.figure() as FigureProbe);
+}
+
+/**
+ * Bande et intérieur de chaque boîte d'étiquette dans l'image de la figure (px de l'image : 2 × px
+ * CSS) : la bande gauche #1f3a5f (à 30 près) et l'intérieur blanc (à 20 près), aux positions
+ * disposées par `layoutLabels`, dans les deux modes (smoke `figureReady`).
+ */
+async function stripeChecks(p: Page, f: FigureProbe) {
+  const labels = f.labels ?? [];
+  const pts = labels.flatMap((l): [number, number][] => {
+    const [x, y, w, h] = l.box;
+    return [
+      [2 * (x + 2), 2 * (y + h / 2)],
+      [2 * (x + w - 5), 2 * (y + h - 5)],
+    ];
+  });
+  const px = await p.evaluate(
+    async ({ url, pts }) => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext("2d")!;
+      g.drawImage(img, 0, 0);
+      return pts.map(([x, y]) => [...g.getImageData(Math.round(x), Math.round(y), 1, 1).data]);
+    },
+    { url: f.url!, pts },
+  );
+  const near = (v: number[], rgb: number[], tol: number) => rgb.every((c, i) => Math.abs(v[i] - c) <= tol);
+  const defauts = labels.filter((_, i) => !near(px[2 * i], [0x1f, 0x3a, 0x5f], 30) || !near(px[2 * i + 1], [255, 255, 255], 20)).map((l) => l.key);
+  return { boites: labels.length, conformes: labels.length - defauts.length, defauts };
+}
+
+/**
+ * PDF du rapport affiché (`page.pdf`, `preferCSSPageSize`), lu par poppler : `pdfinfo` (format et
+ * pages), le pied « Démo non officielle — données ouvertes et simulations · <période> » sur chaque
+ * page (`pdftotext`), puis sur l'image de chaque page rien d'autre que lui dans sa bande (F19 : un
+ * pied posé sur le texte s'extrairait quand même, d'où l'image), et la page de l'image 1600 × 900.
+ */
+async function reportPdf(p: Page, file: string, period: string) {
+  writeFileSync(file, await p.pdf({ preferCSSPageSize: true }));
+  const info = execFileSync("pdfinfo", [file], { encoding: "utf8" });
+  const pages = Number(/^Pages:\s+(\d+)/m.exec(info)?.[1] ?? 0);
+  const foot = `${NON_OFFICIAL_LINE} · ${period}`;
+  const texts = pdfTexts(file, pages).map((t) => t.replace(/\s+/g, " "));
+  const dir = mkdtempSync(path.join(os.tmpdir(), "rapport-pages-"));
+  try {
+    const bande = footerClear(file, dir, pages);
+    return {
+      pdfinfo: /^Page size:.*$/m.exec(info)?.[0] ?? "",
+      pages,
+      piedParPage: texts.map((t) => t.includes(foot)),
+      bandeDuPied: bande.map((x) => x || "seul dans sa bande"),
+      figureEnPage: figurePages(file),
+      page1: texts[0]?.trim().slice(0, 600) ?? "",
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Chaque tableau du rapport par son bouton « CSV » : nom du fichier, première ligne, nombre de lignes ; `keep` garde celui du tableau nommé. */
+async function reportCsvs(p: Page, keep: { slug: string; file: string } | null) {
+  const out: { tableau: string; fichier: string; premiereLigne: string; lignes: number; crlf: boolean; bom: boolean }[] = [];
+  for (const slug of await p.locator(".rp-screen [data-table]").evaluateAll((els) => els.map((e) => e.getAttribute("data-table")!))) {
+    const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 10_000 }), p.locator(`.rp-screen [data-table="${slug}"] button`, { hasText: "CSV" }).click()]);
+    const text = readFileSync((await dl.path())!, "utf8");
+    if (keep?.slug === slug) await dl.saveAs(keep.file);
+    const lines = text.split("\r\n").filter((l) => l.length > 0);
+    out.push({ tableau: slug, fichier: dl.suggestedFilename(), premiereLigne: lines[0].replace(/^\uFEFF/, ""), lignes: lines.length, crlf: text.endsWith("\r\n") && !/[^\r]\n/.test(text), bom: text.startsWith("\uFEFF") });
+  }
+  return out;
+}
+
+/**
+ * Rapports (spec 5.8), dans un mode, à une densité de 2 : horloge à 15:00 de la journée de référence,
+ * le bris isolé (vannes fermées à l'étape « Isolation ») et un rinçage du Centre-ville planifié à
+ * 14:50. Puis, l'un après l'autre sans rechargement, les quatre rapports par « Rapports » dans la
+ * barre : figure prise dans la scène (état, taille, légende, bandes des boîtes), capture de l'écran
+ * défilé jusqu'à la figure (`rapport-<direction>-<mode>.png`), PDF lu par poppler (format, pages, pied
+ * sur chaque page et seul dans sa bande), CSV de chaque tableau. En HTML-in-Canvas, le PDF des
+ * Travaux publics (et sa page 1 en PNG) et le CSV des secteurs de l'aqueduc sont gardés.
+ */
+async function rapports3(b: Browser, mode: Mode) {
+  const { ctx, p, errors } = await open2b(b, `/carte/aqueduc?mode=${mode}`, `window.__territoire?.rincage && window.__aqueduc?.store.getState().live.t > 0${mode === "hic" ? " && window.__hicMap?.layer" : ""}`, AT_LOT3, { acceptDownloads: true });
+  const isolee = await isolateBreak(p, mode);
+  await setClock(p, FLUSH_LOT3);
+  const toggle = p.getByRole("button", { name: "Planifier un rinçage" });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  const form = p.getByTestId("flush-form");
+  await form.waitFor({ timeout: 30_000 });
+  await form.getByLabel("Secteur", { exact: true }).selectOption("centre-ville");
+  await p.waitForTimeout(500);
+  await form.getByRole("button", { name: "Planifier", exact: true }).click();
+  await p.getByTestId("flush-planned").waitFor({ timeout: 5_000 });
+  const actions = await p.evaluate(() => ((window as any).__territoire.store.getState().actions as { kind: string; at: number }[]).map((a) => ({ kind: a.kind, at: a.at })));
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "rapports-pdf-"));
+  const out: Record<string, unknown> = {
+    heure: "mardi 24 nov. 2026, 15 h 00",
+    decisions: actions.map((a) => `${a.kind} à ${new Intl.DateTimeFormat("fr-CA", { timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(a.at)}`),
+    vannesFermees: isolee,
+  };
+  try {
+    for (const d of DIRECTION_IDS) {
+      await openReport(p, d);
+      const f = await reportFigure(p);
+      const head = await p.evaluate(() => ({
+        titre: document.querySelector(".rp-screen h1")?.textContent ?? "",
+        periode: document.querySelector(".rp-screen .rp-period")?.textContent ?? "",
+        meta: [...document.querySelectorAll(".rp-screen .rp-meta > span")].map((e) => e.textContent ?? "").join(" · "),
+        chiffres: [...document.querySelectorAll(".rp-screen .rp-key")].map((k) => ({ label: k.querySelector("dt")?.textContent ?? "", valeur: k.querySelector(".rp-value")?.textContent ?? "", nature: k.querySelector(".rp-nature")?.textContent ?? "" })),
+        journal: [...document.querySelectorAll(".rp-screen .rp-journal li")].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()),
+        alertes: document.querySelectorAll(".rp-screen .rp-alerts li").length,
+        legende: [...document.querySelectorAll(".rp-screen .rp-figure .rp-legend")].map((e) => e.textContent ?? ""),
+        limites: [...document.querySelectorAll(".rp-screen .rp-limits li")].map((e) => e.textContent ?? ""),
+      }));
+      const figure = {
+        statut: f.status,
+        ...(f.reason ? { raison: f.reason } : {}),
+        taille: f.width && f.height ? `${f.width} × ${f.height}` : null,
+        legende: f.caption ?? null,
+        etiquettes: f.labels?.length ?? 0,
+        absentes: f.missing ?? 0,
+        bandes: f.status === "ready" ? await stripeChecks(p, f) : null,
+        surfacesHic: mode === "hic" ? { surfaces: f.hic?.length ?? 0, capturesParSurface: [...new Set((f.hic ?? []).map((h) => h.captures))] } : null,
+      };
+      // l'écran, défilé jusqu'à la figure : titre « Figure », image, légende, début des tableaux
+      await p.evaluate(() => {
+        const s = document.querySelector<HTMLElement>(".rp-screen")!;
+        const fig = s.querySelector<HTMLElement>(".rp-figure")!;
+        s.scrollTop += fig.getBoundingClientRect().top - s.getBoundingClientRect().top - 16;
+      });
+      await p.mouse.move(1430, 400);
+      await p.waitForTimeout(400);
+      const name = `rapport-${d}-${mode}`;
+      await shot(p, OUT, name);
+      const keepTp = mode === "hic" && d === "travaux-publics";
+      const pdf = await reportPdf(p, keepTp ? `${OUT}/rapport-travaux-publics.pdf` : path.join(tmp, `${name}.pdf`), head.periode);
+      if (keepTp) execFileSync("pdftoppm", ["-png", "-r", "110", "-f", "1", "-l", "1", "-singlefile", `${OUT}/rapport-travaux-publics.pdf`, `${OUT}/rapport-travaux-publics-p1`]);
+      const csv = await reportCsvs(p, keepTp ? { slug: "secteurs-aqueduc", file: `${OUT}/rapport-travaux-publics-secteurs-aqueduc.csv` } : null);
+      out[d.replace(/-/g, "_")] = {
+        file: `${OUT}/${name}.png`,
+        ...head,
+        figure,
+        pdf: { ...(keepTp ? { file: `${OUT}/rapport-travaux-publics.pdf`, page1: `${OUT}/rapport-travaux-publics-p1.png` } : {}), ...pdf },
+        csv: keepTp ? csv.map((c) => (c.tableau === "secteurs-aqueduc" ? { ...c, file: `${OUT}/rapport-travaux-publics-secteurs-aqueduc.csv` } : c)) : csv,
+      };
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  out.state = await state(p);
+  out.errors = errors;
+  await ctx.close();
+  return out;
+}
+
+async function lot3(b: Browser, results: Record<string, unknown>) {
+  if (!step("lot3")) return;
+  if (!POPPLER) throw new Error("preuves du lot 3 : poppler (pdftotext, pdftoppm, pdfimages, pdfinfo) est requis");
+  const out: Record<string, unknown> = { deviceScaleFactor: DPR_2B, heure: "15:00", scene: "bris isolé à l'étape « Isolation » du scénario, rinçage du Centre-ville planifié à 14:50" };
+  for (const mode of ["hic", "classic"] as const) out[mode] = await rapports3(b, mode);
+  results.lot3 = out;
+}
+
 async function territoire(b: Browser, ctx: BrowserContext, results: Record<string, unknown>) {
   mkdirSync(OUT, { recursive: true });
   if (step("accueil")) results.accueil = await home(b);
@@ -1726,6 +1989,7 @@ async function territoire(b: Browser, ctx: BrowserContext, results: Record<strin
   }
   if (Object.keys(collecte).length) results.collecte = collecte;
   await lot2b(b, results);
+  await lot3(b, results);
   if (step("visite")) results.visite = await visit(b, ctx);
   // après la vidéo : le bandeau propose le fichier publié
   if (step("sans-api")) results.sans_api = await withoutApi();
@@ -1978,15 +2242,18 @@ async function main() {
       const results: Record<string, unknown> = { environment: env };
       await territoire(b, ctx, results);
       if (!STEPS) writeFileSync(`${OUT}/proofs.json`, JSON.stringify(results, null, 2) + "\n"), written.push(`${OUT}/proofs.json`);
-      else if (results.lot2b) {
-        // preuves du lot 2b relancées seules : remplacées dans proofs.json, pour que le relevé et les
-        // images viennent du même lancement
+      else {
+        // preuves des lots 2b et 3 relancées seules : remplacées dans proofs.json (les autres sections
+        // restent telles quelles), pour que le relevé et les images viennent du même lancement
         const file = `${OUT}/proofs.json`;
-        const prev = JSON.parse(readFileSync(file, "utf8")) as { lot2b?: Record<string, unknown> };
+        const prev = JSON.parse(readFileSync(file, "utf8")) as Record<string, Record<string, unknown> | undefined>;
         const { date, browser, webgl, gpu, cpu } = env;
-        prev.lot2b = { ...prev.lot2b, ...(results.lot2b as Record<string, unknown>), reprise: { etapes: STEPS, date, browser, webgl, gpu, cpu } };
-        writeFileSync(file, JSON.stringify(prev, null, 2) + "\n");
-        written.push(`${file} (lot2b : ${STEPS.join(", ")})`);
+        const redone = (["lot2b", "lot3"] as const).filter((k) => results[k]);
+        for (const k of redone) prev[k] = { ...prev[k], ...(results[k] as Record<string, unknown>), reprise: { etapes: STEPS, date, browser, webgl, gpu, cpu } };
+        if (redone.length) {
+          writeFileSync(file, JSON.stringify(prev, null, 2) + "\n");
+          written.push(`${file} (${redone.join(", ")} : ${STEPS.join(", ")})`);
+        }
       }
       console.log(JSON.stringify(results, null, 2));
     }
@@ -2001,7 +2268,7 @@ async function main() {
     await ctx.close();
     await b.close();
   }
-  console.log(written.length ? `Écrit : ${written.join(", ")}` : "proofs.json non réécrit (STEPS hors du lot 2b)");
+  console.log(written.length ? `Écrit : ${written.join(", ")}` : "proofs.json non réécrit (STEPS hors des lots 2b et 3)");
 }
 
 main().catch((e) => {
