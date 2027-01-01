@@ -12,9 +12,10 @@
  * l'image ou « Figure indisponible : <raison> » ; la légende dit comment les inscriptions y sont
  * arrivées. En HTML-in-Canvas, les inscriptions en cours de capture sont rendues ici (`FigureLabels`).
  *
- * Pilotage : `window.__rapports = { state(), figure(), setTimeoutMs(ms) }` : direction ouverte (ou
- * « index »), heure et titre du rapport ; état de la figure, avec la taille de l'image affichée ;
- * délai des figures suivantes (vérification du délai dépassé).
+ * Pilotage : `window.__rapports = { state(), figure(), setTimeoutMs(ms), hold(on) }` : direction
+ * ouverte (ou « index »), heure et titre du rapport ; état de la figure, avec la taille de l'image
+ * affichée ; délai des figures suivantes (vérification du délai dépassé) ; prises retenues à l'étape
+ * 6, tout posé (vérifications de l'attente et de l'abandon).
  */
 import Link from "next/link";
 import { useEffect, useMemo } from "react";
@@ -27,7 +28,7 @@ import { download } from "../../aqueduc/video";
 import type { SceneCtx } from "../modules/types";
 import { urlMode, type Mode } from "../store";
 import { useSimNow, useTerritoire } from "../useTerritoire";
-import { abortFigure, figureKey, figureStore, requestFigure, setFigureTimeoutMs, type FigureState } from "./figure";
+import { abortFigure, figureKey, figureStore, holdFigure, requestFigure, setFigureTimeoutMs, type FigureState } from "./figure";
 import { FigureLabels } from "./FigureLabels";
 import { ReportIndexView } from "./ReportIndexView";
 import { refreshReport, reportStore } from "./reportStore";
@@ -71,6 +72,9 @@ function useFigure(r: Report, ctx: SceneCtx | null, mapError: string | null): Fi
   // la spécification suit la clé : la lire au moment de la demande suffit
   const spec = r.figure;
   useEffect(() => requestFigure(ctx, spec, mode, key, starting), [ctx, starting, key]);
+  // le rapport s'en va (index, autre direction) ou sa clé change : sa figure en cours s'arrête et
+  // rend la carte (au changement de clé, React joue ce retrait avant la nouvelle demande)
+  useEffect(() => () => abortFigure(key), [key]);
   return useStore(figureStore, (s) => (s.key === key ? s.state : PREPARING));
 }
 
@@ -87,7 +91,8 @@ function FigureSlot({ state }: { state: FigureState }) {
 /** Inscriptions HTML-in-Canvas de la figure en cours de capture (aucune hors de la capture). */
 function FigureHic() {
   const hic = useStore(figureStore, (s) => s.hic);
-  return hic ? <FigureLabels ctx={hic.ctx} keys={hic.keys} boxes={hic.boxes} lines={hic.lines} /> : null;
+  // une instance par prise : ni ancres ni comptes de captures d'une prise précédente
+  return hic ? <FigureLabels key={hic.run} ctx={hic.ctx} keys={hic.keys} boxes={hic.boxes} lines={hic.lines} /> : null;
 }
 
 /** Le rapport d'une direction, avec ce qui demande JavaScript (barre d'actions, figure, CSV). */
@@ -146,6 +151,7 @@ export default function ReportScreen({ ctx, mapError }: { ctx: SceneCtx | null; 
         return { ...figureStore.getState().state, width: img?.naturalWidth || undefined, height: img?.naturalHeight || undefined };
       },
       setTimeoutMs: setFigureTimeoutMs,
+      hold: holdFigure,
     };
     w.__rapports = api;
     return () => {

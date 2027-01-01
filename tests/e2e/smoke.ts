@@ -597,10 +597,24 @@ const DIRECTION_TITLES: Record<string, string> = {
 
 /** Ouvre un rapport sans rechargement : « Rapports » dans la barre, puis sa carte dans l'index. */
 async function openReportLive(p: Page, direction: string, mode: "hic" | "classic") {
-  await p.locator(".aq-app .aq-bar").getByRole("link", { name: "Rapports", exact: true }).click({ timeout: 10_000 }).catch(() => {});
+  await openReportIndex(p);
+  // une caméra reconnaissable (vue inclinée, tournée, avec marges), qu'une figure doit rendre telle quelle
+  await p.evaluate(() => {
+    const w = window as any;
+    const map = w.__territoire.map;
+    map.jumpTo({ center: [-72.57, 46.36], zoom: 12.4, pitch: 30, bearing: -15, padding: { top: 10, right: 20, bottom: 30, left: 40 } });
+    const c = map.getCenter();
+    w.__cam0 = { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
+  });
   await p.locator(".rp-screen .rp-card a", { hasText: DIRECTION_TITLES[direction] }).click({ timeout: 10_000 }).catch(() => {});
   await p.waitForURL(`**/carte/rapports/${direction}?mode=${mode}`, { timeout: 10_000 }).catch(() => {});
   await p.waitForFunction((d) => (window as any).__rapports?.state().direction === d && document.querySelector(".rp-screen h1"), direction, { timeout: 10_000 }).catch(() => {});
+}
+
+/** L'index des rapports, par « Rapports » dans la barre (sans rechargement). */
+async function openReportIndex(p: Page) {
+  await p.locator(".aq-app .aq-bar").getByRole("link", { name: "Rapports", exact: true }).click({ timeout: 10_000 }).catch(() => {});
+  await p.waitForFunction(() => (window as any).__rapports?.state().direction === "index" && document.querySelector(".rp-screen .rp-card"), null, { timeout: 10_000 }).catch(() => {});
 }
 
 /** Couleur RGB d'un « #rrggbb ». */
@@ -635,19 +649,145 @@ async function figureCleaned(p: Page, label: string) {
     const s = document.querySelector(".aq-stage")!.getBoundingClientRect();
     return {
       ratio: map.getPixelRatio(),
+      // pas de rapport de pixels imposé : la carte suit devicePixelRatio (zoom du navigateur, autre écran)
+      override: map._overridePixelRatio ?? null,
       dpr: devicePixelRatio,
       map: [Math.round(m.width), Math.round(m.height)],
       stage: [Math.round(s.width), Math.round(s.height)],
       canvas: [map.getCanvas().width, map.getCanvas().height],
       panels: document.querySelectorAll('[data-panel^="rp:"]').length,
       hicLayer: !!map.getLayer("hic-panels") || (map.getStyle().layers as { id: string; type: string }[]).some((l) => l.type === "custom"),
+      // caméra d'avant la figure (posée par openReportLive), rendue à l'identique
+      camera: (() => {
+        const c0 = w.__cam0;
+        if (!c0) return "non relevée";
+        const c = map.getCenter();
+        const now = { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
+        // (pas de fonction nommée ici : l'outil de la vérification y glisserait un assistant absent de la page)
+        const pairs: [number, number][] = [
+          [now.center[0], c0.center[0]],
+          [now.center[1], c0.center[1]],
+          [now.zoom, c0.zoom],
+          [now.pitch, c0.pitch],
+          [now.bearing, c0.bearing],
+          ...(["top", "right", "bottom", "left"] as const).map((k): [number, number] => [now.padding[k], c0.padding[k]]),
+        ];
+        const ok = pairs.every(([a, b]) => Math.abs(a - b) < 1e-6);
+        return ok ? "rendue" : JSON.stringify({ before: c0, now });
+      })(),
     };
   });
   check(
-    `${label} : nettoyée (ni couche rp-, zn-, ev-, aq-, ni surface rp:, rapport de pixels et taille de .aq-map rendus)`,
-    layers.length === 0 && r.ratio === r.dpr && r.map[0] === r.stage[0] && r.map[1] === r.stage[1] && r.canvas[0] === r.stage[0] * r.dpr && r.panels === 0 && !r.hicLayer,
+    `${label} : nettoyée (ni couche rp-, zn-, ev-, aq-, ni surface rp:, rapport de pixels non imposé, taille de .aq-map et caméra rendues)`,
+    (r.camera === "rendue" || r.camera === "non relevée") &&
+    layers.length === 0 && r.ratio === r.dpr && r.override === null && r.map[0] === r.stage[0] && r.map[1] === r.stage[1] && r.canvas[0] === r.stage[0] * r.dpr && r.panels === 0 && !r.hicLayer,
     JSON.stringify({ layers, ...r }),
   );
+}
+
+/**
+ * Après une figure, la carte suit encore le rapport de pixels de l'appareil : l'écran passe à 2
+ * (et la fenêtre change de taille, comme un zoom du navigateur), le canvas suit ; puis retour à 1.
+ */
+async function dprFollows(p: Page, label: string) {
+  const cdp = await p.context().newCDPSession(p);
+  const canvas = () =>
+    p.evaluate(() => {
+      const c = (window as any).__territoire.map.getCanvas() as HTMLCanvasElement;
+      return { w: c.width, cw: c.clientWidth, dpr: devicePixelRatio };
+    });
+  const follows = (dpr: number) =>
+    p
+      .waitForFunction((d) => {
+        const c = (window as any).__territoire.map.getCanvas() as HTMLCanvasElement;
+        return devicePixelRatio === d && c.width === c.clientWidth * d;
+      }, dpr, { timeout: 5_000 })
+      .then(() => true)
+      .catch(() => false);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 860, deviceScaleFactor: 2, mobile: false });
+  const two = await follows(2);
+  const at2 = await canvas();
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 860, deviceScaleFactor: 1, mobile: false });
+  const one = await follows(1);
+  const at1 = await canvas();
+  await cdp.detach();
+  check(`${label} : la carte suit ensuite le rapport de pixels de l'écran (2, puis 1)`, two && one, JSON.stringify({ at2, at1 }));
+}
+
+/**
+ * Zonage monté après une figure (sans rechargement) : le hit testing de la scène vivante marche. En
+ * HTML-in-Canvas, un clic sur un code au sol (surface `zn:`) sélectionne sa zone ; dans les deux
+ * modes, un clic sur une zone de la carte la sélectionne.
+ */
+async function liveHitTest(p: Page, mode: "hic" | "classic") {
+  const mounted = await p
+    .waitForFunction(() => (window as any).__territoire?.zonage && (window as any).__territoire.map.getLayer("zn-fill") && !document.querySelector(".rp-screen"), null, { timeout: 30_000 })
+    .then(() => true)
+    .catch(() => false);
+  check(`après une figure, « Ouvrir Zonage » : module monté sans rechargement (${mode})`, mounted);
+  if (!mounted) return;
+  if (mode === "hic") {
+    await p
+      .waitForFunction(() => {
+        const w = window as any;
+        const L = w.__hicMap?.layer;
+        const labels: string[] = w.__territoire.zonage.labels();
+        return w.__territoire.store.getState().api === "active" && L && labels.length > 0 && labels.every((c) => L.panels.get(`zn:${c}`)?.tex);
+      }, null, { timeout: 25_000 })
+      .catch(() => {});
+    await p.waitForTimeout(800);
+    const tried: string[] = [];
+    let hit: string | null = null;
+    const labels: string[] = await p.evaluate(() => (window as any).__territoire.zonage.labels());
+    for (const code of labels) {
+      const at = () =>
+        p.evaluate((k) => {
+          const w = window as any;
+          const q = w.__territoire.hic.placementOf(k);
+          const r = w.__territoire.map.getCanvas().getBoundingClientRect();
+          return q ? { x: r.left + q.x, y: r.top + q.y } : null;
+        }, `zn:${code}`);
+      const p0 = await at();
+      // au centre de la vue : ni sous le panneau (gauche) ni sous la fiche (droite)
+      if (!p0 || p0.x < 420 || p0.x > 1020 || p0.y < 140 || p0.y > 680) continue;
+      tried.push(code);
+      await p.mouse.move(p0.x, p0.y);
+      await p.waitForTimeout(800);
+      const p1 = (await at()) ?? p0;
+      await p.mouse.click(p1.x, p1.y);
+      await p.waitForTimeout(400);
+      if ((await p.evaluate(() => (window as any).__territoire.zonage.selected())) === code) {
+        hit = code;
+        break;
+      }
+      if (tried.length >= 3) break;
+    }
+    check("après une figure : un clic sur un code au sol (surface zn:) sélectionne sa zone (hit testing HTML-in-Canvas)", hit !== null, `essayés : ${tried.join(", ")}`);
+    await p.keyboard.press("Escape");
+  } else {
+    await p.waitForFunction(() => (window as any).__territoire.map.queryRenderedFeatures({ layers: ["zn-fill"] }).length > 0, null, { timeout: 15_000 }).catch(() => {});
+    await p.waitForTimeout(1500);
+  }
+  const zone = await p.evaluate(() => {
+    const w = window as any;
+    const z = w.__territoire.zonage;
+    const map = w.__territoire.map;
+    const r = map.getContainer().getBoundingClientRect();
+    const labels = new Set<string>(z.labels());
+    for (const f of map.queryRenderedFeatures({ layers: ["zn-fill"] })) {
+      const c = f.properties.code as string;
+      if (labels.has(c)) continue;
+      const [x, y] = z.point(c);
+      if (x > 420 && x < 1020 && y > 140 && y < 680 && map.queryRenderedFeatures([x - r.left, y - r.top], { layers: ["zn-fill"] })[0]?.properties.code === c) return { c, x, y };
+    }
+    return null;
+  });
+  if (zone) {
+    await p.mouse.click(zone.x, zone.y);
+    await p.waitForTimeout(400);
+  }
+  const sel = await p.evaluate(() => (window as any).__territoire.zonage.selected());
+  check("après une figure : un clic sur une zone de la carte la sélectionne (hit testing de la carte)", !!zone && sel === zone.c, `${JSON.stringify(zone)} → ${sel}`);
 }
 
 /**
@@ -726,8 +866,9 @@ async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
   check("carte chargée, rapport de la Direction générale affiché", loaded);
   if (!loaded) return void (await ctx.close());
 
-  // Direction générale : la légende des alertes sans lieu
+  // Direction générale : la légende des alertes sans lieu ; ensuite, la carte suit le rapport de pixels
   await figureReady(p, "Direction générale", mode);
+  await dprFollows(p, "après la figure de la Direction générale");
   const legend = await p.locator(".rp-screen .rp-figure .rp-legend").allInnerTexts();
   const collecte = await p.locator(".rp-screen .rp-alerts li", { has: p.locator(".rp-alert-m", { hasText: "Collecte" }) }).locator(".rp-alert-t").allInnerTexts();
   check(
@@ -736,19 +877,47 @@ async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
     `${JSON.stringify(legend)} ; Collecte : ${JSON.stringify(collecte)}`,
   );
 
-  // Travaux publics (« Imprimer / PDF » actif pendant que sa figure se prépare), Aménagement, Évaluation et finances
+  // Travaux publics, prise retenue (pilotage `hold`) une fois tout posé : « Figure en préparation… »
+  // et « Imprimer / PDF » actif, sans course ; puis l'index pendant l'attente : la prise s'arrête et
+  // rend la carte ; le même rapport rouvert se prend avec des surfaces neuves (une capture chacune)
+  await p.evaluate(() => (window as any).__rapports.hold(true));
   await openReportLive(p, "travaux-publics", mode);
+  const held = await p
+    .waitForFunction(
+      (hic) => {
+        const w = window as any;
+        return w.__rapports.figure().status === "preparing" && w.__territoire.map.getLayer("rp-points") && w.__territoire.map.getLayer("aq-pipes") && (!hic || document.querySelectorAll('[data-panel^="rp:"]').length === 10);
+      },
+      mode === "hic",
+      { timeout: 12_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
   const during = await p.evaluate(() => ({
     status: (window as any).__rapports.figure().status,
     slot: document.querySelector(".rp-screen .rp-figure-slot")?.textContent ?? "",
     print: [...document.querySelectorAll<HTMLButtonElement>(".rp-screen .rp-actions button")].filter((x) => x.textContent === "Imprimer / PDF" && !x.disabled).length,
+    surfaces: document.querySelectorAll('[data-panel^="rp:"]').length,
   }));
-  check("figure en préparation : « Figure en préparation… », « Imprimer / PDF » actif", during.status === "preparing" && during.slot === "Figure en préparation…" && during.print === 1, JSON.stringify(during));
-  const tp = await figureReady(p, "Travaux publics", mode);
+  check(
+    "figure retenue en préparation (couches et inscriptions posées) : « Figure en préparation… », « Imprimer / PDF » actif",
+    held && during.status === "preparing" && during.slot === "Figure en préparation…" && during.print === 1,
+    JSON.stringify(during),
+  );
+  await openReportIndex(p);
+  const left = await p.evaluate(() => ({ direction: (window as any).__rapports.state().direction, status: (window as any).__rapports.figure().status }));
+  check("index ouvert pendant la préparation : la prise est abandonnée", left.direction === "index" && left.status === "idle", JSON.stringify(left));
+  await figureCleaned(p, "prise abandonnée pour l'index");
+  await p.evaluate(() => (window as any).__rapports.hold(false));
+  await openReportLive(p, "travaux-publics", mode);
+  const tp = await figureReady(p, "Travaux publics, rouvert (surfaces neuves)", mode);
   check("Travaux publics : 10 étiquettes de secteur", (tp.labels?.length ?? 0) === 10, String(tp.labels?.length));
   await openReportLive(p, "amenagement", mode);
   const au = await figureReady(p, "Aménagement et urbanisme", mode);
   check("Aménagement et urbanisme : 12 étiquettes", (au.labels?.length ?? 0) === 12, String(au.labels?.length));
+  // après une figure, sans rechargement : « Ouvrir Zonage », et le hit testing de la scène vivante
+  await p.locator(".rp-screen .rp-actions a", { hasText: /^Ouvrir Zonage$/ }).click({ timeout: 10_000 }).catch(() => {});
+  await liveHitTest(p, mode);
   await openReportLive(p, "evaluation-finances", mode);
   const ef = await figureReady(p, "Évaluation et finances", mode);
   check("Évaluation et finances : 12 étiquettes", (ef.labels?.length ?? 0) === 12, String(ef.labels?.length));
@@ -850,6 +1019,8 @@ async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
   const dctx = await b.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
   await dctx.clock.setFixedTime(at);
   const q = await dctx.newPage();
+  const logged: string[] = [];
+  q.on("console", (m) => m.type() === "error" && logged.push(m.text()));
   await q.route("**/api/aqueduc/network", (r) => r.fulfill({ status: 500, body: "panne simulée" }));
   await q.goto(`${BASE}/carte/rapports/travaux-publics?mode=classic`);
   await q.waitForFunction(() => (window as any).__territoire?.map?.loaded() && (window as any).__rapports, null, { timeout: 45_000 }).catch(() => {});
@@ -859,6 +1030,7 @@ async function rapportsFigure(b: Browser, mode: "hic" | "classic") {
     down.status === "failed" && (await q.locator(".rp-screen .rp-figure-slot").innerText()).trim() === "Figure indisponible : données de l'environnement indisponibles" && (await q.locator('.rp-screen [data-table="secteurs-aqueduc"]').count()) === 1,
     `${down.status} ${down.reason ?? ""}`,
   );
+  check("données en panne : la cause est écrite dans la console (le visiteur lit la raison)", logged.some((t) => t.startsWith("Figure du rapport : ")), logged.join(" | "));
   await figureCleaned(q, "données en panne");
   await openReportLive(q, "direction-generale", "classic");
   await figureReady(q, "après la panne des données, Direction générale (F15)", "classic");

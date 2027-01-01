@@ -108,6 +108,8 @@ type Ready = Extract<FigureState, { status: "ready" }>;
 
 /** Inscriptions HTML-in-Canvas en cours de capture, rendues par `FigureLabels`. */
 export interface FigureHic {
+  /** numéro de la prise : `FigureLabels` repart de zéro (ancres, captures) à chaque prise */
+  run: number;
   ctx: SceneCtx;
   keys: string[];
   boxes: LabelBox[];
@@ -136,6 +138,8 @@ const ABORTED = new Error("figure abandonnée");
 
 interface Run {
   key: string;
+  /** numéro de la prise (voir `FigureHic.run`) */
+  id: number;
   started: number;
   ac: AbortController;
   /** démarrage de la carte attendu : la capture commence à la prochaine demande avec sa carte */
@@ -147,6 +151,24 @@ interface Run {
 }
 
 let run: Run | null = null;
+let runs = 0;
+/** pilotage (vérifications) : la prise attend ici, inscriptions posées, tant que `hold` est tenu */
+let hold: { promise: Promise<void>; release: () => void } | null = null;
+
+/**
+ * Pilotage : retient (`true`) ou relâche (`false`) les prises à l'étape 6, couches et inscriptions
+ * posées, pour observer une figure « en préparation » ou la quitter à ce moment ; le délai court.
+ */
+export function holdFigure(on: boolean) {
+  if (on && !hold) {
+    let release = () => {};
+    const promise = new Promise<void>((f) => (release = f));
+    hold = { promise, release };
+  } else if (!on && hold) {
+    hold.release();
+    hold = null;
+  }
+}
 let cached: { key: string; state: Ready } | null = null;
 let timeoutMs = FIGURE_TIMEOUT_MS;
 
@@ -176,10 +198,13 @@ function fail(r: Run, reason: string) {
   figureStore.setState({ state: { status: "failed", reason }, hic: null });
 }
 
-/** Abandonne la figure en cours (le rapport se ferme, une autre est demandée) : nettoyage immédiat. */
-export function abortFigure() {
+/**
+ * Abandonne la figure en cours (le rapport se ferme, une autre est demandée) : nettoyage immédiat.
+ * Avec `key`, seulement si la figure en cours est celle-là.
+ */
+export function abortFigure(key?: string) {
   const r = run;
-  if (!r) return;
+  if (!r || (key !== undefined && r.key !== key)) return;
   run = null;
   r.ac.abort();
   cleanup(r);
@@ -210,7 +235,7 @@ export function requestFigure(ctx: SceneCtx | null, spec: Report["figure"], mode
     URL.revokeObjectURL(cached.state.url);
     cached = null;
   }
-  const r: Run = { key, started: performance.now(), ac: new AbortController(), waiting: starting, lost: false, undo: [], timer: undefined as unknown as ReturnType<typeof setTimeout> };
+  const r: Run = { key, id: ++runs, started: performance.now(), ac: new AbortController(), waiting: starting, lost: false, undo: [], timer: undefined as unknown as ReturnType<typeof setTimeout> };
   r.timer = setTimeout(() => fail(r, outcome(r, { elapsedMs: performance.now() - r.started }) ?? FIGURE_REASONS.timeout), timeoutMs);
   run = r;
   figureStore.setState({ key, state: { status: "preparing" }, hic: null });
@@ -316,7 +341,8 @@ async function capture(r: Run, ctx: SceneCtx | null, spec: Report["figure"], mod
     const container = map.getContainer();
     const canvas = map.getCanvas();
     const savedStyle = container.style.cssText;
-    const savedRatio = map.getPixelRatio();
+    // le rapport de pixels imposé (aucun pour la scène : la carte suit devicePixelRatio), pas sa valeur
+    const savedOverride = (map as unknown as { _overridePixelRatio?: number | null })._overridePixelRatio ?? null;
     const savedCamera = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
     const onLost = () => {
       r.lost = true;
@@ -327,7 +353,8 @@ async function capture(r: Run, ctx: SceneCtx | null, spec: Report["figure"], mod
     // (joués à l'envers : conteneur, rapport de pixels, taille, caméra)
     r.undo.push(() => map.jumpTo(savedCamera));
     r.undo.push(() => map.resize());
-    r.undo.push(() => map.setPixelRatio(savedRatio));
+    // null : la carte suit de nouveau devicePixelRatio (zoom du navigateur, autre écran)
+    r.undo.push(() => map.setPixelRatio(savedOverride as number));
     r.undo.push(() => void (container.style.cssText = savedStyle));
 
     // 3. l'image : 800 × 450 px CSS au rapport 2, la ville entière à plat
@@ -360,13 +387,15 @@ async function capture(r: Run, ctx: SceneCtx | null, spec: Report["figure"], mod
     if (env) {
       const mod = await until(r, loadModule(env)!).catch((e: unknown) => {
         if (e === ABORTED) throw e;
+        console.error("Figure du rapport : le module de l'environnement n'a pas chargé", e);
         throw new FigureError(FIGURE_REASONS.data);
       });
       if (mod.figure) {
         let unmount: () => void;
         try {
           unmount = mod.figure(ctx, { t0: spec.t0, incidentActive: spec.incidentActive });
-        } catch {
+        } catch (e) {
+          console.error("Figure du rapport : le mode figure du module a échoué", e);
           throw new FigureError(outcome(r, { dataFailed: true }) ?? FIGURE_REASONS.data);
         }
         layersOff.push(() => unmount());
@@ -403,9 +432,12 @@ async function capture(r: Run, ctx: SceneCtx | null, spec: Report["figure"], mod
     });
     const hic = mode === "hic" && labels.length > 0;
     if (hic) {
-      figureStore.setState({ hic: { ctx, keys: labels.map((l) => l.key), boxes, lines: labels.map((l) => l.lines) } });
+      figureStore.setState({ hic: { run: r.id, ctx, keys: labels.map((l) => l.key), boxes, lines: labels.map((l) => l.lines) } });
       r.undo.push(() => figureStore.setState({ hic: null }));
     }
+
+    // (pilotage : la prise retenue ici, tout posé)
+    if (hold) await until(r, hold.promise);
 
     // 6. un rendu, puis la carte au repos (tuiles, données des couches)
     await next(r, map, "idle");
@@ -423,7 +455,7 @@ async function capture(r: Run, ctx: SceneCtx | null, spec: Report["figure"], mod
         // celles qui ne sont pas prêtes quittent l'image : surface, point et trait
         const kept = labels.map((_, i) => i).filter((i) => keep[i]);
         figureStore.setState({
-          hic: kept.length ? { ctx, keys: kept.map((i) => labels[i].key), boxes: kept.map((i) => boxes[i]), lines: kept.map((i) => labels[i].lines) } : null,
+          hic: kept.length ? { run: r.id, ctx, keys: kept.map((i) => labels[i].key), boxes: kept.map((i) => boxes[i]), lines: kept.map((i) => labels[i].lines) } : null,
         });
         const d = rpData(map, points, boxes, leaders, keep);
         (map.getSource("rp-leaders") as GeoJSONSource).setData(d.lines);
@@ -471,7 +503,9 @@ async function capture(r: Run, ctx: SceneCtx | null, spec: Report["figure"], mod
     figureStore.setState({ state, hic: null });
   } catch (e) {
     if (e === ABORTED || run !== r) return;
-    // une erreur imprévue (couche refusée…) : l'environnement n'a pas pu être dessiné
+    // une erreur imprévue (couche refusée…) : l'environnement n'a pas pu être dessiné ; la cause
+    // va à la console, le visiteur lit la raison
+    if (!(e instanceof FigureError)) console.error("Figure du rapport : erreur imprévue pendant la prise", e);
     fail(r, e instanceof FigureError ? e.reason : (outcome(r, { dataFailed: true }) ?? FIGURE_REASONS.data));
   }
 }
