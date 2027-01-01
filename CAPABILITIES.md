@@ -168,12 +168,13 @@ rapport par-dessus la scène, défilé jusqu'à sa figure. Chaque PDF est lu par
 · <période> » sur chaque page (`pdftotext`), et sur l'image de chaque page, rien d'autre que lui dans
 sa bande (un pied posé sur du texte s'extrairait quand même : d'où l'image). Dans chaque figure, la
 bande #1f3a5f et l'intérieur blanc de chaque boîte sont relevés aux places disposées, dans les deux
-modes.
+modes, avec chaque ligne plus large que sa boîte (`lignesCoupees`). Le script sort en erreur si une
+vérification échoue.
 
 | Rapport | Sans JavaScript | Vivant (par-dessus la scène) | Figure HTML-in-Canvas | Figure classique | Impression | CSV |
 |---|---|---|---|---|---|---|
 | **Direction générale** | Oui, sans décision ni figure, une page (smoke `rapportsSsr`, `rapportsPrint`) | 7 chiffres clés, 3 décisions (10 h 00 direction, 14 h 23 et 14 h 50 vous), 5 alertes | [capture](docs/territoire/rapport-direction-generale-hic.png) · 1600 × 900, 3 étiquettes (réparation, rinçage, avis d'eau colorée), une capture par surface ; légende « Sans lieu sur la carte : » avec les 2 alertes de la Collecte | [capture](docs/territoire/rapport-direction-generale-classic.png) · mêmes 3 boîtes, aux mêmes places, redessinées | 2 pages lettre : la synthèse d'une page en page 1 (en-tête, chiffres clés, décisions, alertes), la figure en page 2 (R23) ; pied seul dans sa bande sur les 2 | Aucun tableau |
-| **Travaux publics** | Oui (smoke `rapportsSsr`) | 5 chiffres clés (bris : 6 adresses sans eau ; rinçage : 14 étapes, 18,1 km sur 29,0 km, 502 m³, estimé), 3 décisions | [capture](docs/territoire/rapport-travaux-publics-hic.png) · 10 secteurs, 10 surfaces, une capture chacune | [capture](docs/territoire/rapport-travaux-publics-classic.png) · 10 boîtes redessinées | [PDF](docs/territoire/rapport-travaux-publics.pdf) · [page 1](docs/territoire/rapport-travaux-publics-p1.png) : 3 pages, figure en page 2, pied seul dans sa bande sur les 3 | 3 tableaux ; [secteurs de l'aqueduc](docs/territoire/rapport-travaux-publics-secteurs-aqueduc.csv) (12 lignes), zones de stationnement (5), tournées (17) ; BOM, CRLF, première ligne « # Rapport Travaux publics — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — … » |
+| **Travaux publics** | Oui (smoke `rapportsSsr`) | 5 chiffres clés (bris : 6 adresses sans eau ; rinçage : 14 étapes, 18,1 km sur 29,0 km, 502 m³, estimé), 3 décisions | [capture](docs/territoire/rapport-travaux-publics-hic.png) · 10 secteurs, 10 surfaces, une capture chacune ; le Centre-ville en 4 lignes entières : nom, état, « 6 adresses touchées (simulé) », « rinçage planifié » (R24) | [capture](docs/territoire/rapport-travaux-publics-classic.png) · 10 boîtes redessinées | [PDF](docs/territoire/rapport-travaux-publics.pdf) · [page 1](docs/territoire/rapport-travaux-publics-p1.png) : 3 pages, figure en page 2, pied seul dans sa bande sur les 3 | 3 tableaux ; [secteurs de l'aqueduc](docs/territoire/rapport-travaux-publics-secteurs-aqueduc.csv) (12 lignes), zones de stationnement (5), tournées (17) ; BOM, CRLF, première ligne « # Rapport Travaux publics — Journée simulée du mardi 24 novembre 2026, de 0 h 00 à 15 h 00 — … » |
 | **Aménagement et urbanisme** | Oui (smoke `rapportsSsr`) | 3 chiffres clés (réel, indice), aucune décision (le Zonage se consulte) | [capture](docs/territoire/rapport-amenagement-hic.png) · 12 quartiers, 12 surfaces | [capture](docs/territoire/rapport-amenagement-classic.png) · 12 boîtes redessinées | 3 pages, figure en page 1, pied seul dans sa bande | quartiers (32 lignes : 29 quartiers, « Hors quartier »), groupes d'usage (27) |
 | **Évaluation et finances** | Oui (smoke `rapportsSsr`) | 3 chiffres clés (23,6 G$ réel ; revenu 292,9 M$, taux de démo) | [capture](docs/territoire/rapport-evaluation-finances-hic.png) · 12 quartiers, 12 surfaces | [capture](docs/territoire/rapport-evaluation-finances-classic.png) · 12 boîtes redessinées | 3 pages, figure en page 1, pied seul dans sa bande | quartiers (32 lignes) |
 
@@ -187,10 +188,12 @@ redessinées sur l'image »). Le contenu des rapports est le même dans les deux
 - La règle des 5 unités (« moins de 5 ») n'est pas exercée par les vraies données : aucun quartier
   n'a moins de 5 unités (18 au moins pour l'Aménagement, 29 pour l'Évaluation et finances) ; elle
   est vérifiée par des tests unitaires.
-- Une boîte d'étiquette garde au plus 3 lignes de 170 px ; une ligne trop longue finit par « … ».
-  Dans la figure des Travaux publics, la troisième ligne du Centre-ville réunit les adresses touchées
-  par le bris et « rinçage planifié » : sa fin est coupée (« 6 adresses touchées (simul… »). Le
-  chiffre clé du rinçage et le journal le disent en entier.
+- Une ligne plus large que la boîte d'étiquette (170 px) finit par « … ». Dans les preuves, ce sont
+  des titres : « Notre-Dame-des-Sept-Allégresses » (Travaux publics), « Vieilles-Forges / Saint-Jean »
+  (Aménagement, Évaluation et finances) et deux alertes du rinçage (Direction générale) ; le script
+  des preuves les relève (`lignesCoupees`) et échoue si une autre ligne l'est. Une seule autre ligne
+  le serait : avant l'isolement du bris, « 31 adresses touchées (simulé) » dépasse de 3 px. Le
+  Centre-ville du bris isolé avec un rinçage planifié tient en 4 lignes entières (R24).
 - La Direction générale imprime sur deux pages quand sa figure est prise : la synthèse d'une page est
   la première ; sans JavaScript, pas de figure, une seule page.
 - Les figures sont prises sans GPU dans ces preuves (SwiftShader) ; une machine plus lente peut

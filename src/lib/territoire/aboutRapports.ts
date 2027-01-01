@@ -77,7 +77,7 @@ export const REPORT_CONSTANTS: ReportConstant[] = [
   { label: "Raisons d'une figure indisponible", value: FIGURE_FAILURES.map((r) => `« ${r} »`).join(", "), origin: "spec et choix de la démo" },
   {
     label: "Étiquettes de la figure",
-    value: `${MAX_LABELS} au plus ; boîte de ${LABEL_W} px CSS de large et de 12 + 14 px par ligne (2 ou 3 lignes), blanche, bord de 1 px ${LABEL_BOX_COLORS.border}, coins de 4 px, bande gauche de 4 px ${LABEL_BOX_COLORS.stripe} ; première ligne à 12 px en gras, les autres à 11 px ; une ligne trop longue finit par « … »`,
+    value: `${MAX_LABELS} au plus ; boîte de ${LABEL_W} px CSS de large et de 12 + 14 px par ligne (2 à 4 lignes : 4 au secteur du bris quand un rinçage y est planifié), blanche, bord de 1 px ${LABEL_BOX_COLORS.border}, coins de 4 px, bande gauche de 4 px ${LABEL_BOX_COLORS.stripe} ; première ligne à 12 px en gras, les autres à 11 px ; une ligne trop longue finit par « … »`,
     origin: "spec et choix de la démo",
   },
   {
@@ -95,7 +95,7 @@ export const REPORT_CONSTANTS: ReportConstant[] = [
   },
   {
     label: "Étiquettes des autres figures",
-    value: `Travaux publics : les 10 secteurs de l'aqueduc (nom, état ; adresses touchées par le bris, « rinçage planifié ») ; Aménagement : les ${MAX_LABELS} quartiers qui comptent le plus de zones ; Évaluation et finances : les ${MAX_LABELS} quartiers les plus valorisés, au point médian de leurs unités (ou des points d'étiquette de leurs zones) ; jamais « ${HORS_QUARTIER} » ni un quartier de moins de ${INDICE_MIN_UNITES} unités`,
+    value: `Travaux publics : les 10 secteurs de l'aqueduc (nom, état ; puis, chacun sur sa ligne, les adresses touchées par le bris et « rinçage planifié ») ; Aménagement : les ${MAX_LABELS} quartiers qui comptent le plus de zones ; Évaluation et finances : les ${MAX_LABELS} quartiers les plus valorisés, au point médian de leurs unités (ou des points d'étiquette de leurs zones) ; jamais « ${HORS_QUARTIER} » ni un quartier de moins de ${INDICE_MIN_UNITES} unités`,
     origin: "spec et choix de la démo",
   },
   {
@@ -114,7 +114,7 @@ export const REPORT_CONSTANTS: ReportConstant[] = [
 export const REPORT_LIMITS = [
   `Règle des ${INDICE_MIN_UNITES} unités : aucun quartier réel n'a moins de ${INDICE_MIN_UNITES} unités (18 au moins pour l'Aménagement, 29 pour l'Évaluation et finances) ; la règle n'est donc pas exercée par les vraies données. Elle est vérifiée par des tests unitaires, sur un quartier de démonstration de l'Évaluation et finances.`,
   `Totaux de la ville : un quartier de moins de ${INDICE_MIN_UNITES} unités y compte toujours ; s'il n'y en avait qu'un, ses nombres se retrouveraient par soustraction. Aucun quartier ne l'est aujourd'hui.`,
-  "Étiquettes : une boîte de 170 px garde au plus 3 lignes ; une ligne trop longue finit par « … ». Le secteur du bris réunit sur sa troisième ligne les adresses touchées et « rinçage planifié » : avec les deux, la fin est coupée. Le chiffre clé du rinçage et le journal le disent en entier.",
+  "Étiquettes : une ligne plus large que la boîte de 170 px finit par « … ». Ce sont surtout des titres : « Notre-Dame-des-Sept-Allégresses » (Travaux publics), « Vieilles-Forges / Saint-Jean » (Aménagement, Évaluation et finances) et les titres longs des alertes de la Direction générale (« Rinçage en cours dans le secteur Centre-ville ») ; les tableaux et la liste des alertes les donnent en entier. Une seule autre ligne : avant l'isolement du bris, « 31 adresses touchées (simulé) » dépasse de 3 px ; le chiffre clé du bris dit ses adresses en entier.",
   "Direction générale : une alerte est placée au point de son secteur (graine du secteur de l'aqueduc) ou de sa zone (point d'étiquette), pas à son adresse exacte ; les alertes sans lieu sont dans la légende, pas sur la carte.",
   "Aménagement et Évaluation : les quartiers de l'Aménagement regroupent les zones par leur point d'étiquette, ceux de l'Évaluation les unités par leur point ; leurs totaux diffèrent un peu.",
   "Travaux publics : les tournées viennent du résumé statique de la Collecte ; heures de fin seulement, ni kilomètres ni CO₂ du jour.",

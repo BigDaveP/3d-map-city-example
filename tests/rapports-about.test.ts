@@ -72,7 +72,10 @@ test("constantes épinglées du plan : chacune a sa ligne, avec les lieux des al
   assert.match(find(/Délai/), /^10 s/);
   assert.match(find(/Échéance/), /4 s.*9 s/);
   for (const r of FIGURE_FAILURES) assert.ok(find(/Raisons/).includes(r), r);
-  assert.match(find(/^Étiquettes de la figure$/), /12 au plus.*170 px.*12 \+ 14 px.*#c9d2de.*#1f3a5f/);
+  assert.match(find(/^Étiquettes de la figure$/), /12 au plus.*170 px.*12 \+ 14 px par ligne \(2 à 4 lignes.*#c9d2de.*#1f3a5f/);
+  assert.doesNotMatch(find(/^Étiquettes de la figure$/), /2 ou 3 lignes/);
+  // R24 : les adresses touchées et « rinçage planifié », chacun sur sa ligne
+  assert.match(find(/^Étiquettes des autres figures$/), /chacun sur sa ligne.*adresses touchées.*rinçage planifié/);
   assert.match(find(/Disposition/), /au-dessus.*au-dessous.*à droite.*à gauche.*24, 48 … 168 px.*8 px.*4 px.*trait de rappel/);
   assert.match(find(/Lieux des alertes/), /Centre-ville.*rinçage planifié.*point d'étiquette.*Sans lieu sur la carte/);
   assert.match(find(/^CSV$/), /point-virgule.*BOM.*CRLF.*point décimal.*rapport-<direction>-<aaaa-mm-jj>-<hhmm>-<tableau>\.csv/);
@@ -81,7 +84,15 @@ test("constantes épinglées du plan : chacune a sa ligne, avec les lieux des al
 
 test("limites : la règle des 5 unités n'est pas exercée par les vraies données, et le dit", () => {
   assert.ok(REPORT_LIMITS[0].startsWith("Règle des 5 unités : aucun quartier réel n'a moins de 5 unités"));
-  assert.ok(REPORT_LIMITS.some((l) => l.includes("finit par « … »")));
+});
+
+test("limites (R24) : plus de troisième ligne coupée au secteur du bris ; les lignes encore coupées sont dites", () => {
+  const labels = REPORT_LIMITS.filter((l) => l.startsWith("Étiquettes"));
+  assert.equal(labels.length, 1);
+  assert.doesNotMatch(labels[0], /troisième ligne|la fin est coupée|au plus 3 lignes/);
+  assert.match(labels[0], /finit par « … »/);
+  assert.match(labels[0], /Notre-Dame-des-Sept-Allégresses.*Vieilles-Forges \/ Saint-Jean/);
+  assert.match(labels[0], /31 adresses touchées \(simulé\)/);
 });
 
 test("limites : les plus petits quartiers réels, dits dans la limite, sont ceux des graines du serveur", async () => {
